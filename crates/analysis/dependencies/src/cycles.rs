@@ -124,3 +124,18 @@ fn carried(cx: &AnalysisContext, a: &str, b: &str, depth: usize) -> Result<Strin
     let shown = v.into_iter().take(4).map(|x| x.0).collect::<Vec<_>>().join(", ");
     Ok(if n == 0 { "none, only the import".into() } else if n > 4 { format!("{shown} and {} more", n - 4) } else { shown })
 }
+
+/// Files in cycles, and in the largest of them.
+fn tangled(cx: &AnalysisContext) -> Result<std::sync::Arc<(usize, usize)>> {
+    cx.shared("files in cycles", || {
+        let l = links(cx, Which { types: true, ..Default::default() })?;
+        let v: Vec<usize> = strongly_connected(&l.adjacency()).into_iter().map(|c| c.len()).filter(|n| *n > 1).collect();
+        Ok((v.iter().sum(), v.iter().copied().max().unwrap_or(0)))
+    })
+}
+pub fn measures() -> Vec<std::sync::Arc<dyn ProjectMeasure>> {
+    vec![
+        measure(|_| MeasureInfo::count("cyclic-files", "files in dependency cycles", Better::Lower), |cx| Ok(Some(tangled(cx)?.0 as f64))),
+        measure(|_| MeasureInfo::count("largest-cycle", "files in the largest cycle", Better::Lower), |cx| Ok(Some(tangled(cx)?.1 as f64))),
+    ]
+}

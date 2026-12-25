@@ -124,7 +124,6 @@ impl Supplier for History {
     }
 }
 /// What is known of older versions too.
-const MEASURED: [&str; 5] = ["complexity", "cognitive", "nesting", "parameters", "lines"];
 const ALL_DEFINED: &[Type] = &["function", "type", "symbol", "file", "directory"];
 
 /// The revision that a query means by `rev`: a name, or the last commit

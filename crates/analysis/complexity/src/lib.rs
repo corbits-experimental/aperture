@@ -103,7 +103,6 @@ fn finish(f: &mut FileFacts, tree: &Tree, v: &Vocabulary, m: &[(u32, u32, u32)])
     }
 }
 
-const METRICS: [&str; 5] = ["complexity", "cognitive", "nesting", "parameters", "lines"];
 /// Ranks, buckets or maps the stored metrics.
 pub struct Complexity;
 impl Analysis for Complexity {
@@ -115,12 +114,12 @@ impl Analysis for Complexity {
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let name = cx.params.str("metric");
-        if !METRICS.contains(&name) { return Err(Error::invalid(format!("metric `{name}`; use one of {}", METRICS.join(", ")))); }
+        if !MEASURED.contains(&name) { return Err(Error::invalid(format!("metric `{name}`; use one of {}", MEASURED.join(", ")))); }
         let ok = cx.scope()?;
         let g = cx.graph()?;
         let rows: Vec<(aperture_model::Node<'_>, f64)> = g.par_nodes().map(|n| n.1).filter(|n| n.kind == NodeKind::Symbol && SymbolKind::parse(n.sub()).is_some_and(|k| k.is_callable()) && ok(n)).filter_map(|n| Some((n, metric(&n, name)?))).collect();
         match cx.params.str("view") {
-            "ranking" => Ok(Report::ranking(&format!("Functions by {name}"), name, rows.iter().map(|(n, v)| rank(n, *v, METRICS.into_iter().filter(|m| *m != name).filter_map(|m| Some((m, metric(n, m)?.into()))))), cx.params.usize("limit"))),
+            "ranking" => Ok(Report::ranking(&format!("Functions by {name}"), name, rows.iter().map(|(n, v)| rank(n, *v, MEASURED.into_iter().filter(|m| *m != name).filter_map(|m| Some((m, metric(n, m)?.into()))))), cx.params.usize("limit"))),
             "histogram" => Ok(Report::histogram(&format!("Functions by {name}"), name, &rows.iter().map(|r| r.1).collect::<Vec<_>>())),
             "treemap" => Ok(Report::new(format!("Code size, colored by highest {name}"), Shape::Tree { root: path_tree({
                 let mut by: std::collections::BTreeMap<&str, f64> = Default::default();
@@ -130,4 +129,30 @@ impl Analysis for Complexity {
             v => Err(Error::invalid(format!("view `{v}`; use ranking, histogram or treemap"))),
         }
     }
+}
+
+/// The risk profile of the SIG maintainability model: how much of the code
+/// stands in functions that are hard to test (Heitlager et al., 2007).
+const MODERATE: Limit = Limit::new("moderate_complexity", 10, "Cyclomatic complexity above which `measures` counts a function as moderately complex.").within(1, 1_000_000);
+const HIGH: Limit = Limit::new("high_complexity", 20, "Cyclomatic complexity above which `measures` counts a function as complex.").within(1, 1_000_000);
+const VERY_HIGH: Limit = Limit::new("very_high_complexity", 50, "Cyclomatic complexity above which `measures` counts a function as untestable.").within(1, 1_000_000);
+const COGNITIVE: Limit = Limit::new("high_cognitive", 15, "Cognitive complexity above which `measures` counts a function as hard to follow.").within(1, 1_000_000);
+pub const LIMITS: &[&Limit] = &[&MODERATE, &HIGH, &VERY_HIGH, &COGNITIVE];
+/// Of every function that is no test: its lines, and both complexities.
+fn sizes(cx: &AnalysisContext) -> Result<std::sync::Arc<Vec<(f64, usize, f64)>>> {
+    cx.shared("sizes of functions", || Ok(cx.graph()?.symbols().map(|x| x.1).filter(|n| SymbolKind::parse(n.sub()).is_some_and(|k| k.is_callable()) && !cx.tests.symbol(n)).filter_map(|n| Some((metric(&n, "lines")?, metric(&n, "complexity")? as usize, metric(&n, "cognitive")?))).collect()))
+}
+fn above(cx: &AnalysisContext, l: &Limit) -> Result<Option<f64>> {
+    let (all, most) = (sizes(cx)?, cx.limit(l));
+    let sum = |f: &dyn Fn(usize) -> bool| all.iter().filter(|x| f(x.1)).map(|x| x.0).sum::<f64>();
+    let whole = sum(&|_| true);
+    Ok((whole > 0.0).then(|| sum(&|c| c > most) / whole))
+}
+pub fn measures() -> Vec<std::sync::Arc<dyn ProjectMeasure>> {
+    fn share(id: &str, l: &Limits, x: &Limit) -> MeasureInfo { MeasureInfo::share(id, &format!("lines in functions of complexity above {}", l.size(x)), Better::Lower) }
+    vec![
+        measure(|l| share("moderate-complexity", l, &MODERATE), |cx| above(cx, &MODERATE)), measure(|l| share("high-complexity", l, &HIGH), |cx| above(cx, &HIGH)), measure(|l| share("very-high-complexity", l, &VERY_HIGH), |cx| above(cx, &VERY_HIGH)),
+        measure(|l| MeasureInfo::count("high-cognitive", &format!("functions of cognitive complexity above {}", l.size(&COGNITIVE)), Better::Lower), |cx| { let most = cx.limit(&COGNITIVE) as f64; Ok(Some(sizes(cx)?.iter().filter(|x| x.2 > most).count() as f64)) }),
+        measure(|_| MeasureInfo::count("cognitive", "total cognitive complexity", Better::Neither), |cx| Ok(Some(sizes(cx)?.iter().map(|x| x.2).sum()))),
+    ]
 }

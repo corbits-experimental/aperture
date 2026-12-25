@@ -98,7 +98,8 @@ impl Analysis for UntestedChanges {
             let n = &g.at(i);
             (!seen[i] && !cx.tests.symbol(n)).then(|| Finding::new("untested-change", Severity::Note, location(n), format!("{} was {} and no test is seen to reach it", s.name, if s.change == "added" { "added" } else { "changed" }), format!("untested:{}", n.id)))
         });
-        Ok(titled(cx, &c, Report::findings(title, items, limit).note("Reached means through calls the index can see, up to 6 steps; calls through interfaces count for every implementation; calls through macros or HTTP are not seen.")))
+        let r = Report::findings(title, items, limit);
+        Ok(titled(cx, &c, if r.shape.is_empty() { r } else { r.note(format!("Reached means through calls the index can see, up to {} steps; calls through interfaces count for every implementation; calls through macros or HTTP are not seen.", cx.limit(&DEPTH))) }))
     }
 }
 

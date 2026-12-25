@@ -48,6 +48,7 @@ aperture-analysis-complexity.workspace = true
 aperture-analysis-allocation.workspace = true
 aperture-analysis-dependencies.workspace = true
 aperture-analysis-layering.workspace = true
+aperture-analysis-measures.workspace = true
 aperture-analysis-centrality.workspace = true
 aperture-analysis-structure.workspace = true
 aperture-analysis-pattern.workspace = true

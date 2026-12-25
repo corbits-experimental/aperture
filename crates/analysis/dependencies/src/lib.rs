@@ -3,7 +3,7 @@
 mod connection;
 mod cycles;
 pub use connection::Connection;
-pub use cycles::{Cycles, LIMITS};
+pub use cycles::{Cycles, LIMITS, measures};
 
 use aperture_model::*;
 use aperture_module_api::*;

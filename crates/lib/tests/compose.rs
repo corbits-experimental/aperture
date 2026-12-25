@@ -97,16 +97,22 @@ fn a_project_chooses_the_parts() {
     let d = tempfile::tempdir().unwrap();
     let root = d.path();
     start(root);
-    let usual = titles(run(&plain(root, "").unwrap(), "review", json!({})));
-    assert_eq!(usual, ["Risk", "Changed symbols, most depended on first", "Changes to what others can use", "Problems on the changed lines", "Other files this reaches", "Tests to run", "Changed without a test", "Usually changed together, but not this time"]);
+    let nothing = |r: &Report| r.notes.iter().find(|n| n.starts_with("Nothing in: ")).cloned().unwrap_or_default();
+    let all = run(&plain(root, "").unwrap(), "review", json!({}));
+    // Parts with nothing to say share a line.
+    for t in ["Before and after", "Tests to run"] { assert!(nothing(&all).contains(t), "{:?}", all.notes); }
+    let usual = titles(all);
+    assert_eq!(usual, ["Risk", "Changed symbols, most depended on first", "Changes to what others can use", "Problems on the changed lines", "Other files this reaches", "Changed without a test", "Usually changed together, but not this time"]);
     // Exactly these; also from elsewhere, in this order.
     let a = plain(root, "[compose.review]\nparts = [\"markers\", \"change-risk\"]\n").unwrap();
     assert_eq!(titles(run(&a, "review", json!({})))[1], "Risk");
     // More and fewer, one level down as well.
     let a = plain(root, "[compose.review]\nadd = [\"inventory\"]\noff = [\"change-risk\", \"left-out\"]\n[compose.problems]\noff = [\"markers\"]\n").unwrap();
-    let r = sections(run(&a, "review", json!({})));
-    assert_eq!((r.len(), r[0].title.as_str()), (usual.len() - 1, "Changed symbols, most depended on first"));
-    assert!(rules(&r[2]).is_empty());
+    let r = run(&a, "review", json!({}));
+    assert!(nothing(&r).contains("Problems on the changed lines"), "{:?}", r.notes);
+    let r = titles(r);
+    assert_eq!(r[0], "Changed symbols, most depended on first");
+    assert!(r.len() == usual.len() - 2 && !r.iter().any(|t| t == "Risk" || t.starts_with("Usually")), "{r:?}");
     // A report of its own, listed like any other.
     let a = plain(root, "[compose.monday]\nquestion = \"What should we look at this week?\"\nparts = [\"risk\", \"smells\", \"problems\", \"nothing\"]\n").unwrap();
     assert!(a.analyses().iter().any(|m| m.id == "monday" && m.question.contains("this week")));

@@ -38,6 +38,8 @@ pub struct Modules {
     /// What the risk scores are made of.
     pub file_signals: Vec<Arc<dyn FileSignal>>,
     pub change_signals: Vec<Arc<dyn ChangeSignal>>,
+    /// What versions of a project are compared by.
+    pub measures: Vec<Arc<dyn ProjectMeasure>>,
     pub renderers: Vec<Arc<dyn Renderer>>,
     pub extensions: Vec<Arc<dyn LanguageExtension>>,
     pub indexers: Vec<Arc<dyn Indexer>>,

@@ -377,7 +377,7 @@ A fork would mean repairing the rules first. That is hard to justify while SCIP 
 
 | To | Analyses |
 |---|---|
-| **Review a change** | `review` and its parts: `change-risk`, `changed-symbols`, `api-changes`, `problems`, `change-reach`, `affected-tests`, `untested-changes`, `left-out`; the checks `rules`, `complexity-grew`, `new-copies`, `merge-conflicts` |
+| **Review a change** | `review` and its parts: `change-risk`, `measures`, `changed-symbols`, `complexity-changed`, `imports-changed`, `reach-grew`, `copies-removed`, `api-changes`, `problems`, `change-reach`, `affected-tests`, `untested-changes`, `left-out`; the checks `rules`, `complexity-grew`, `new-copies`, `merge-conflicts` |
 | **Get to know a project** | `map`, `inventory`, `centrality`, `architecture`, `communities`, `dependencies` |
 | **Judge the structure** | `layering`, `infer-layers`, `cycles`, `smells` and its parts, `bridges`, `coupling` |
 | **Find risky or wasteful code** | `complexity`, `risk`, `signals`, `hotspots`, `function-hotspots`, `bug-origins`, `untested`, `unused`, `clones`, `allocation`, `call-count`, `markers` |
@@ -411,6 +411,9 @@ Two abilities say what outsiders see and what tests run:
 
 - **Public surface** (`core/surface.rs`, `cx.surface()`): the names a package offers, followed from its entries (`exports`, `lib.rs`, `__all__`) through re-exports. A name is public, not public, or unknown where nobody says what the entries are. `core/offers.rs` compares two surfaces, and `core/parameters.rs` says what a changed parameter list asks of callers. Users: `f.public`, `api-changes`, `unused`.
 - **Coverage** (`core/coverage.rs`, `cx.coverage()`): which lines ran, from the lcov files listed as `coverage = ["coverage/lcov.info"]`. A file written after its report is unknown, never 0%; a new test run replaces a report without re-indexing. Lines are counted once, where `llvm-cov`'s own totals count a line again for every closure on it. Users: `f.coverage`, `untested` (ranked by CRAP), `unrun-changes` in `review`. Write one with `node --test --experimental-test-coverage --test-reporter=lcov`, `c8 -r lcov`, `cargo llvm-cov --lcov` or `coverage lcov`.
+- **An older version** (`core/past.rs`): `past::at(cx, rev, work)` asks the project as it was at a revision, and `past::both(cx, work)` asks the same of the versions before and after a change. The old one is opened once per request and takes what it can from the facts at hand: only files that differ are parsed. With an imported compiler index, both sides use syntax alone, as nobody told the compiler's view of the old one, and the report says so. Versions of more than `version_files` files (40,000) are refused with a message.
+- **Drift** (`core/drift.rs`): file dependences that came and went, with moved files under their present name, and files that reach more than before with the one import that did it. An import is named only if the growth is gone without it.
+- **Copies** (`core/copies.rs`): `forms`, `closest` and `groups`; `clones`, `new-copies`, `copies-removed` and the measure `copies` share this one meaning of a copy.
 
 `core/foreign.rs` finds which of our files another program means, for these and for SARIF.
 
@@ -424,6 +427,7 @@ A report never names its parts, and a score never names its signals. Each part i
 | A section of the review | an analysis with `part_of: review` | `review` |
 | An architecture smell | an analysis with `part_of: smells` | `smells` |
 | A risk measure | a `FileSignal` or `ChangeSignal`, or `[[signal]]` over any analysis | `risk`, `change-risk` |
+| A number to compare versions by | a `ProjectMeasure`, or `[[measure]]` with a query whose rows are counted | `measures`, `review` |
 | Any of these in another language | a plugin; see `examples/plugins` | the same places |
 
 A project chooses in `aperture.toml`, without code:
@@ -436,6 +440,12 @@ add = ["smells"]
 [compose.risk.weights]           # `aperture analyze signals` lists them
 authors = 1
 complexity = 0.5
+
+[[measure]]                      # a row of the before-and-after table
+id = "raw-sql"
+label = "calls that run SQL text"
+better = "lower"                 # or higher; without it, no verdict
+query = "find calls c where c.name = \"execute\""
 
 [[signal]]                       # any ranking can become a risk measure
 id = "importance"

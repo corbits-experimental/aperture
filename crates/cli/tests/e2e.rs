@@ -142,6 +142,29 @@ fn a_precise_index_joins_the_same_nodes() {
     assert_ne!(p.raw(&["import", file.to_str().unwrap()]).0, 0);
 }
 
+/// What a compiler says of the present files must not look like a change.
+#[test]
+fn a_precise_index_is_no_change() {
+    let main = "import { mk } from './lib'\nconst x = mk()\nx.run()\n";
+    let p = P::new(&[("lib.ts", "export class A { run() {} }\nexport class B { run() {} }\nexport function mk(): A { return new A() }\n"), ("main.ts", main), ("far.ts", "import { mk } from 'odd:lib'\nexport const y = mk()\n")]);
+    p.git(&["init", "-q"]);
+    p.commit("one");
+    let sym = "scip-typescript npm z 1 `lib.ts`/A#run().";
+    let (file_sym, mk) = ("scip-typescript npm z 1 `lib.ts`/", "scip-typescript npm z 1 `lib.ts`/mk().");
+    // Only the index knows that `far.ts` depends on `lib.ts`.
+    let file = p.root().join("i.scip");
+    std::fs::write(&file, scip_index(&[("lib.ts", &[(-3, 0, 0, file_sym, true), (0, 17, 20, sym, true), (2, 16, 18, mk, true)]), ("main.ts", &[(2, 2, 5, sym, false)]), ("far.ts", &[(0, 19, 28, file_sym, false), (0, 9, 11, mk, false), (1, 17, 19, mk, false)])])).unwrap();
+    p.json(&["import", file.to_str().unwrap()]);
+    let links = p.json(&["analyze", "dependencies", "depth=0"]).to_string();
+    assert_eq!(links.matches("\"to\"").count(), 2, "{links}");
+    for id in ["imports-changed", "reach-grew", "copies-removed", "complexity-changed", "api-changes"] {
+        let r = p.json(&["analyze", id, "from=HEAD"]);
+        assert_eq!(r.get("rows").or(r.get("items")), Some(&json!([])), "{id}: {r}");
+    }
+    let r = p.json(&["analyze", "measures", "from=HEAD"]);
+    assert!(r["rows"].as_array().unwrap().iter().all(|r| r[1] == r[2]) && r["notes"].to_string().contains("syntax alone"), "{r}");
+}
+
 /// Ends the server even when the test fails.
 struct Running(Child);
 impl Drop for Running { fn drop(&mut self) { let _ = self.0.kill(); let _ = self.0.wait(); } }

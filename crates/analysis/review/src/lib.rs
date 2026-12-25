@@ -4,9 +4,11 @@
 
 mod api;
 mod checks;
+mod compared;
 mod reach;
 pub use api::ApiChanges;
 pub use checks::{ComplexityGrew, MergeConflicts, NewCopies};
+pub use compared::{ComplexityChanged, CopiesRemoved, ImportsChanged, ReachGrew};
 pub use reach::{AffectedTests, ChangeReach, ChangedSymbols, UnrunChanges, Untested, UntestedChanges};
 
 use aperture_model::*;
@@ -18,7 +20,7 @@ fn titled(cx: &AnalysisContext, c: &Change, r: Report) -> Report { if cx.nested 
 pub struct Review;
 impl Analysis for Review {
     fn manifest(&self) -> Manifest {
-        Manifest::new("review", "What should a reviewer know about this change: its risk, what it breaks and reaches, tests to run, and what it left out?").group("change").words("pull request,PR,diff,regression,what changed").of_change().param("commits", "history to compare with", 1000u64).param("only", "one part of it, or a part of a part, such as affected-tests or new-copies", "").param("limit", "rows of each part", 200u64).param("limit", "rows per section", 20u64)
+        Manifest::new("review", "What should a reviewer know about this change: its risk, what it breaks and reaches, tests to run, and what it left out?").group("change").words("pull request,PR,diff,regression,what changed").of_change().param("commits", "history to compare with", 1000u64).param("only", "one part of it, or a part of a part, such as affected-tests or new-copies", "").param("limit", "rows of each part", 20u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let only = cx.params.str("only");
@@ -26,8 +28,12 @@ impl Analysis for Review {
         let c = cx.change()?;
         let title = format!("Review of {}", c.title);
         if c.all.files.is_empty() { return Ok(Report::new(title, Shape::Sections { sections: vec![] }).note("Nothing changed.")); }
-        let sections = cx.parts(&[]).into_iter().map(|p| match p.failure() { Some(f) => Report::findings(&p.id, vec![f], 1), None => p.result.unwrap() }).collect();
-        Ok(Report::new(title, Shape::Sections { sections }))
+        let sections: Vec<Report> = cx.parts(&[]).into_iter().map(|p| match p.failure() { Some(f) => Report::findings(&p.id, vec![f], 1), None => p.result.unwrap() }).collect();
+        // What has nothing to say shares one line.
+        let (none, sections): (Vec<Report>, Vec<Report>) = sections.into_iter().partition(|r| r.notes.is_empty() && r.shape.is_empty());
+        let mut r = Report::new(title, Shape::Sections { sections });
+        r.notes.extend(aperture_core::past::leveled(cx)?.map(String::from));
+        Ok(if none.is_empty() { r } else { r.note(format!("Nothing in: {}.", none.iter().map(|r| r.title.as_str()).collect::<Vec<_>>().join("; "))) })
     }
 }
 

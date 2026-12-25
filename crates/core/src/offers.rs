@@ -206,10 +206,11 @@ pub fn compare(cx: &AnalysisContext) -> Result<Comparison> {
         let s = cx.surface()?;
         return Ok(Comparison { known: s.packages.iter().any(|p| p.entries.is_some()), unknown: s.packages.iter().filter(|p| p.entries.is_none()).map(|p| p.name.clone()).collect(), ..Default::default() });
     }
+    let mut twice = FxHashSet::default();
     let moved = c.all.symbols.iter().filter(|s| s.was_exported && s.change != "added").map(|s| Moved {
         from: (s.old_path.clone().unwrap_or_else(|| s.path.clone()), s.old_name.clone().unwrap_or_else(|| s.name.clone())),
         to: (s.change != "removed").then(|| (s.path.clone(), s.name.clone())),
-    }).collect();
+    }).filter(|m| twice.insert(m.from.clone())).collect();
     let task = Arc::new(Task { changed: c.all.files.iter().flat_map(|f| [Some(f.path.clone()), f.old_path.clone()]).flatten().collect(), moved });
     let t = task.clone();
     let old = past::at(cx, &c.from, move |cx| before(cx, &t))?;

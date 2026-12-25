@@ -110,3 +110,10 @@ impl Analysis for Doctor {
         Ok(r)
     }
 }
+
+pub fn measures() -> Vec<std::sync::Arc<dyn ProjectMeasure>> {
+    vec![measure(|_| MeasureInfo::count("public-names", "names that packages make public", Better::Neither), |cx| {
+        let s = cx.surface()?;
+        Ok(s.packages.iter().any(|p| p.entries.is_some()).then(|| s.all().count() as f64))
+    })]
+}

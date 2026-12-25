@@ -85,6 +85,22 @@ pub enum Shape {
     /// Several results that answer one question together.
     Sections { sections: Vec<Report> },
 }
+impl Shape {
+    /// Does it show nothing?
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Shape::Table { rows, .. } => rows.is_empty(),
+            Shape::Ranking { items, .. } => items.is_empty(),
+            Shape::Histogram { buckets, .. } => buckets.is_empty(),
+            Shape::Matrix { rows, .. } => rows.is_empty(),
+            Shape::Tree { root } => root.children.is_empty(),
+            Shape::Graph { vertices, .. } => vertices.is_empty(),
+            Shape::Series { lines, .. } => lines.is_empty(),
+            Shape::Findings { items } => items.is_empty(),
+            Shape::Sections { sections } => sections.iter().all(|s| s.shape.is_empty()),
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Report {

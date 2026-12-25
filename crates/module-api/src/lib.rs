@@ -12,9 +12,11 @@ mod change;
 pub mod catalogue;
 mod compose;
 pub mod flow;
+mod measure;
 mod signal;
 pub use change::*;
 pub use compose::*;
+pub use measure::*;
 pub use signal::*;
 
 /// Read access to the project's files while resolving imports.
@@ -366,6 +368,7 @@ pub struct AnalysisContext<'a> {
     /// Everything registered, for reports made of parts.
     pub analyses: &'a [Arc<dyn Analysis>],
     pub file_signals: &'a [Arc<dyn FileSignal>],
+    pub measures: &'a [Arc<dyn ProjectMeasure>],
     pub change_signals: &'a [Arc<dyn ChangeSignal>],
     pub tests: &'a Tests,
     /// See [`AnalysisContext::shared`].
@@ -384,17 +387,20 @@ pub struct AnalysisContext<'a> {
     /// Symbols and files changed since a revision, up to another or to the
     /// working tree.
     pub changes: &'a (dyn Fn(&str, Option<&str>) -> Result<Changes> + Sync),
-    /// Opens other files as a project of their own, set up like this one, only
-    /// to do this work there: an older version, or the examples of a rule.
-    pub open: &'a (dyn Fn(OtherFiles, Work) -> Result<()> + Sync),
+    /// Opens other files as a project of their own, set up like this one: an
+    /// older version, or the examples of a rule. Files that are the same here
+    /// are not read again.
+    pub open: &'a (dyn Fn(OtherFiles) -> Result<Arc<dyn Opened>> + Sync),
 }
 /// Paths in the project, and what is in them.
 pub type OtherFiles = Vec<(String, Vec<u8>)>;
 /// What to do in a project that is opened for it.
 pub type Work = Box<dyn FnOnce(&AnalysisContext) -> Result<()> + Send>;
-/// Opens these files with this configuration in memory. Whoever puts the
-/// modules together knows how.
-pub type Opener = fn(OtherFiles, &toml_value::Config, Work) -> Result<()>;
+/// A project beside this one, for as long as someone holds it.
+pub trait Opened: Send + Sync { fn ask(&self, work: Work) -> Result<()>; }
+/// Opens these files with this configuration in memory, with what is known
+/// already about the text of files. Whoever puts the modules together knows how.
+pub type Opener = fn(OtherFiles, &toml_value::Config, Arc<dyn aperture_store_api::FactStore>) -> Result<Arc<dyn Opened>>;
 #[derive(Clone, Debug, Default)]
 pub struct Changes { pub files: Vec<aperture_store_api::FileChange>, pub symbols: Vec<SymbolChange> }
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -492,6 +498,8 @@ impl AnalysisContext<'_> {
         Ok(move |n: &Node<'_>| ok(n.path()) && (n.path() == p || !n.attrs().contains("\"generated\":true")))
     }
 }
+/// What is measured of every function, for [`metric`].
+pub const MEASURED: [&str; 5] = ["complexity", "cognitive", "nesting", "parameters", "lines"];
 /// A numeric attribute of a node, such as `complexity`.
 pub fn metric(n: &Node<'_>, name: &str) -> Option<f64> {
     serde_json::from_str::<Value>(n.attrs()).ok()?.get(name)?.as_f64()
@@ -632,6 +640,8 @@ pub mod toml_value {
         pub defaults: BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
         #[serde(rename = "signal")]
         pub signals: Vec<Signal>,
+        #[serde(rename = "measure")]
+        pub measures: Vec<Measure>,
         /// SARIF files that other tools write, relative to the project.
         pub reports: Vec<String>,
         /// lcov files that say which lines ran in tests, relative to the
@@ -656,6 +666,18 @@ pub mod toml_value {
         pub off: Vec<String>,
         /// How much each signal counts, for `risk` and `change-risk`.
         pub weights: BTreeMap<String, f64>,
+    }
+    /// Counts what a query finds, to compare versions by it.
+    #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Measure {
+        pub id: String,
+        #[serde(default)]
+        pub label: String,
+        pub query: String,
+        /// lower or higher, if one of them is an improvement
+        #[serde(default)]
+        pub better: String,
     }
     /// Makes a signal of what an analysis ranks.
     #[derive(Clone, Debug, Default, Serialize, Deserialize)]

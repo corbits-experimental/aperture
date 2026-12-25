@@ -12,7 +12,7 @@ use aperture_model::*;
 use aperture_module_api::toml_value::{Check as Text, Config, Rule};
 use aperture_module_api::*;
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex};
+use aperture_core::past;
 
 const READY: &[&str] = &[include_str!("../checks/resource-leaks.toml"), include_str!("../checks/stale-abort-check.toml")];
 /// One of our own.
@@ -75,19 +75,16 @@ fn tried<'r>(cx: &AnalysisContext, rules: impl Iterator<Item = &'r Rule>) -> Res
         n += r.examples.len();
         let says: BTreeSet<(String, u32)> = r.examples.iter().flat_map(|e| e.code.lines().zip(1..).filter(|l| marked(l.0)).map(|l| (e.file.clone(), l.1))).collect();
         let (id, rule) = (cx.id.to_string(), r.id.clone());
-        let out: Arc<Mutex<BTreeSet<(String, u32)>>> = Default::default();
-        let to = out.clone();
-        (cx.open)(r.examples.iter().map(|e| (e.file.clone(), e.code.clone().into_bytes())).collect(), Box::new(move |cx| {
+        let there = (cx.open)(r.examples.iter().map(|e| (e.file.clone(), e.code.clone().into_bytes())).collect())?;
+        let got: BTreeSet<(String, u32)> = past::ask(&*there, move |cx| {
             let r = (cx.run)(&id, serde_json::json!({ "rule": rule }))?;
             let Shape::Findings { items } = r.shape else { return Err(Error::invalid("rules give findings")) };
             // A rule that could not run has not found anything.
             if let Some(f) = items.iter().find(|f| f.at.path.is_empty()) { return Err(Error::invalid(f.message.clone())); }
-            *to.lock().unwrap() = items.into_iter().map(|f| (f.at.path, f.at.line)).collect();
-            Ok(())
-        }))?;
-        let got = out.lock().unwrap();
+            Ok(items.into_iter().map(|f| (f.at.path, f.at.line)).collect())
+        })?;
         let code = |p: &str, l: u32| r.examples.iter().find(|e| e.file == p).and_then(|e| e.code.lines().nth(l as usize - 1)).unwrap_or("").trim().to_string();
-        for (all, but, what) in [(&says, &*got, "is not found, and should be"), (&*got, &says, "is found, and should not be")] {
+        for (all, but, what) in [(&says, &got, "is not found, and should be"), (&got, &says, "is found, and should not be")] {
             for (p, l) in all.difference(but) { wrong.push(Finding::new(&r.id, Severity::Error, Location::of(p.as_str(), *l), format!("this example {what}: {}", code(p, *l)), format!("{}:{p}:{l}", r.id))); }
         }
     }

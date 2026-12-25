@@ -1,9 +1,10 @@
 //! Code of the same shape, whatever its names.
 
+use aperture_core::copies::{ALIKE, LEAST, forms, groups};
 use aperture_model::*;
 use aperture_module_api::*;
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 fn grams(t: &[(Span, u64)], n: usize) -> Vec<u64> {
     t.windows(n).map(|w| { let mut h = StableHasher::default(); w.iter().for_each(|x| h.write_u64(x.1)); h.finish() }).collect()
@@ -87,58 +88,32 @@ impl Analysis for Similar {
     }
 }
 
-const PAIRS: Limit = Limit::new("clone_pairs", 200, "Functions that each one is compared with for each hash they share, the next smaller ones first.").within(1, 10_000_000);
-pub const LIMITS: &[&Limit] = &[&PAIRS];
 pub struct Clones;
 impl Analysis for Clones {
     fn manifest(&self) -> Manifest {
-        Manifest::new("clones", "Which functions were copied, exactly or nearly?").group("quality").words("duplicate,duplication,copy paste,copied,repeated code").param("threshold", "estimated similarity from 0 to 1; 1 means identical shape", 0.85)
-            .param("min_tokens", "ignore smaller functions", 50u64).param("path", "directory or glob", "").param("limit", "groups", 30u64)
+        Manifest::new("clones", "Which functions were copied, exactly or nearly?").group("quality").words("duplicate,duplication,copy paste,copied,repeated code").param("threshold", "estimated similarity from 0 to 1; 1 means identical shape", ALIKE)
+            .param("min_tokens", "ignore smaller functions", LEAST as u64).param("path", "directory or glob", "").param("limit", "groups", 30u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (g, ok, min, th) = (cx.graph()?, cx.scope()?, cx.params.usize("min_tokens"), cx.params.f64("threshold"));
-        struct D<'a> { n: Node<'a>, fp: Vec<u32>, size: u32, shape: u64 }
-        let mut by: FxHashMap<&str, Vec<Node<'_>>> = FxHashMap::default();
-        for (_, n) in g.symbols().filter(|(_, n)| ok(n) && SymbolKind::parse(n.sub()).is_some_and(|k| k.is_callable())) { by.entry(n.path()).or_default().push(n); }
-        let mut ds: Vec<D> = by.into_par_iter().flat_map_iter(|(p, v)| {
-            let f = cx.files.facts(p);
-            v.into_iter().filter_map(|n| { let d = f.as_ref()?.defs.iter().find(|d| d.span.start == n.start && d.span.end == n.end && d.name == n.name())?; (d.nodes as usize >= min && !d.fingerprint.is_empty()).then(|| D { n, fp: d.fingerprint.clone(), size: d.nodes, shape: d.shape_hash }) }).collect::<Vec<_>>()
-        }).collect();
-        ds.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| (&a.n.path(), a.n.start).cmp(&(&b.n.path(), b.n.start))));
-        let sim = |a: &D, b: &D| -> f64 { if a.shape == b.shape { 1.0 } else { a.fp.iter().zip(&b.fp).filter(|(x, y)| x == y).count() as f64 / a.fp.len() as f64 } };
-        let nested = |d: &D, e: &D| e.n.path() == d.n.path() && d.n.start <= e.n.start && e.n.end <= d.n.end;
-        // Near copies share at least one band of two hashes with high
-        // probability. One band after another, and only pairs that are alike
-        // are kept: candidates are many times as many.
-        let pairs = cx.limit(&PAIRS);
-        let mut near: Vec<(u32, u32)> = vec![];
-        let (all, sim, nested) = (&ds[..], &sim, &nested);
-        for b in 0..all.iter().map(|d| d.fp.len().div_ceil(2)).max().unwrap_or(0) {
-            let mut band: Vec<([u32; 2], u32)> = all.iter().enumerate().filter_map(|(i, d)| Some(([*d.fp.get(2 * b)?, *d.fp.get(2 * b + 1)?], i as u32))).collect();
-            band.par_sort_unstable();
-            near.par_extend((0..band.len()).into_par_iter().flat_map_iter(|k| {
-                let (w, i) = band[k];
-                let d = &all[i as usize];
-                band[k + 1..].iter().take(pairs).take_while(move |x| x.0 == w).filter(move |x| { let e = &all[x.1 as usize]; sim(d, e) >= th && !nested(d, e) }).map(move |x| (i, x.1))
-            }));
-            near.par_sort_unstable();
-            near.dedup();
-        }
-        let mut used = FxHashSet::default();
-        let mut items = Vec::new();
-        // Groups form around their largest member, so similarity never chains.
-        for (i, d) in ds.iter().enumerate() {
-            if used.contains(&(i as u32)) { continue; }
-            let from = near.partition_point(|x| x.0 < i as u32);
-            let group: Vec<(u32, f64)> = near[from..].iter().take_while(|x| x.0 == i as u32).filter(|x| !used.contains(&x.1)).map(|x| (x.1, sim(d, &ds[x.1 as usize]))).collect();
-            if group.is_empty() { continue; }
-            used.extend(group.iter().map(|g| g.0));
+        let all = forms(cx, &g, min, ok);
+        let items: Vec<RankItem> = groups(cx, &all, th).into_iter().map(|(i, group)| {
+            let d = &all[i];
+            let hundredths = |x: f64| (x * 100.0).round() / 100.0;
             let least = group.iter().map(|g| g.1).fold(1.0, f64::min);
-            let copies: Vec<serde_json::Value> = group.iter().map(|(j, s)| { let n = ds[*j as usize].n; serde_json::json!({ "id": n.id, "name": n.qname(), "path": n.path(), "line": n.line, "similarity": (s * 100.0).round() / 100.0 }) }).collect();
-            items.push(rank(&d.n, (d.size as usize * group.len()) as f64, [("copies", copies.into()), ("tokens", d.size.into()), ("least_similar", ((least * 100.0).round() / 100.0).into())]));
-        }
+            let copies: Vec<serde_json::Value> = group.iter().map(|(j, s)| { let n = all[*j].node; serde_json::json!({ "id": n.id, "name": n.qname(), "path": n.path(), "line": n.line, "similarity": hundredths(*s) }) }).collect();
+            rank(&d.node, (d.size as usize * group.len()) as f64, [("copies", copies.into()), ("tokens", d.size.into()), ("least_similar", hundredths(least).into())])
+        }).collect();
         Ok(Report::ranking("Copied functions", "duplicated tokens", items, cx.params.usize("limit")).note("Similarity below 1 is estimated from 32 hashes, about ±0.1."))
     }
+}
+
+pub fn measures() -> Vec<std::sync::Arc<dyn ProjectMeasure>> {
+    vec![measure(|_| MeasureInfo::count("copies", "copied functions", Better::Lower), |cx| {
+        let g = cx.graph()?;
+        let all = forms(cx, &g, LEAST, |n| !cx.tests.symbol(n));
+        Ok(Some(groups(cx, &all, ALIKE).iter().map(|x| x.1.len()).sum::<usize>() as f64))
+    })]
 }
 
 #[cfg(test)]

@@ -238,6 +238,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aperture-analysis-measures"
+version = "0.1.0"
+dependencies = [
+ "aperture-core",
+ "aperture-model",
+ "aperture-module-api",
+ "serde_json",
+]
+
+[[package]]
 name = "aperture-analysis-pattern"
 version = "0.1.0"
 dependencies = [
@@ -287,6 +297,7 @@ dependencies = [
 name = "aperture-analysis-similarity"
 version = "0.1.0"
 dependencies = [
+ "aperture-core",
  "aperture-model",
  "aperture-module-api",
  "aperture-store-api",
@@ -439,6 +450,7 @@ dependencies = [
  "aperture-analysis-history",
  "aperture-analysis-inventory",
  "aperture-analysis-layering",
+ "aperture-analysis-measures",
  "aperture-analysis-pattern",
  "aperture-analysis-reported",
  "aperture-analysis-review",
