@@ -421,7 +421,7 @@ Two abilities say what outsiders see and what tests run:
 
 `lost-behaviour`, a part of `problems`, is built from the last two: an `await`, a `catch`, a clean-up or a check that the old function had and the new one lacks. A call that moved into a new helper is looked up there. It stays silent if the called function became synchronous or a caller now catches, and says how many functions it could not judge.
 
-How often it is right: with one loss injected into real TypeScript code (813 cases; half of the commits were kept for the final measurement), it finds 94 to 99% of each kind. On real commits called refactor or rename it reports 0.7 to 0.9 findings per 100 changed functions on the two halves, and 1.5 on 557 further commits. There, five commits that moved all error handling elsewhere make up much of it: the `catch` is gone from those functions, but the errors are handled. So read a finding as "check where this is handled now". Python, Rust and Go have only small tests.
+How often it is right: with one loss injected into real TypeScript code (1,433 cases; half of the commits were kept for the final measurement), it finds 94 to 99% of each kind. On real commits called refactor or rename it reports 0.7 to 0.9 findings per 100 changed functions on the two halves, and 1.5 on 557 further commits. There, five commits that moved all error handling elsewhere make up much of it: the `catch` is gone from those functions, but the errors are handled. So read a finding as "check where this is handled now". Python, Rust and Go have only small tests.
 
 `core/foreign.rs` finds which of our files another program means, for these and for SARIF.
 
