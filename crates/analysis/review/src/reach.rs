@@ -4,6 +4,7 @@ use crate::titled;
 use aperture_model::*;
 use aperture_module_api::*;
 use aperture_core::Abilities;
+use aperture_core::coverage::{Ran, crap};
 use aperture_core::reach::{DEPTH, dependents, tested, users_of};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -103,20 +104,67 @@ impl Analysis for UntestedChanges {
 
 pub struct Untested;
 impl Analysis for Untested {
-    fn manifest(&self) -> Manifest { Manifest::new("untested", "Which complicated or widely used functions does no test reach?").group("quality").words("coverage,missing tests").param("path", "directory or glob", "").param("limit", "rows", 40u64) }
+    fn manifest(&self) -> Manifest {
+        let mut m = Manifest::new("untested", "Which functions are the riskiest to change because tests do not run them?").group("quality").words("coverage,lcov,CRAP,missing tests").param("path", "directory or glob", "").param("limit", "rows", 40u64);
+        m.details = "With `coverage = [\"coverage/lcov.info\"]` in aperture.toml it ranks by CRAP, complexity² × (1 − coverage)³ + complexity, from the lines that ran; above 30 is commonly called risky. Without it, it lists functions that no test is seen to reach through calls, by complexity × log2(2 + users).".into();
+        m
+    }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (g, ok) = (cx.graph()?, cx.scope()?);
+        let ours: Vec<(usize, Node<'_>)> = g.symbols().filter(|(_, n)| ok(n) && !cx.tests.symbol(n) && SymbolKind::parse(n.sub()).is_some_and(|k| k.is_callable())).collect();
+        let complexity = |n: &Node<'_>| metric(n, "complexity").unwrap_or(1.0);
+        let mut notes = vec![];
+        if !cx.config.coverage.is_empty() {
+            let c = cx.coverage()?;
+            let known: Vec<(&Node<'_>, Ran)> = ours.iter().filter_map(|(_, n)| Some((n, c.node(n)?))).collect();
+            notes = c.notes();
+            if !known.is_empty() {
+                let items = known.iter().filter(|(_, r)| r.ran < r.lines).map(|(n, r)| rank(n, (crap(complexity(n), r.share()) * 10.0).round() / 10.0, [("coverage", json!(format!("{}%", r.percent()))), ("complexity", json!(complexity(n))), ("lines not run", json!(r.missing()))]));
+                let mut r = Report::ranking("Functions that tests leave out", "CRAP", items, cx.params.usize("limit")).note("CRAP = complexity² × (1 − coverage)³ + complexity.");
+                if known.len() < ours.len() { r = r.note(format!("Unknown for {} of {} functions, which are not in this list.", ours.len() - known.len(), ours.len())); }
+                return Ok(notes.into_iter().fold(r, Report::note));
+            }
+            notes.push("Nothing here was measured, so this goes by the calls that can be seen.".into());
+        }
         if !g.nodes().any(|(_, n)| matches!(n.kind, NodeKind::Symbol | NodeKind::File) && cx.tests.symbol(&n)) { return Err(Error::not_found("tests in this project")); }
         let seen = tested(cx.tests, &cx.uses()?, usize::MAX);
-        let (mut all, mut items) = (0usize, vec![]);
-        for (i, n) in g.symbols().filter(|(_, n)| ok(n) && !cx.tests.symbol(n) && SymbolKind::parse(n.sub()).is_some_and(|k| k.is_callable())) {
-            all += 1;
-            if seen[i] { continue; }
-            let users = g.inc(i).filter(|e| e.0.kind.is_use()).map(|e| e.1).collect::<BTreeSet<_>>().len();
-            let x = metric(&n, "complexity").unwrap_or(1.0);
-            items.push(rank(&n, (x * (2.0 + users as f64).log2() * 10.0).round() / 10.0, [("complexity", json!(x)), ("users", json!(users))]));
+        let items: Vec<RankItem> = ours.iter().filter(|(i, _)| !seen[*i]).map(|(i, n)| {
+            let users = g.inc(*i).filter(|e| e.0.kind.is_use()).map(|e| e.1).collect::<BTreeSet<_>>().len();
+            rank(n, (complexity(n) * (2.0 + users as f64).log2() * 10.0).round() / 10.0, [("complexity", json!(complexity(n))), ("users", json!(users))])
+        }).collect();
+        let reached = ours.len() - items.len();
+        let r = Report::ranking("Functions no test reaches", "score", items, cx.params.usize("limit")).note(format!("{reached} of {} functions are reached by a test through visible calls, dynamic dispatch included. score = complexity × log2(2 + users).", ours.len()));
+        Ok(notes.into_iter().fold(r, Report::note))
+    }
+}
+
+/// Lines that the change wrote and that no test ran.
+pub struct UnrunChanges;
+impl Analysis for UnrunChanges {
+    fn applies(&self, c: &toml_value::Config) -> bool { !c.coverage.is_empty() }
+    fn manifest(&self) -> Manifest { Manifest::new("unrun-changes", "Which changed lines did not run in the tests?").group("change").words("patch coverage,diff coverage,lcov").of_change().param("limit", "rows", 200u64).part_of("review") }
+    fn run(&self, cx: &AnalysisContext) -> Result<Report> {
+        let (c, cov, g) = (cx.change()?, cx.coverage()?, cx.graph()?);
+        let (mut all, mut ran, mut items, mut unknown) = (0, 0, vec![], BTreeSet::new());
+        for f in c.all.files.iter().filter(|f| cx.files.language(&f.path).is_some() && !cx.tests.file(&f.path)) {
+            let Some(lines) = c.lines.get(&f.path) else { continue };
+            // The report speaks of the files as they are, not of another version.
+            let same = c.to.is_none() || f.new_blob.is_some() && cx.files.source(&f.path).map(|s| BlobId::of(s.as_bytes())) == f.new_blob;
+            if !same || cov.of(&f.path, 0, u32::MAX).is_none() { unknown.insert(f.path.as_str()); continue; }
+            for r in lines.iter().filter_map(|(a, b)| cov.of(&f.path, *a, *b)) {
+                (all, ran) = (all + r.lines, ran + r.ran);
+                for (a, b) in r.missed {
+                    let inside = g.in_file(&f.path).filter(|(_, n)| n.kind == NodeKind::Symbol && n.line <= a && b <= n.end_line).min_by_key(|(_, n)| n.end_line - n.line).map(|(_, n)| n);
+                    let what = if a == b { format!("line {a}") } else { format!("lines {a}–{b}") };
+                    let of = inside.as_ref().map_or(String::new(), |n| format!(" of {}", n.qname()));
+                    items.push(Finding::new("line-not-run", Severity::Note, Location { id: inside.map(|n| n.id), path: f.path.clone(), line: a }, format!("{what}{of} did not run in any test"), format!("{:016x}", stable_hash_parts(&["unrun", &f.path, &of, &(b - a).to_string()]))));
+                }
+            }
         }
-        let missed = items.len();
-        Ok(Report::ranking("Functions no test reaches", "score", items, cx.params.usize("limit")).note(format!("{} of {all} functions are reached by a test through visible calls, dynamic dispatch included. score = complexity × log2(2 + users).", all - missed)))
+        let mut r = Report::findings("Changed lines that did not run", items, cx.params.usize("limit"));
+        if all > 0 { r = r.note(format!("{ran} of {all} changed lines that can run did, {}%.", ran * 100 / all)); }
+        if let Some(f) = unknown.first() { r = r.note(format!("Unknown for {} changed files, such as {f}: they changed after they were measured, or no report names them.", unknown.len())); }
+        r.notes.extend(cov.notes().into_iter().filter(|n| n.starts_with("No coverage report")));
+        Ok(titled(cx, &c, r))
     }
 }

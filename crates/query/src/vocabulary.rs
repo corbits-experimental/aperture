@@ -6,6 +6,7 @@
 //! be called.
 
 mod code;
+mod coverage;
 mod graph;
 pub mod history;
 mod live;
@@ -27,7 +28,7 @@ pub trait Supplier: Send + Sync {
     fn relations<'a>(&self, s: &'a Setting<'a>, db: &mut Database<'a>);
 }
 /// All that is built in.
-pub fn suppliers() -> Vec<Arc<dyn Supplier>> { vec![Arc::new(graph::Symbols), Arc::new(graph::Links), Arc::new(code::Syntax), Arc::new(history::History), Arc::new(history::Risk)] }
+pub fn suppliers() -> Vec<Arc<dyn Supplier>> { vec![Arc::new(graph::Symbols), Arc::new(graph::Links), Arc::new(code::Syntax), Arc::new(history::History), Arc::new(history::Risk), Arc::new(coverage::Coverage)] }
 pub fn words(all: &[Arc<dyn Supplier>]) -> Words { let mut w = Words::default(); for s in all { w.add(s.words()); } w }
 
 /// Something that is not in the code graph, such as a commit or a loop.
@@ -189,13 +190,16 @@ impl Rows {
 pub type Facts = Vec<(Vec<Val>, bool)>;
 type Make<'a> = Box<dyn Fn() -> Result<Facts> + 'a>;
 /// A relation that is worked out once, when first asked.
-pub struct Listed<'a> { name: &'static str, columns: &'static [&'static str], make: Make<'a>, rows: OnceLock<std::result::Result<Rows, String>> }
+pub struct Listed<'a> { name: &'static str, columns: &'static [&'static str], make: Make<'a>, rows: OnceLock<std::result::Result<Rows, String>>, open: Option<usize> }
 impl<'a> Listed<'a> {
-    pub fn new(name: &'static str, columns: &'static [&'static str], make: impl Fn() -> Result<Facts> + 'a) -> Self { Listed { name, columns, make: Box::new(make), rows: OnceLock::new() } }
+    pub fn new(name: &'static str, columns: &'static [&'static str], make: impl Fn() -> Result<Facts> + 'a) -> Self { Listed { name, columns, make: Box::new(make), rows: OnceLock::new(), open: None } }
+    /// This column may be unknown.
+    pub fn open(self, column: usize) -> Self { Listed { open: Some(column), ..self } }
     fn get(&self) -> Result<&Rows> { self.rows.get_or_init(|| (self.make)().map(|r| Rows::new(r, self.columns.len())).map_err(|e| e.to_string())).as_ref().map_err(|e| Error::invalid(e.trim_start_matches("invalid: ").to_string())) }
 }
 impl Relation for Listed<'_> {
     fn name(&self) -> &str { self.name }
+    fn open(&self) -> Option<usize> { self.open }
     fn columns(&self) -> &[&'static str] { self.columns }
     fn cost(&self, known: &[bool]) -> Option<f64> { Some(self.get().map_or(0.0, |r| r.cost(known))) }
     fn rows(&self, known: &[Option<Val>], _: &[bool], take: Take) -> Result<()> { self.get()?.take(known, take); Ok(()) }

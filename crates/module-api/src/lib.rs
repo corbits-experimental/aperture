@@ -436,6 +436,13 @@ pub trait FactsView: Sync {
     fn source(&self, path: &str) -> Option<String>;
     /// The same, and whether the index is about this very text.
     fn source_now(&self, path: &str) -> Option<(String, bool)>;
+    /// A file of the project's folder whether the index holds it or not, such
+    /// as a report, and when it was written.
+    fn beside(&self, _path: &str) -> Option<(Vec<u8>, std::time::SystemTime)> { None }
+    /// The folder of the project on this machine, if it has one.
+    fn root(&self) -> Option<&std::path::Path> { None }
+    /// When a file was last written.
+    fn written(&self, _path: &str) -> Option<std::time::SystemTime> { None }
     /// Normalized tokens of any text; `path` selects the grammar.
     fn tokens(&self, path: &str, src: &str) -> Vec<(Span, u64)>;
     fn parse(&self, path: &str, src: &str) -> Option<tree_sitter::Tree>;
@@ -627,6 +634,9 @@ pub mod toml_value {
         pub signals: Vec<Signal>,
         /// SARIF files that other tools write, relative to the project.
         pub reports: Vec<String>,
+        /// lcov files that say which lines ran in tests, relative to the
+        /// project.
+        pub coverage: Vec<String>,
         pub history: History,
         pub tests: TestFiles,
         /// See [`aperture_model::limits`].

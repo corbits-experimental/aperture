@@ -13,7 +13,7 @@ struct RustRules;
 
 impl LanguageModule for Rust {
     fn id(&self) -> &'static str { "rust" }
-    fn version(&self) -> u32 { 8 }
+    fn version(&self) -> u32 { 9 }
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "rust" | "rs").then_some("rs") }
     /// `mod tests` beside the code it tests.
     fn is_test(&self, n: &aperture_model::Node<'_>) -> bool { n.qname().split('.').rev().skip(1).any(|p| matches!(p, "tests" | "test")) || n.sub() == "module" && matches!(n.name(), "tests" | "test") }

@@ -35,6 +35,9 @@ impl FactsView for Facts<'_> {
     }
     fn source(&self, path: &str) -> Option<String> { self.0.source(path).ok() }
     fn source_now(&self, path: &str) -> Option<(String, bool)> { self.0.source_now(path) }
+    fn beside(&self, path: &str) -> Option<(Vec<u8>, std::time::SystemTime)> { let p = self.0.root().join(path); Some((std::fs::read(&p).ok()?, std::fs::metadata(&p).ok()?.modified().ok()?)) }
+    fn root(&self) -> Option<&std::path::Path> { Some(self.0.root()) }
+    fn written(&self, path: &str) -> Option<std::time::SystemTime> { std::fs::metadata(self.0.root().join(path)).ok()?.modified().ok() }
 }
 
 /// The files as the index has them.

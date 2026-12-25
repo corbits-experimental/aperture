@@ -11,7 +11,7 @@ pub struct Python;
 struct PyRules;
 impl LanguageModule for Python {
     fn id(&self) -> &'static str { "python" }
-    fn version(&self) -> u32 { 5 }
+    fn version(&self) -> u32 { 6 }
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "python" | "py").then_some("py") }
     fn matches(&self, path: &str) -> bool { path.ends_with(".py") || path.ends_with(".pyi") }
     fn parse(&self, _: &str, src: &str) -> Option<Tree> { kit::parse(&tree_sitter_python::LANGUAGE.into(), src) }
@@ -196,12 +196,56 @@ impl Rules for PyRules {
         if ancestor(at, n, &["type"]).is_some() { return Some(Ref { kind: RefKind::Type, qualifier: None }); }
         Some(Ref { kind: if callee(n) { RefKind::Call } else { RefKind::Read }, qualifier: None })
     }
+    fn lifts<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, out: &mut Vec<Local>) {
+        if n.kind() != "global_statement" { return; }
+        let Some(f) = ancestor(at, n, VOCAB.functions) else { return };
+        out.extend(children(n).filter(|c| c.kind() == "identifier").map(|c| Local { name: kit::text(c, src).into(), scope: span(f) }));
+    }
+    /// `def f(x: List['Cart'])` names a type that is defined further down.
+    fn spelled<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, out: &mut Vec<(Span, Ref)>) {
+        if n.kind() != "string" { return; }
+        let (Some(text), None) = (children(n).find(|c| c.kind() == "string_content"), children(n).find(|c| c.kind() == "interpolation")) else { return };
+        let word = |n: Option<Node<'t>>| n.map_or("", |n| kit::text(n, src).rsplit('.').next().unwrap_or(""));
+        let (mut c, mut typed, mut first) = (n, false, false);
+        while let Some(p) = at.parent(c) {
+            match p.kind() {
+                "type" => typed = true,
+                "generic_type" | "subscript" => {
+                    let of = word(p.named_child(0));
+                    // What these hold are words, not types.
+                    if of == "Literal" || of == "Annotated" && !first && p.named_child(1).is_some_and(|x| x.id() != c.id() || p.kind() == "generic_type") { return; }
+                    if p.kind() == "subscript" && !typed && !TYPING.contains(&of) { return; }
+                    typed = true;
+                }
+                "type_parameter" => first = p.named_child(0).is_some_and(|x| x.id() == c.id()),
+                "binary_operator" | "tuple" | "list" | "parenthesized_expression" => {}
+                "argument_list" => { typed |= word(at.parent(p).and_then(|c| c.child_by_field_name("function"))) == "cast" && p.named_child(0).is_some_and(|f| f.id() == c.id()); break; }
+                "keyword_argument" => { typed |= word(p.child_by_field_name("name")) == "bound"; break; }
+                "assignment" => { typed |= word(p.child_by_field_name("type")) == "TypeAlias"; break; }
+                _ => break,
+            }
+            c = p;
+        }
+        if !typed { return; }
+        let (start, s) = (text.start_byte(), kit::text(text, src));
+        let part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.');
+        let mut at = 0;
+        while let Some(a) = s[at..].find(part).map(|i| at + i) {
+            let end = s[a..].find(|c| !part(c)).map_or(s.len(), |i| a + i);
+            let (of, name) = s[a..end].rsplit_once('.').map_or((None, &s[a..end]), |(q, n)| (Some(q.to_string()), n));
+            if name.starts_with(|c: char| c.is_alphabetic() || c == '_') && !matches!(name, "None" | "True" | "False") { out.push((Span::new(start + end - name.len(), start + end), Ref { kind: RefKind::Type, qualifier: of })); }
+            at = end;
+        }
+    }
     fn docstring<'t>(&self, b: Node<'t>) -> Option<Node<'t>> {
         let first = children(b).find(|c| c.kind() != "comment")?;
         if first.kind() == "string" { return Some(first); }
         (first.kind() == "expression_statement").then(|| first.named_child(0)).flatten().filter(|s| s.kind() == "string")
     }
 }
+
+/// Names of `typing` that take types in brackets.
+const TYPING: [&str; 26] = ["Type", "type", "Union", "Optional", "List", "list", "Dict", "dict", "Tuple", "tuple", "Set", "set", "FrozenSet", "Callable", "Sequence", "Iterable", "Iterator", "Generator", "Mapping", "Awaitable", "Coroutine", "AsyncIterator", "AsyncGenerator", "ClassVar", "Annotated", "Final"];
 
 struct PyResolver { roots: Vec<String> }
 impl PyResolver {

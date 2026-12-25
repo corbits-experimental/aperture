@@ -57,6 +57,7 @@ REV is a branch, tag, commit or date in quotes: `f changed since "main"`, `since
 - Members: `symbols s where s in "Cart"`. Anything `x` stands in `x.function` and `x.file`, and you can go on from there: `x.function.complexity > 20`, `not x.file.is_test`, `x.file changed since "main"`, `show x.function.owner`.
 - `calls+` leads into files, types and directories as a whole: `f calls+ "src/db"`.
 - People and commits: `c touches f` for either; `f.owner` is who changed it most, `c.author` who made a commit, `f.changes` how many commits touched it.
+- `f.exported`: other files can use it. `f.public`: other projects can, through what the package offers. `f.coverage`: percent of its lines that ran in tests. What is not known, such as the coverage of a file no report names, is neither true nor false, and its rows are marked `possibly`.
 - `changed` includes what was added. Neither an import nor a re-export is a use; `reexported` tells the latter.
 - `f.body` is a function's code without comments and layout, for comparing: `group by f.name, f.body having count >= 3`.
 - Commits are those of all branches that led here. A merge (`is_merge`) touches nothing itself. A file keeps its history when it is renamed.
@@ -111,4 +112,4 @@ Pairs of types with the same name:
     find types a, b
     where a.name = b.name and a.path < b.path
 
-An answer marked `possibly` rests on a link that could not be resolved for certain. A data path is `likely` if it needs no guess but something on the way can prevent it (`?` behind the step), and `possibly` if it needs one (`??`): what unknown code does, which function a name means, which item is read. The surest come first. And `2 to 5` is a count that is certainly 2 and possibly 5.
+An answer marked `possibly` rests on something that could not be told for certain, such as which function a name means. A data path is `likely` if it needs no guess but something on the way can prevent it (`?` behind the step), and `possibly` if it needs one (`??`): what unknown code does, which function a name means, which item is read. The surest come first. And `2 to 5` is a count that is certainly 2 and possibly 5.

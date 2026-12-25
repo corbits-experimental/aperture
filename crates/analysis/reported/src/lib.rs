@@ -2,6 +2,7 @@
 //! linter, a type checker or a security scanner so takes part in reviews and
 //! in every other report made of findings.
 
+use aperture_core::foreign;
 use aperture_model::*;
 use aperture_module_api::*;
 use serde_json::Value;
@@ -20,7 +21,7 @@ impl Analysis for Reported {
         let known: BTreeSet<String> = cx.files.paths().into_iter().collect();
         let mut items = vec![];
         for f in files {
-            let text = cx.files.source(f).ok_or_else(|| Error::not_found(format!("the report {f}; run the tool that writes it")))?;
+            let text = cx.files.beside(f).map(|b| String::from_utf8_lossy(&b.0).into_owned()).ok_or_else(|| Error::not_found(format!("the report {f}; run the tool that writes it")))?;
             items.extend(read(&text, &known).map_err(|e| Error::invalid(format!("{f}: {e}")))?);
         }
         items.retain(|i| ok(&i.at.path));
@@ -80,9 +81,7 @@ fn path(uri: &str, base: &str, known: &BTreeSet<String>) -> String {
         rest = if code.is_some() { &tail[2..] } else { tail };
     }
     let p = String::from_utf8_lossy(&bytes).replace('\\', "/");
-    let parts: Vec<&str> = p.strip_prefix("file://").unwrap_or(&p).split('/').filter(|s| !s.is_empty() && *s != ".").collect();
-    // The longest end that is a file of the project.
-    (0..parts.len()).map(|i| parts[i..].join("/")).find(|p| known.contains(p)).unwrap_or_else(|| parts.join("/"))
+    foreign::file(&p, known).unwrap_or_else(|| p.strip_prefix("file://").unwrap_or(&p).trim_start_matches('/').to_string())
 }
 
 #[cfg(test)]

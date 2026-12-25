@@ -251,7 +251,8 @@ fn after(cx: &AnalysisContext, t: &Task, was: Before) -> Result<Comparison> {
         if o.kind == "module" || v.iter().any(|n| n.kind == "module" || same(o, n)) { continue; }
         // Of several under one name, the one that is new.
         let had = was.offers.find(&o.package, &o.entry, &o.name);
-        other.push((o, v.iter().find(|n| !had.iter().any(|h| h.signature == n.signature)).unwrap_or(&v[0])));
+        let new = |n: &&&Offer| !had.iter().any(|h| h.signature == n.signature);
+        other.push((o, v.iter().filter(new).find(|n| n.kind == o.kind).or_else(|| v.iter().find(new)).unwrap_or(&v[0])));
     }
     let mut groups: std::collections::BTreeMap<(Place, bool), (Vec<&Offer>, Option<&Offer>)> = Default::default();
     let at = |o: &Offer| (o.path.to_string(), if o.qname.is_empty() { o.name.clone() } else { o.qname.clone() });

@@ -107,7 +107,7 @@ pub fn modules() -> Modules {
             Arc::new(aperture_analysis_pattern::Find), Arc::new(aperture_analysis_checks::Rules), Arc::new(aperture_analysis_checks::Budgets), Arc::new(aperture_analysis_pattern::PatternRules), Arc::new(aperture_query::QueryRules { ask: ask() }), Arc::new(aperture_analysis_reported::Reported), Arc::new(similarity::Similar), Arc::new(similarity::Clones), Arc::new(history::Hotspots), Arc::new(history::CoChange), Arc::new(history::Ownership), Arc::new(history::Trend), Arc::new(risk::Risk), Arc::new(risk::Signals), Arc::new(history::FunctionHotspots), Arc::new(history::BugOrigins),
             Arc::new(aperture_analysis_checks::ready("resource-leaks")), Arc::new(aperture_analysis_checks::ready("stale-abort-check")),
             // Reports list their parts in this order.
-            Arc::new(review::Review), Arc::new(risk::ChangeRisk), Arc::new(review::ChangedSymbols), Arc::new(review::ApiChanges), Arc::new(review::Problems), Arc::new(review::ChangeReach), Arc::new(review::AffectedTests), Arc::new(review::UntestedChanges), Arc::new(history::LeftOut),
+            Arc::new(review::Review), Arc::new(risk::ChangeRisk), Arc::new(review::ChangedSymbols), Arc::new(review::ApiChanges), Arc::new(review::Problems), Arc::new(review::ChangeReach), Arc::new(review::AffectedTests), Arc::new(review::UntestedChanges), Arc::new(review::UnrunChanges), Arc::new(history::LeftOut),
             Arc::new(review::ComplexityGrew), Arc::new(review::NewCopies), Arc::new(review::MergeConflicts),
             Arc::new(review::Untested), Arc::new(inventory::Unused), Arc::new(inventory::Markers), Arc::new(inventory::Doctor),
             Arc::new(ask()),

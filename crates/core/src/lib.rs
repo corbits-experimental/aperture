@@ -6,8 +6,10 @@
 //! says, how it ranks and how it words it, belongs to that report.
 
 pub mod connection;
+pub mod coverage;
 pub mod cuts;
 pub mod dependence;
+pub mod foreign;
 pub mod layers;
 pub mod offers;
 pub mod parameters;
@@ -32,6 +34,9 @@ pub trait Abilities {
     fn ties(&self) -> Result<Arc<Vec<dependence::Tie>>>;
     /// What each package makes public, and under which names.
     fn surface(&self) -> Result<Arc<surface::Surface>>;
+    /// Which lines ran in tests; an error if nothing says where that is
+    /// measured.
+    fn coverage(&self) -> Result<Arc<coverage::Coverage>>;
     /// Files that depend on each other, with a weight.
     fn file_links(&self) -> Result<Arc<Vec<(usize, usize, f64)>>>;
 }
@@ -39,5 +44,6 @@ impl Abilities for AnalysisContext<'_> {
     fn uses(&self) -> Result<Uses> { Ok(Uses { graph: self.graph()?, dispatch: self.dispatch()? }) }
     fn ties(&self) -> Result<Arc<Vec<dependence::Tie>>> { self.kept("ties", || Ok(dependence::ties(&*self.graph()?, self.tests, self.files))) }
     fn surface(&self) -> Result<Arc<surface::Surface>> { self.kept("surface", || Ok(surface::surface(&*self.graph()?, self.files))) }
+    fn coverage(&self) -> Result<Arc<coverage::Coverage>> { coverage::coverage(self) }
     fn file_links(&self) -> Result<Arc<Vec<(usize, usize, f64)>>> { self.shared("file links", || Ok(dependence::file_links(&*self.graph()?, &*self.ties()?))) }
 }

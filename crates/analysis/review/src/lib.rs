@@ -7,7 +7,7 @@ mod checks;
 mod reach;
 pub use api::ApiChanges;
 pub use checks::{ComplexityGrew, MergeConflicts, NewCopies};
-pub use reach::{AffectedTests, ChangeReach, ChangedSymbols, Untested, UntestedChanges};
+pub use reach::{AffectedTests, ChangeReach, ChangedSymbols, UnrunChanges, Untested, UntestedChanges};
 
 use aperture_model::*;
 use aperture_module_api::*;

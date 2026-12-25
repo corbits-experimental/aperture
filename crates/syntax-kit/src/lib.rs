@@ -48,6 +48,9 @@ pub trait Rules {
     /// See [`FileFacts::offers`].
     fn offers(&self, _root: Node, _src: &str) -> Option<Vec<String>> { None }
     fn locals<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, out: &mut Vec<Local>);
+    /// Names that this function takes from outside though it assigns them, as
+    /// `global x` says; seen before the first assignment.
+    fn lifts<'t>(&self, _at: Path<'_, 't>, _n: Node<'t>, _src: &str, _out: &mut Vec<Local>) {}
     /// Called for identifier-like leaves that are not definition names.
     fn reference<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref>;
     /// A call that runs a function of another name than it says: the name and
@@ -128,6 +131,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
     f.generated = is_generated(path, src, &f.line_starts);
     let mut names: FxHashMap<String, u32> = FxHashMap::default();
     let mut locals: FxHashMap<String, Vec<Span>> = FxHashMap::default();
+    let mut lifted: rustc_hash::FxHashSet<(String, Span)> = Default::default();
     let mut toks: Vec<Tok> = Vec::new();
     let mut raw_refs: Vec<(Span, Ref, Option<&'static str>, u32)> = Vec::new();
     let mut path: Vec<Node> = Vec::new();
@@ -200,7 +204,9 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
             rules.imports(n, src, &mut f.imports);
             rules.locals(at, n, src, &mut ls);
             reader.visit(at, n, src, made, within, &f.defs, &ls, &locals);
-            for l in ls.drain(..) { locals.entry(l.name).or_default().push(l.scope); }
+            for l in ls.drain(..) { if lifted.is_empty() || !lifted.contains(&(l.name.clone(), l.scope)) { locals.entry(l.name).or_default().push(l.scope); } }
+            rules.lifts(at, n, src, &mut ls);
+            lifted.extend(ls.drain(..).map(|l| (l.name, l.scope)));
             if rules.skip(n) { descend = false; }
             if n.child_count() == 0 || rules.is_literal(kind) || rules.is_identifier(kind) {
                 let t = stable_hash(text(n, src).as_bytes());
@@ -267,7 +273,9 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
         let t = s.text(src);
         // A local variable hides an outer name, unless this is a member (`x.name`).
         let head = r.qualifier.as_deref().map(first_segment).unwrap_or(t);
-        let hidden = locals.get(head).is_some_and(|v| v.iter().any(|l| l.contains(&s)));
+        // Nor does it hide the module in `project::load()`; a type does.
+        let path = head.starts_with(|c: char| c.is_lowercase()) && if r.qualifier.is_some() { src[..s.start as usize].ends_with("::") } else { src[s.end as usize..].starts_with("::") };
+        let hidden = !path && locals.get(head).is_some_and(|v| v.iter().any(|l| l.contains(&s)));
         if hidden && r.qualifier.is_none() {
             // `let write = self.write; write(x)`: what the name stands for is run.
             let Some(stands) = (r.kind == RefKind::Call).then(|| reader.stands(t, s.start, &locals)).flatten() else { continue };
@@ -278,7 +286,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
         }
         let name = intern(name.unwrap_or(t), &mut f.names);
         // `?` marks a receiver that is a local value of which nothing is known.
-        let told = r.qualifier.as_deref().filter(|q| (hidden || reader.loose(head, s.start).is_some()) && !q.starts_with(':')).map(|q| reader.before(q, s.start, &locals).unwrap_or_else(|| "?".into()));
+        let told = r.qualifier.as_deref().filter(|q| (hidden || !path && reader.loose(head, s.start).is_some()) && !q.starts_with(':')).map(|q| reader.before(q, s.start, &locals).unwrap_or_else(|| "?".into()));
         let qualifier = told.or(r.qualifier).map_or(NONE, |q| intern(&q, &mut f.names));
         f.refs.push(RefFact { name, qualifier, span: s, kind: r.kind, in_def });
     }

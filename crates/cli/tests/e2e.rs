@@ -229,7 +229,7 @@ fn notes_do_not_fail_a_check() {
 fn every_analysis_renders_everywhere() {
     let p = layered();
     p.write(&[("a/x.py", "import os\n# TODO: <b>&\"quotes\"\ndef f(a, b):\n    for i in a:\n        if i and b: g([i for i in a])\ndef g(x): return x\n"), ("odd <&\"name>.ts", "export function odd() { for (;;) { new Map() } }\n")]);
-    p.write(&[("test/load.test.ts", "import { load } from '../core/load'\nload()\n"), ("aperture.toml", &format!("{}\n[[rule]]\nid = '<b>\"'\nlanguage = 'python'\npattern = 'def $F($$$): pass'\nmessage = '<b>|\"'\n[[rule]]\nid = 'most'\nquery = 'find files f'\nat_most = 1\nmessage = '<b>'\n", std::fs::read_to_string(p.root().join("aperture.toml")).unwrap()))]);
+    p.write(&[("test/load.test.ts", "import { load } from '../core/load'\nload()\n"), ("lcov.info", "SF:a/x.py\nDA:1,0\nend_of_record\n"), ("aperture.toml", &format!("coverage = ['lcov.info']\n{}\n[[rule]]\nid = '<b>\"'\nlanguage = 'python'\npattern = 'def $F($$$): pass'\nmessage = '<b>|\"'\n[[rule]]\nid = 'most'\nquery = 'find files f'\nat_most = 1\nmessage = '<b>'\n", std::fs::read_to_string(p.root().join("aperture.toml")).unwrap()))]);
     p.git(&["init", "-q"]);
     p.commit("one | <two> \"three\"");
     p.write(&[("a/x.py", "def f(): pass\n")]);

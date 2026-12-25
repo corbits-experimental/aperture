@@ -1,5 +1,6 @@
 //! What is here, what is marked, and what nothing uses.
 
+use aperture_core::Abilities;
 use aperture_model::*;
 use aperture_module_api::*;
 use std::collections::BTreeMap;
@@ -29,20 +30,25 @@ impl Analysis for Inventory {
 pub struct Unused;
 impl Analysis for Unused {
     fn manifest(&self) -> Manifest {
-        Manifest::new("unused", "Which symbols does nothing in this project use?").group("quality").words("dead code,unreferenced,remove").param("exported", "also list exported symbols, which outsiders may use", false).param("path", "directory or glob", "").param("limit", "rows", 100u64)
+        Manifest::new("unused", "Which symbols does nothing in this project use?").group("quality").words("dead code,unreferenced,remove").param("exported", "also list what a package offers, or may offer, to other projects", false).param("path", "directory or glob", "").param("limit", "rows", 100u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (g, ok, exported) = (cx.graph()?, cx.scope()?, cx.params.bool("exported"));
+        let (offered, mut unknown) = (cx.surface()?, 0);
         let mut items = Vec::new();
         for (i, n) in g.symbols() {
             let k = SymbolKind::parse(n.sub()).unwrap_or(SymbolKind::Other);
             // Members may satisfy interfaces, and entry points are run by name.
-            if !ok(&n) || n.attrs().contains("\"framework\"") || k.is_member() || matches!(k, SymbolKind::Impl | SymbolKind::Module | SymbolKind::Other) || n.exported && !exported || matches!(n.name(), "main" | "init" | "_" | "default") || n.name().starts_with("test") || n.name().starts_with("Test") || n.name().starts_with("Benchmark") { continue; }
+            if !ok(&n) || n.attrs().contains("\"framework\"") || k.is_member() || matches!(k, SymbolKind::Impl | SymbolKind::Module | SymbolKind::Other) || matches!(n.name(), "main" | "init" | "_" | "default") || n.name().starts_with("__") && n.name().ends_with("__") || n.name().starts_with("test") || n.name().starts_with("Test") || n.name().starts_with("Benchmark") { continue; }
             // What an `impl` says, such as `type Item`, is for its trait.
             let used = g.inc(i).any(|(e, j)| e.kind == EdgeKind::Contains && g.at(j).sub() == "impl") || g.inc(i).any(|(e, j)| e.kind.is_use() && !(g.at(j).sub() == "impl" && g.at(j).name() == n.name()) && !(g.at(j).path() == n.path() && n.start <= g.at(j).start && g.at(j).end <= n.end && g.at(j).kind == NodeKind::Symbol));
-            if !used { items.push(Finding::new("unused-symbol", Severity::Note, location(&n), format!("{} {} has no known uses", n.sub(), n.qname()), n.id.to_string())); }
+            if used { continue; }
+            // Shown to other files is not yet offered to other projects.
+            if n.exported && !exported { match offered.is_public(&g, cx.files, i) { Some(false) => {} Some(true) => continue, None => { unknown += 1; continue } } }
+            items.push(Finding::new("unused-symbol", Severity::Note, location(&n), format!("{} {} has no known uses", n.sub(), n.qname()), n.id.to_string()));
         }
-        Ok(Report::findings("Unused symbols", items, cx.params.usize("limit")).note("Candidates only: reflection, macros, templates and framework conventions are invisible to static references."))
+        let r = Report::findings("Unused symbols", items, cx.params.usize("limit")).note("Candidates only: reflection, macros, templates and framework conventions are invisible to static references.");
+        Ok(if unknown > 0 { r.note(format!("{unknown} more are exported, and no package says whether it offers them to other projects; `exported=true` lists them.")) } else { r })
     }
 }
 

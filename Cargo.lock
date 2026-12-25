@@ -209,6 +209,7 @@ dependencies = [
 name = "aperture-analysis-inventory"
 version = "0.1.0"
 dependencies = [
+ "aperture-core",
  "aperture-model",
  "aperture-module-api",
  "aperture-store-api",
@@ -252,6 +253,7 @@ dependencies = [
 name = "aperture-analysis-reported"
 version = "0.1.0"
 dependencies = [
+ "aperture-core",
  "aperture-model",
  "aperture-module-api",
  "serde_json",

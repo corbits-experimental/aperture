@@ -157,3 +157,18 @@ fn a_package_of_our_own_and_none_at_all() {
     assert!(v.len() == 1 && v[0].2.contains("function x was removed") && v[0].2.contains("b.ts"), "{v:?}");
     assert!(notes.iter().any(|n| n.contains("unknown")), "{notes:?}");
 }
+
+/// What only a string, a `global` or a path says is a use as well.
+#[test]
+fn uses_that_are_easily_missed() {
+    let (_d, a) = project(&[
+        ("a.py", "from typing import Annotated, List, Literal, Type\nimport b\nclass Cart: pass\nclass Plain: pass\nclass Word: pass\nclass Deep: pass\nLater = Type['Deep']\n_kept = None\ndef f(x: List['Cart'], y: Literal['Word'], z: 'b.Far | None', w: Annotated[int, 'Plain']): pass\ndef g():\n    global _kept\n    if _kept is None:\n        _kept = 1\n    return _kept\n"),
+        ("b.py", "class Far: pass\n"),
+        ("Cargo.toml", "[package]\nname = \"p\"\n"),
+        ("src/lib.rs", "mod project;\nfn run() { let project = 1; project::diff(project); }\n"),
+        ("src/project.rs", "pub(crate) fn diff(x: u8) {}\npub(crate) fn other(x: u8) {}\n"),
+    ]);
+    let of = |n: &str| asked(&a, &format!("find anything u where u uses \"{n}\" show u.name"));
+    assert_eq!((of("Cart"), of("Plain"), of("Word"), of("Far"), of("diff"), of("other")), (vec!["f".to_string()], vec![], vec![], vec!["f".into()], vec!["run".into()], vec![]));
+    assert_eq!((of("_kept"), of("Deep").len()), (vec!["g".to_string()], 1));
+}

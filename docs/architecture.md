@@ -407,6 +407,13 @@ What a tool of ours can use, a project can use:
 
 Two habits keep it so. When a new report needs something that a second one could want, that part goes into `core` first. And when one of our reports needs something that a plugin cannot get, the door is widened, not gone around.
 
+Two abilities say what outsiders see and what tests run:
+
+- **Public surface** (`core/surface.rs`, `cx.surface()`): the names a package offers, followed from its entries (`exports`, `lib.rs`, `__all__`) through re-exports. A name is public, not public, or unknown where nobody says what the entries are. `core/offers.rs` compares two surfaces, and `core/parameters.rs` says what a changed parameter list asks of callers. Users: `f.public`, `api-changes`, `unused`.
+- **Coverage** (`core/coverage.rs`, `cx.coverage()`): which lines ran, from the lcov files listed as `coverage = ["coverage/lcov.info"]`. A file written after its report is unknown, never 0%; a new test run replaces a report without re-indexing. Lines are counted once, where `llvm-cov`'s own totals count a line again for every closure on it. Users: `f.coverage`, `untested` (ranked by CRAP), `unrun-changes` in `review`. Write one with `node --test --experimental-test-coverage --test-reporter=lcov`, `c8 -r lcov`, `cargo llvm-cov --lcov` or `coverage lcov`.
+
+`core/foreign.rs` finds which of our files another program means, for these and for SARIF.
+
 ### Everything is made of parts
 
 A report never names its parts, and a score never names its signals. Each part is an analysis or signal of its own that says where it belongs. Adding one means registering one module; nothing else changes.
