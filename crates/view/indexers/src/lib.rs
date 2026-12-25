@@ -40,6 +40,23 @@ fn find(root: &Path, program: &str) -> Option<PathBuf> {
         .find(|p| p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
 }
 
+/// Directories with a file of this name, the root first.
+fn projects(root: &Path, name: &str) -> Vec<String> {
+    let (mut out, mut todo) = (vec![], vec![(root.to_path_buf(), String::new(), 0)]);
+    while let Some((d, rel, deep)) = todo.pop() {
+        let mut below: Vec<String> = vec![];
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            let Ok(t) = e.file_type() else { continue };
+            if t.is_file() && n == name { out.push(if rel.is_empty() { ".".into() } else { rel.clone() }); }
+            if t.is_dir() && deep < 5 && !n.starts_with('.') && !matches!(n.as_str(), "node_modules" | "dist" | "build" | "target" | "vendor") { below.push(n); }
+        }
+        todo.extend(below.into_iter().map(|n| (d.join(&n), if rel.is_empty() { n } else { format!("{rel}/{n}") }, deep + 1)));
+    }
+    out.sort_by_key(|p| (p != ".", p.clone()));
+    out
+}
+
 impl Indexer for Known {
     fn id(&self) -> &str { self.id }
     fn covers(&self, path: &str) -> bool { path.rsplit_once('.').is_some_and(|(_, e)| self.extensions.contains(&e)) }
@@ -53,6 +70,8 @@ impl Indexer for Known {
             std::fs::write(work.join("rust-analyzer.json"), c.to_string())?;
         }
         let mut v = vec![p.to_string_lossy().into_owned()];
+        // Alone it reads one project; a workspace has one in each package.
+        if self.id == "scip-typescript" { let p = projects(root, "tsconfig.json"); if p.len() > 1 || p.first().is_some_and(|p| p != ".") { v.extend(["index".into(), "--output".into(), output.to_string_lossy().into_owned()]); v.extend(p); return Ok(Some(v)); } }
         v.extend(fill(self.args.iter().map(|a| a.to_string()), work, output));
         Ok(Some(v))
     }
@@ -73,6 +92,12 @@ impl Indexer for Own {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn every_project_of_a_workspace() {
+        let d = tempfile::tempdir().unwrap();
+        for p in ["", "packages/b/", "packages/a/", "node_modules/x/", "packages/a/dist/"] { std::fs::create_dir_all(d.path().join(p)).unwrap(); std::fs::write(d.path().join(p).join("tsconfig.json"), "{}").unwrap(); }
+        assert_eq!(projects(d.path(), "tsconfig.json"), [".", "packages/a", "packages/b"]);
+    }
     #[test]
     fn finds_what_fits() {
         let d = tempfile::tempdir().unwrap();

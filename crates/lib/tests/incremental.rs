@@ -198,7 +198,7 @@ fn views_match_a_rebuild() {
                 }
             }
             if r.below(3) > 0 { a.refresh().unwrap(); }
-            if r.below(3) == 0 { let s = [r.below(200) as u8, r.below(200) as u8]; a.import_view(ViewId::Scip, &s, None).unwrap(); log.push(format!("import {s:?}")); }
+            if r.below(3) == 0 { let s = [r.below(200) as u8, r.below(200) as u8]; a.import_view(ViewId::Scip, &s, None, "").unwrap(); log.push(format!("import {s:?}")); }
             a.refresh().unwrap();
             if resident { a.code_graph().unwrap(); if r.below(3) > 0 { continue; } a.settle().unwrap(); }
             let x = snapshot(&a);

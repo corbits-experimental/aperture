@@ -533,18 +533,31 @@ impl Engine {
     pub fn versions(&self) -> FxHashMap<String, BlobId> { self.state.read().unwrap().saved.files.iter().map(|f| (f.path.clone(), f.blob)).collect() }
     /// Merge an external index. Documents that do not match the current source
     /// are rejected rather than misaligned. `made_from` are the versions that
-    /// were there when the indexer started, if known.
-    pub fn import_view(&self, view: ViewId, bytes: &[u8], made_from: Option<&FxHashMap<String, BlobId>>) -> Result<(usize, Vec<(String, String)>, IndexStats)> {
+    /// were there when the indexer started, if known. Its paths are below
+    /// `prefix`, for an index made in a part of the project.
+    pub fn import_view(&self, view: ViewId, bytes: &[u8], made_from: Option<&FxHashMap<String, BlobId>>, prefix: &str) -> Result<(usize, Vec<(String, String)>, IndexStats)> {
         let p = self.modules.views.iter().find(|v| v.view() == view).ok_or_else(|| Error::Unsupported(format!("view {}", view.as_str())))?;
         self.refresh()?;
         self.settle()?;
         let blobs = self.versions();
-        let got = p.import(bytes, &|path| {
+        let prefix = prefix.trim_matches('/');
+        let below = |p: &str| if prefix.is_empty() { p.to_string() } else { format!("{prefix}/{p}") };
+        let mut got = p.import(bytes, &|path| {
+            let path = &below(path);
             let b = *blobs.get(path)?;
             if made_from.is_some_and(|m| m.get(path) != Some(&b)) { return None; }
             let s = std::fs::read_to_string(self.root.join(path)).ok()?;
             (BlobId::of(s.as_bytes()) == b).then(|| (Arc::from(s), b))
         })?;
+        for d in &mut got.documents { d.path = below(&d.path); }
+        for r in &mut got.rejected { r.0 = below(&r.0); }
+        // Made in a part of the project? Then its paths fit below one directory.
+        if got.documents.is_empty() && let Some((path, _)) = got.rejected.first() {
+            let end = format!("/{path}");
+            let mut fits: Vec<&str> = blobs.keys().filter_map(|k| k.strip_suffix(&end)).filter(|d| got.rejected.iter().take(50).filter(|r| blobs.contains_key(&format!("{d}/{}", r.0))).count() * 2 > got.rejected.len().min(50)).collect();
+            fits.sort_by_key(|d| (d.len(), *d));
+            if let Some(d) = fits.first() { return Err(Error::invalid(format!("none of its {} documents is in the project, but they are below {d}: import it with --prefix {d}", got.rejected.len()))); }
+        }
         let puts: Vec<(FactKey, Vec<u8>)> = got.documents.iter().map(|d| Ok((FactKey { blob: d.blob, extractor: view_key(view, &d.path) }, postcard::to_allocvec(&d.facts).map_err(|e| Error::backend("view", e))?))).collect::<Result<_>>()?;
         let before = self.stores.facts.get_many(&puts.iter().map(|p| p.0).collect::<Vec<_>>())?;
         let known: FxHashSet<(BlobId, u64)> = self.state.read().unwrap().saved.views.iter().copied().collect();
@@ -576,6 +589,11 @@ impl Engine {
         let mut s = self.state.write().unwrap();
         match &st { Ok(_) if !self.pending.lock().unwrap().waiting => self.save(&s.saved, false)?, Ok(_) => {} Err(_) => s.dirty = true }
         st
+    }
+    /// Files that a view says nothing about, not even an earlier version.
+    pub fn without_view(&self, view: ViewId) -> Vec<String> {
+        let s = self.state.read().unwrap();
+        s.saved.files.iter().filter(|f| f.key.is_some()).filter(|f| { let k = view_key(view, &f.path); s.saved.views.binary_search(&(f.blob, k)).is_err() && s.saved.viewed.binary_search_by(|x| (x.0.as_str(), x.1).cmp(&(f.path.as_str(), k))).is_err() }).map(|f| f.path.clone()).collect()
     }
     pub fn coverage(&self) -> Vec<Coverage> {
         let s = self.state.read().unwrap();

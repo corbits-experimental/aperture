@@ -30,6 +30,25 @@ pub struct Status {
     pub rejected: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// Files it could describe and did not: answers about them rest on names.
+    #[serde(skip_serializing_if = "Skipped::none")]
+    pub skipped: Skipped,
+}
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Skipped {
+    pub files: usize,
+    /// The directories with most of them.
+    pub most_in: Vec<String>,
+}
+impl Skipped {
+    fn none(&self) -> bool { self.files == 0 }
+    pub(crate) fn of(paths: &[&str]) -> Skipped {
+        let mut by: BTreeMap<String, usize> = BTreeMap::new();
+        for p in paths { *by.entry(p.split('/').rev().skip(1).collect::<Vec<_>>().into_iter().rev().take(2).collect::<Vec<_>>().join("/")).or_default() += 1; }
+        let mut v: Vec<(String, usize)> = by.into_iter().collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        Skipped { files: paths.len(), most_in: v.into_iter().take(5).map(|(d, n)| format!("{} ({n})", if d.is_empty() { "." } else { &d })).collect() }
+    }
 }
 #[derive(Default)]
 struct Job { status: Status, ended: Option<Instant>, took: Duration, tried: Option<String>, failed: bool }
@@ -53,12 +72,14 @@ impl Service {
         Some(format!("{:016x}", stable_hash(format!("{v:?}").as_bytes())))
     }
     pub fn precise_status(&self) -> Vec<Status> {
+        let without = self.aperture.without_view(ViewId::Scip);
         let (done, jobs) = (self.done(), self.precise.jobs.lock().unwrap());
         self.applicable().iter().filter_map(|i| {
             let now = self.state_of(&**i)?;
             let mut s = jobs.get(i.id()).map(|j| j.status.clone()).unwrap_or_default();
             s.indexer = i.id().into();
             if s.state.is_empty() || matches!(s.state, "fresh" | "stale" | "waiting") { s.state = match done.get(i.id()) { None => "waiting", Some(d) if *d == now => "fresh", _ => "stale" }; }
+            if matches!(s.state, "fresh" | "stale") { s.skipped = Skipped::of(&without.iter().map(|p| p.as_str()).filter(|p| i.covers(p)).collect::<Vec<_>>()); }
             Some(s)
         }).collect()
     }
@@ -116,7 +137,7 @@ impl Service {
             sidecar::run(root, &sidecar::Command { name: i.id().into(), argv, timeout: i.timeout(), output: 0 }, &self.precise.stop)?;
             let bytes = std::fs::read(&output).map_err(|e| Error::backend("indexer", format!("{} wrote no index: {e}", i.id())))?;
             let _w = self.gate.write().unwrap();
-            self.aperture.import_view(ViewId::Scip, &bytes, Some(&versions)).map(Some)
+            self.aperture.import_view(ViewId::Scip, &bytes, Some(&versions), "").map(Some)
         })();
         let _ = std::fs::remove_file(&output);
         let took = t.elapsed();

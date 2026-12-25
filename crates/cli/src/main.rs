@@ -117,7 +117,9 @@ enum Cmd {
         #[arg(long)] explain: bool },
     /// Add facts from a SCIP index
     Import { file: PathBuf, /// scip, or stack-graphs for the output of aperture-stack-graphs
-        #[arg(long, default_value = "scip")] view: String },
+        #[arg(long, default_value = "scip")] view: String,
+        /// The directory that its paths are in, for an index of a part of the project
+        #[arg(long, default_value = "")] prefix: String },
     /// Run the installed precise indexers (rust-analyzer, scip-typescript,
     /// scip-python, scip-go) now. Servers do this by themselves
     Precise,
@@ -222,7 +224,7 @@ fn run(cli: Cli) -> Result<u8, Error> {
             if let Some(l) = cli.limit { m.insert("limit".into(), l.into()); }
             ("analyze", json!({ "analysis": "ask", "params": m }))
         }
-        Cmd::Import { file, view } => ("import_view", json!({ "view": view, "file": std::path::absolute(file)? })),
+        Cmd::Import { file, view, prefix } => ("import_view", json!({ "view": view, "prefix": prefix, "file": std::path::absolute(file)? })),
         Cmd::Precise => ("precise", json!({})),
         Cmd::Query { query } => ("query", json!({ "query": query })),
         Cmd::Lang { language: Some(l), command: Some(c), params } => ("extension", json!({ "language": l, "command": c, "params": pairs(params)? })),

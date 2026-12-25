@@ -406,6 +406,14 @@ fn stack_graphs_results_join_the_same_nodes() {
     let import = |b: &str| { std::fs::write(&f, index(b)).unwrap(); p.json(&["import", "--view", "stack-graphs", f.to_str().unwrap()]) };
     assert_eq!(import("0000000000000000000000000000000000000000")["rejected"], 1, "resolved from other content");
     assert_eq!(import(&blob("main.ts"))["documents"], 2);
+    // An index made in a part of the project says so, and fits there.
+    std::fs::create_dir_all(p.root().join("part")).unwrap();
+    std::fs::write(p.root().join("part/only.ts"), "export const x = 1\n").unwrap();
+    std::fs::write(&f, json!({ "tool": "t", "documents": [{ "path": "only.ts", "blob": blob("part/only.ts"), "names": [[13, 14, true, "only.ts:13"]] }] }).to_string()).unwrap();
+    let args = ["import", "--view", "stack-graphs", f.to_str().unwrap()];
+    let (c, _, e) = p.raw(&args);
+    assert!(c != 0 && e.contains("--prefix part"), "{e}");
+    assert_eq!(p.json(&[&args[..], &["--prefix", "part"]].concat())["documents"], 1);
     let r = p.json(&["refs", "A.run"]);
     assert_eq!((r["total"].as_u64(), r["references"][0]["view"].as_str(), r["references"][0]["confidence"].as_str()), (Some(1), Some("stack-graphs"), Some("scoped")), "{r}");
 }

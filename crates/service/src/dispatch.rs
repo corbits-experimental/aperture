@@ -199,8 +199,9 @@ impl Service {
             "backfill" => { let n = a.opt("commits")?.unwrap_or(1000); a.done()?; Ok(Out::One(js(e.backfill(n)?)?)) }
             "import_view" => {
                 let (v, f): (ViewId, _) = (a.opt("view")?.unwrap_or(ViewId::Scip), a.need("file")?);
+                let prefix: String = a.get("prefix")?;
                 a.done()?;
-                let (n, rejected, st) = e.import_view(v, &std::fs::read(&f).map_err(|x| Error::invalid(format!("{f}: {x}")))?, None)?;
+                let (n, rejected, st) = e.import_view(v, &std::fs::read(&f).map_err(|x| Error::invalid(format!("{f}: {x}")))?, None, &prefix)?;
                 Ok(Out::One(json!({ "documents": n, "rejected": rejected.len(), "rejections": rejected.iter().take(20).collect::<Vec<_>>(), "index": st })))
             }
             "limits" => {
