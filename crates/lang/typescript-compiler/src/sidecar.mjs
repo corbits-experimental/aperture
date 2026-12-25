@@ -1,101 +1,162 @@
 // Asks the project's own TypeScript compiler, 4.x to 7.x, one question.
 // Request on stdin: {root, command, params}. Answer on stdout: {answer} or {error}.
 import { createRequire } from 'node:module'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const { root, command, params } = JSON.parse(readFileSync(0, 'utf8'))
+const { root, command, params, files } = JSON.parse(readFileSync(0, 'utf8'))
 const fail = m => { throw new Error(m) }
 const inside = p => {
   const f = path.resolve(root, p)
-  if (!existsSync(f)) fail(`no file ${p}`)
+  if (!existsSync(f)) fail(`no file ${path.isAbsolute(p) ? rel(p) : p}`)
   const r = path.relative(realpathSync(root), realpathSync(f))
   if (r.startsWith('..') || path.isAbsolute(r)) fail(`${p} is outside the project`)
   return f
 }
 const rel = f => path.relative(root, f).split(path.sep).join('/')
 
-/** One view of both compiler generations. */
-async function open(file) {
-  const req = createRequire(file)
-  let pkg
-  try { pkg = req.resolve('typescript/package.json') } catch { fail('typescript is not installed in this project') }
-  const { version, exports } = JSON.parse(readFileSync(pkg, 'utf8'))
-  if (parseInt(version) < 7) {
-    const ts = req('typescript')
-    const cfg = ts.findConfigFile(path.dirname(file), ts.sys.fileExists)
-    let options = { allowJs: true, target: 99, moduleResolution: 100, module: 99 }, files = []
-    if (cfg) {
-      const p = ts.parseJsonConfigFileContent(ts.readConfigFile(cfg, ts.sys.readFile).config, ts.sys, path.dirname(cfg))
-      options = p.options; files = p.fileNames
-    } else if (parseInt(version) < 5) options.moduleResolution = 2
-    const program = ts.createProgram([...new Set([...files, file])], { ...options, noEmit: true })
-    const c = program.getTypeChecker(), sf = program.getSourceFile(file) ?? fail(`${rel(file)} is not part of the program`)
-    const nodeAt = pos => {
-      let n = sf
-      for (;;) { const k = ts.forEachChild(n, x => x.getStart(sf) <= pos && pos < x.getEnd() ? x : undefined); if (!k) return n; n = k }
+/** The `typescript` package that a file would import. */
+const packages = new Map()
+function packageOf(file) {
+  const dir = path.dirname(file)
+  if (!packages.has(dir)) {
+    const req = createRequire(file)
+    let at
+    try { at = req.resolve('typescript/package.json') } catch {}
+    packages.set(dir, at && { at, req, ...JSON.parse(readFileSync(at, 'utf8')) })
+  }
+  return packages.get(dir) ?? fail('typescript is not installed in this project')
+}
+const groupBy = (all, key) => { const m = new Map(); for (const x of all) { const k = key(x), had = m.get(k); if (had) had.push(x); else m.set(k, [x]) } return m }
+const nearest = file => { for (let d = path.dirname(file); ; d = path.dirname(d)) { const f = path.join(d, 'tsconfig.json'); if (existsSync(f)) return f; if (d === path.dirname(d)) return } }
+
+/**
+ * Calls `work` with a view of every file, the same for both generations of
+ * the compiler. Each project is loaded once, and let go of before the next.
+ * What cannot be answered for one file is not in the way of others.
+ */
+async function each(files, work) {
+  const skipped = [], versions = new Set()
+  const all = files.map(f => path.resolve(root, f)).filter(f => { try { inside(f); packageOf(f); return true } catch (e) { skipped.push({ path: rel(f), why: e.message }); return false } })
+  for (const [, some] of groupBy(all, f => packageOf(f).at)) {
+    const p = packageOf(some[0])
+    versions.add(p.version)
+    const go = async (f, view) => { try { await work(view(f)) } catch (e) { skipped.push({ path: rel(f), why: (e?.message ?? String(e)).split('\n', 1)[0] }) } }
+    await (parseInt(p.version) < 7 ? older : newer)(p, some, go)
+  }
+  if (skipped.length === files.length) fail(skipped[0].why)
+  return { ...(skipped.length && { skipped }), compiler: [...versions].sort().join(', ') }
+}
+
+async function older({ req, version }, files, go) {
+  const ts = req('typescript'), parsed = new Map(), F = ts.TypeFlags, S = ts.SymbolFlags
+  const parse = cfg => {
+    if (!parsed.has(cfg)) { const p = ts.parseJsonConfigFileContent(ts.readConfigFile(cfg, ts.sys.readFile).config, ts.sys, path.dirname(cfg)); parsed.set(cfg, { ...p, has: new Set(p.fileNames.map(f => path.resolve(f))) }) }
+    return parsed.get(cfg)
+  }
+  // The nearest may only list others, one of which has the file.
+  const configOf = file => {
+    const first = nearest(file), todo = [first], seen = new Set()
+    while (first && todo.length) {
+      const c = todo.shift()
+      if (seen.has(c) || !existsSync(c)) continue
+      seen.add(c)
+      if (parse(c).has.has(file)) return c
+      todo.push(...(parse(c).projectReferences ?? []).map(r => ts.resolveProjectReferencePath(r)))
     }
+    // JavaScript that no project takes stands alone, as in an editor.
+    return first && (parse(first).options.allowJs || !/\.[cm]?jsx?$/.test(file)) ? first : undefined
+  }
+  for (const [cfg, some] of groupBy(files, configOf)) {
+    let options = { allowJs: true, target: 99, moduleResolution: 100, module: 99 }, own = []
+    if (cfg) ({ options, fileNames: own } = parse(cfg)); else if (parseInt(version) < 5) options.moduleResolution = 2
+    const program = ts.createProgram([...new Set([...own, ...some])], { ...options, noEmit: true }), c = program.getTypeChecker()
     const whole = ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope
-    return {
-      version, config: cfg, text: sf.text, c,
-      // A comment or a keyword has no type; the compiler fails or says `any`.
-      typeAt: p => { const n = nodeAt(p); if (n === sf) return; const t = c.getTypeAtLocation(n); return t.intrinsicName === 'error' && !ts.isIdentifier(n) ? undefined : t },
-      symbolAt: p => c.getSymbolAtLocation(nodeAt(p)),
-      show: (t, f = 0) => c.typeToString(t, undefined, whole | f), expand: ts.TypeFormatFlags.InTypeAlias,
-      typeOf: s => (s.flags & ts.SymbolFlags.Value) ? c.getTypeOfSymbolAtLocation(s, sf) : c.getDeclaredTypeOfSymbol(s),
-      docs: s => ts.displayPartsToString(s.getDocumentationComment(c)), alias: s => s.flags & ts.SymbolFlags.Alias ? c.getAliasedSymbol(s) : s,
-      optional: s => !!(s.flags & ts.SymbolFlags.Optional), isValue: s => !!(s.flags & ts.SymbolFlags.Value), flags: ts.TypeFlags,
-      calls: t => c.getSignaturesOfType(t, 0), builds: t => c.getSignaturesOfType(t, 1),
-      signature: s => ({ parameters: s.getParameters().map(p => ({ name: p.name, type: c.typeToString(c.getTypeOfSymbolAtLocation(p, sf), undefined, whole) })), returns: c.typeToString(s.getReturnType(), undefined, whole) }),
-      inputs: s => s.getParameters().map(p => c.getTypeOfSymbolAtLocation(p, sf)), output: s => s.getReturnType(),
-      exports: () => { const m = c.getSymbolAtLocation(sf); return m ? c.getExportsOfModule(m) : [] },
-      assignable: (a, b) => c.isTypeAssignableTo ? c.isTypeAssignableTo(a, b) : fail(`TypeScript ${version} cannot answer this; 5.4 or later can`),
-      problems: () => [...program.getSyntacticDiagnostics(sf), ...program.getSemanticDiagnostics(sf)].map(d => ({ start: d.start ?? 0, code: d.code, category: ts.DiagnosticCategory[d.category].toLowerCase(), message: ts.flattenDiagnosticMessageText(d.messageText, '\n') })),
-      close() {},
+    const view = file => {
+      const sf = program.getSourceFile(file) ?? fail(`${rel(file)} is not part of the program`)
+      const nodeAt = pos => {
+        let n = sf
+        for (;;) { const k = ts.forEachChild(n, x => x.getStart(sf) <= pos && pos < x.getEnd() ? x : undefined); if (!k) return n; n = k }
+      }
+      return {
+        version, path: rel(file), text: sf.text, c, sf, flags: F, kinds: ts.SyntaxKind,
+        // A comment or a keyword has no type; the compiler fails or says `any`.
+        typeAt: p => { const n = nodeAt(p); if (n === sf) return; const t = c.getTypeAtLocation(n); return t.intrinsicName === 'error' && !ts.isIdentifier(n) ? undefined : t },
+        symbolAt: p => c.getSymbolAtLocation(nodeAt(p)),
+        symbolsOf: v => v.map(n => c.getSymbolAtLocation(n)), typesOf: v => v.map(n => c.getTypeAtLocation(n)), idOf: s => s,
+        show: (t, f = 0) => c.typeToString(t, undefined, whole | f), expand: ts.TypeFormatFlags.InTypeAlias,
+        typeOf: s => (s.flags & S.Value) ? c.getTypeOfSymbolAtLocation(s, sf) : c.getDeclaredTypeOfSymbol(s),
+        docs: s => ts.displayPartsToString(s.getDocumentationComment(c)), alias: s => s.flags & S.Alias ? c.getAliasedSymbol(s) : s,
+        optional: s => !!(s.flags & S.Optional), isValue: s => !!(s.flags & S.Value),
+        calls: t => c.getSignaturesOfType(t, 0), builds: t => c.getSignaturesOfType(t, 1),
+        signature: s => ({ parameters: s.getParameters().map(p => ({ name: p.name, type: c.typeToString(c.getTypeOfSymbolAtLocation(p, sf), undefined, whole) })), returns: c.typeToString(s.getReturnType(), undefined, whole) }),
+        inputs: s => s.getParameters().map(p => c.getTypeOfSymbolAtLocation(p, sf)), output: s => s.getReturnType(),
+        exports: () => { const m = c.getSymbolAtLocation(sf); return m ? c.getExportsOfModule(m) : [] },
+        assignable: (a, b) => c.isTypeAssignableTo ? c.isTypeAssignableTo(a, b) : fail(`TypeScript ${version} cannot answer this; 5.4 or later can`),
+        problems: () => [...program.getSyntacticDiagnostics(sf), ...program.getSemanticDiagnostics(sf)].map(d => ({ start: d.start ?? 0, code: d.code, category: ts.DiagnosticCategory[d.category].toLowerCase(), message: ts.flattenDiagnosticMessageText(d.messageText, '\n') })),
+        parts: t => t.types ?? [t], symbolOf: t => t.symbol, standard: s => (s.declarations ?? []).some(d => program.isSourceFileDefaultLibrary(d.getSourceFile())),
+        bases: s => { const t = s.flags & (S.Class | S.Interface) && c.getDeclaredTypeOfSymbol(s); return t ? c.getBaseTypes(t) : [] },
+      }
     }
-  }
-  // 7.0 calls the entry point unstable.
-  const at = exports['./sync'] ? 'typescript/sync' : 'typescript/unstable/sync'
-  const { API, SymbolFlags, TypeFlags, DiagnosticCategory, NodeBuilderFlags } = await import(pathToFileURL(req.resolve(at)).href)
-  const api = new API({ cwd: root })
-  let cfg
-  for (let d = path.dirname(file); ; d = path.dirname(d)) {
-    const f = path.join(d, 'tsconfig.json')
-    if (existsSync(f)) { cfg = f; break }
-    if (d === path.dirname(d)) break
-  }
-  const snap = api.updateSnapshot(cfg ? { openProjects: [cfg], openFiles: [file] } : { openFiles: [file] })
-  const project = snap.getDefaultProjectForFile(file) ?? (cfg && snap.getProject(cfg)) ?? fail(`${rel(file)} is in no TypeScript project`)
-  const c = project.checker, sf = project.program.getSourceFile(file) ?? fail(`${rel(file)} is not part of the program`)
-  const whole = NodeBuilderFlags.NoTruncation | NodeBuilderFlags.UseAliasDefinedOutsideCurrentScope
-  const show = (t, f = 0) => c.typeToString(t, undefined, whole | f)
-  return {
-    version, config: cfg, text: sf.text, c, show, expand: NodeBuilderFlags.InTypeAlias,
-    typeAt: p => {
-      // A comment gives the module as a whole; a keyword gives an error type.
-      const t = c.getTypeAtPosition(file, p), s = c.getSymbolAtPosition(file, p)
-      return s ? (s.id === c.getSymbolAtLocation(sf)?.id ? undefined : t) : t?.intrinsicName === 'error' ? undefined : t
-    },
-    symbolAt: p => c.getSymbolAtPosition(file, p),
-    typeOf: s => (s.flags & SymbolFlags.Value) ? c.getTypeOfSymbol(s) : c.getDeclaredTypeOfSymbol(s),
-    docs: s => c.getDocumentationCommentOfSymbol(s), alias: s => s.flags & SymbolFlags.Alias ? c.getAliasedSymbol(s) : s,
-    optional: s => !!(s.flags & SymbolFlags.Optional), isValue: s => !!(s.flags & SymbolFlags.Value), flags: TypeFlags,
-    calls: t => c.getSignaturesOfType(t, 0), builds: t => c.getSignaturesOfType(t, 1),
-    signature: s => ({ parameters: s.getParameters().map(p => ({ name: p.name, type: show(c.getTypeOfSymbol(p)) })), returns: show(c.getReturnTypeOfSignature(s)) }),
-    exports: () => { const m = c.getSymbolAtLocation(sf); return m ? c.getExportsOfModule(m) : [] },
-    inputs: s => s.getParameters().map(p => c.getTypeOfSymbol(p)), output: s => c.getReturnTypeOfSignature(s),
-    assignable: (a, b) => c.isTypeAssignableTo(a, b),
-    problems: () => [...project.program.getSyntacticDiagnostics(file), ...project.program.getSemanticDiagnostics(file)].map(d => ({ start: d.pos, code: d.code, category: DiagnosticCategory[d.category].toLowerCase(), message: d.text })),
-    close() { api.close() },
+    for (const f of some) await go(f, view)
   }
 }
 
+async function newer({ req, version, exports }, files, go) {
+  // 7.0 calls its entry points unstable.
+  const load = n => import(pathToFileURL(req.resolve(exports[`./${n}`] ? `typescript/${n}` : `typescript/unstable/${n}`)).href)
+  const { API, SymbolFlags: S, TypeFlags: F, DiagnosticCategory, NodeBuilderFlags } = await load('sync'), { SyntaxKind } = await load('ast')
+  const api = new API({ cwd: root }), whole = NodeBuilderFlags.NoTruncation | NodeBuilderFlags.UseAliasDefinedOutsideCurrentScope
+  try {
+    for (const [cfg, some] of groupBy(files, nearest)) {
+      const snap = api.updateSnapshot(cfg ? { openProjects: [cfg], openFiles: some } : { openFiles: some })
+      const view = file => {
+        const project = snap.getDefaultProjectForFile(file) ?? (cfg && snap.getProject(cfg)) ?? fail(`${rel(file)} is in no TypeScript project`)
+        const c = project.checker, sf = project.program.getSourceFile(file) ?? fail(`${rel(file)} is not part of the program`)
+        const show = (t, f = 0) => c.typeToString(t, undefined, whole | f), batch = f => v => { if (!v.length) return []; try { return f(v) } catch { return v.map(x => attempt(() => f([x])[0])) } }
+        return {
+          version, path: rel(file), text: sf.text, c, sf, flags: F, kinds: SyntaxKind, show, expand: NodeBuilderFlags.InTypeAlias,
+          typeAt: p => {
+            // A comment gives the module as a whole; a keyword gives an error type.
+            const t = c.getTypeAtPosition(file, p), s = c.getSymbolAtPosition(file, p)
+            return s ? (s.id === c.getSymbolAtLocation(sf)?.id ? undefined : t) : t?.intrinsicName === 'error' ? undefined : t
+          },
+          symbolAt: p => c.getSymbolAtPosition(file, p),
+          symbolsOf: batch(v => c.getSymbolAtLocation(v)), typesOf: batch(v => c.getTypeAtLocation(v)), idOf: s => s.id,
+          typeOf: s => (s.flags & S.Value) ? c.getTypeOfSymbol(s) : c.getDeclaredTypeOfSymbol(s),
+          docs: s => c.getDocumentationCommentOfSymbol(s), alias: s => s.flags & S.Alias ? c.getAliasedSymbol(s) : s,
+          optional: s => !!(s.flags & S.Optional), isValue: s => !!(s.flags & S.Value),
+          calls: t => c.getSignaturesOfType(t, 0), builds: t => c.getSignaturesOfType(t, 1),
+          signature: s => ({ parameters: s.getParameters().map(p => ({ name: p.name, type: show(c.getTypeOfSymbol(p)) })), returns: show(c.getReturnTypeOfSignature(s)) }),
+          exports: () => { const m = c.getSymbolAtLocation(sf); return m ? c.getExportsOfModule(m) : [] },
+          inputs: s => s.getParameters().map(p => c.getTypeOfSymbol(p)), output: s => c.getReturnTypeOfSignature(s),
+          assignable: (a, b) => c.isTypeAssignableTo(a, b),
+          problems: () => [...project.program.getSyntacticDiagnostics(file), ...project.program.getSemanticDiagnostics(file)].map(d => ({ start: d.pos, code: d.code, category: DiagnosticCategory[d.category].toLowerCase(), message: d.text })),
+          parts: t => t.flags & F.UnionOrIntersection ? t.getTypes() : [t], symbolOf: t => t.getSymbol(), standard: s => s.declarations.some(d => project.program.getSourceFileMetadataByPath(d.path)?.isDefaultLibrary),
+          bases: s => { const t = s.flags & (S.Class | S.Interface) && c.getDeclaredTypeOfSymbol(s); return t ? c.getBaseTypes(t) : [] },
+        }
+      }
+      for (const f of some) await go(f, view)
+      snap.dispose()
+    }
+  } finally { api.close() }
+}
+/** 7.0 fails to describe some types, tuples among them: whoever asks about
+ * many goes on without. */
+function attempt(f) { try { return f() } catch {} }
+/** The same for one file, which has to be answered for. */
+async function one(file, work) { if (statSync(inside(file)).isDirectory()) fail(`this takes one file, and ${file} is a directory`); let r; const { skipped, ...rest } = await each([inside(file)], async v => { r = await work(v) }); return { ...r, ...rest } }
+/** All nodes of a file, each before what is in it. */
+function* nodes(n) { const v = []; n.forEachChild(x => { v.push(x) }); for (const x of v) { yield x; yield* nodes(x) } }
+const at = (v, n) => ({ path: v.path, ...place(v.text, n.getStart(v.sf)) })
+
 // Lines and columns count from 1; columns count characters, as elsewhere.
-const starts = t => { const v = [0]; for (let i = 0; i < t.length; i++) if (t[i] === '\n') v.push(i + 1); return v }
-const place = (text, pos) => { const s = starts(text); let l = s.length - 1; while (l > 0 && s[l] > pos) l--; return { line: l + 1, column: [...text.slice(s[l], pos)].length + 1 } }
+let last
+const starts = t => { if (last?.t !== t) { const v = [0]; for (let i = 0; i < t.length; i++) if (t[i] === '\n') v.push(i + 1); last = { t, v } } return last.v }
+const place = (text, pos) => { const s = starts(text); let l = 0, r = s.length; while (r - l > 1) { const m = (l + r) >> 1; if (s[m] <= pos) l = m; else r = m } return { line: l + 1, column: [...text.slice(s[l], pos)].length + 1 } }
 function split(at) {
   const m = /^(.*):(\d+):(\d+)$/.exec(at) ?? fail(`write a position as path:line:column, not \`${at}\``)
   return { file: inside(m[1]), line: +m[2], column: +m[3] }
@@ -107,10 +168,53 @@ function offset(text, { line, column }) {
   return s + l.slice(0, column - 1).join('').length
 }
 
+/** Is it a promise of the standard library, or something made from one? */
+function promised(v, t) {
+  const F = v.flags, known = v.promises ??= new Map()
+  if (!t || !(t.flags & (F.Object | F.Union | F.Intersection | F.Instantiable))) return false
+  const like = t => {
+    if (t.flags & F.Union) return v.parts(t).every(like)
+    if (t.flags & F.Intersection) return v.parts(t).some(like)
+    const s = v.symbolOf(t)
+    if (!s) return false
+    const id = v.idOf(s)
+    if (!known.has(id)) { known.set(id, false); known.set(id, s.name === 'Promise' && v.standard(s) || v.bases(s).some(like)) }
+    return known.get(id)
+  }
+  const a = v.c.getApparentType(t) ?? t
+  return a.flags & F.Union ? v.parts(a).some(like) : like(a)
+}
+/** Does this expression leave a promise to itself? What typescript-eslint's
+ * `no-floating-promises` says with its default options. */
+function floats(v, e, type) {
+  const K = v.kinds, typeOf = n => v.typesOf([n])[0]
+  while (e.kind === K.ParenthesizedExpression) e = e.expression
+  if (e.kind === K.BinaryExpression) {
+    const op = e.operatorToken.kind
+    if (op >= K.FirstAssignment && op <= K.LastAssignment) return
+    if (op === K.CommaToken) return floats(v, e.left) ?? floats(v, e.right)
+  }
+  type ??= typeOf(e)
+  if (!type) return
+  const several = t => v.c.isArrayType(t) || v.c.isTupleType(t)
+  const whole = v.c.getApparentType(type) ?? type
+  if ((whole.flags & v.flags.Union ? v.parts(whole) : [whole]).some(t => several(t) && v.c.getTypeArguments(t).some(x => promised(v, x)))) return 'promises in an array'
+  if (e.kind === K.AwaitExpression || !promised(v, type)) return
+  if (e.kind === K.CallExpression) {
+    const f = e.expression, name = f.kind === K.PropertyAccessExpression ? f.name.text : f.kind === K.ElementAccessExpression ? f.argumentExpression.text : undefined
+    const handler = name === 'catch' ? e.arguments[0] : name === 'then' ? e.arguments[1] : undefined
+    if (handler) { const t = typeOf(handler); return t && v.calls(t).length ? undefined : 'a promise whose failure goes to something that is no function' }
+    if (name === 'finally') return floats(v, f.expression)
+  }
+  if (e.kind === K.ConditionalExpression) return floats(v, e.whenFalse) ?? floats(v, e.whenTrue)
+  if (e.kind === K.BinaryExpression && [K.BarBarToken, K.AmpersandAmpersandToken, K.QuestionQuestionToken].includes(e.operatorToken.kind)) return floats(v, e.left) ?? floats(v, e.right)
+  return 'a promise'
+}
+
 const commands = {
-  async type({ at, members }) {
-    const p = split(at), v = await open(p.file)
-    try {
+  type: ({ at, members }) => {
+    const p = split(at)
+    return one(p.file, v => {
       const pos = offset(v.text, p), t = v.typeAt(pos) ?? fail('nothing here has a type'), s = v.symbolAt(pos)
       const type = v.show(t), expanded = v.show(t, v.expand)
       const props = v.c.getPropertiesOfType(t)
@@ -118,62 +222,58 @@ const commands = {
         type, ...(expanded !== type && { expanded }), ...(s && { name: s.name, documentation: v.docs(v.alias(s)) }),
         any: !!(t.flags & v.flags.Any), signatures: v.calls(t).map(v.signature), constructors: v.builds(t).map(v.signature),
         members: props.slice(0, members).map(m => ({ name: m.name, type: v.show(v.typeOf(m)), optional: v.optional(m) })), members_omitted: Math.max(0, props.length - members),
-        compiler: v.version,
       }
-    } finally { v.close() }
+    })
   },
-  async exports({ path: p }) {
-    const v = await open(inside(p))
-    try { return { exports: v.exports().map(s => ({ name: s.name, type: v.show(v.typeOf(v.alias(s)), v.expand), documentation: v.docs(v.alias(s)) })), compiler: v.version } } finally { v.close() }
-  },
-  async assignable({ from, to }) {
+  exports: ({ path: p }) => one(p, v => ({ exports: v.exports().map(s => ({ name: s.name, type: v.show(v.typeOf(v.alias(s)), v.expand), documentation: v.docs(v.alias(s)) })) })),
+  assignable: ({ from, to }) => {
     const a = split(from), b = split(to)
     if (a.file !== b.file) fail('both positions must be in one file; import one type there to compare across files')
-    const v = await open(a.file)
-    try {
+    return one(a.file, v => {
       const x = v.typeAt(offset(v.text, a)) ?? fail('nothing at `from` has a type'), y = v.typeAt(offset(v.text, b)) ?? fail('nothing at `to` has a type')
-      return { assignable: v.assignable(x, y), from: v.show(x), to: v.show(y), compiler: v.version }
-    } finally { v.close() }
+      return { assignable: v.assignable(x, y), from: v.show(x), to: v.show(y) }
+    })
   },
-  async diagnostics({ path: p }) {
-    const v = await open(inside(p))
-    try { return { diagnostics: v.problems().map(({ start, ...d }) => ({ path: p, ...place(v.text, start), ...d })), compiler: v.version } } finally { v.close() }
+  async diagnostics() {
+    const diagnostics = []
+    const rest = await each(files, v => { diagnostics.push(...v.problems().map(({ start, ...d }) => ({ path: v.path, ...place(v.text, start), ...d }))) })
+    return { diagnostics, ...rest }
   },
   /** Names whose type is `any`, where checking silently stops. */
-  async any({ path: p }) {
-    const v = await open(inside(p))
-    try {
-      const found = [], word = /[\p{L}_$][\p{L}\p{N}_$]*/gu
-      for (const m of v.text.matchAll(word)) {
-        const s = v.symbolAt(m.index)
-        if (!s || s.name !== m[0]) continue
-        const real = v.alias(s)
-        if (v.isValue(real) && v.show(v.typeOf(real)) === 'any') found.push({ name: m[0], path: p, ...place(v.text, m.index) })
-      }
-      return { any: found, compiler: v.version }
-    } finally { v.close() }
+  async any({ limit }) {
+    const any = [], by_file = []
+    let omitted = 0
+    const rest = await each(files, v => {
+      const names = [...nodes(v.sf)].filter(n => n.kind === v.kinds.Identifier), symbols = v.symbolsOf(names), known = new Map()
+      let count = 0
+      names.forEach((n, i) => {
+        const s = symbols[i]
+        if (!s || s.name !== n.text) return
+        const id = v.idOf(s)
+        if (!known.has(id)) { const real = v.alias(s); known.set(id, v.isValue(real) && !!(attempt(() => v.typeOf(real))?.flags & v.flags.Any)) }
+        if (!known.get(id)) return
+        count++
+        if (any.length < limit) any.push({ name: n.text, ...at(v, n) }); else omitted++
+      })
+      if (count) by_file.push({ path: v.path, count })
+    })
+    by_file.sort((a, b) => b.count - a.count || (a.path < b.path ? -1 : 1))
+    return { any, omitted, by_file, ...rest }
   },
   /** Functions declared more than once, and declarations that do nothing. */
-  async overloads({ path: p }) {
-    const v = await open(inside(p))
-    try {
-      // The start of a function, method or constructor declaration.
-      const at = new Map(), head = /^[ \t]*(?:export\s+|default\s+|declare\s+|async\s+|public\s+|private\s+|protected\s+|static\s+|override\s+|abstract\s+)*(?:function\s*\*?\s*)?([\p{L}_$][\p{L}\p{N}_$]*)\s*\??\s*[<(]/gmu
-      for (const m of v.text.matchAll(head)) {
-        const pos = m.index + m[0].lastIndexOf(m[1], m[0].length - 1), s = v.symbolAt(pos)
-        if (!s || s.name !== m[1]) continue
-        const t = v.typeOf(s), sigs = t ? v.calls(t) : []
+  async overloads() {
+    const overloaded = []
+    let checked = true
+    const rest = await each(files, v => {
+      const K = v.kinds, fits = (a, b) => { try { return v.assignable(a, b) } catch { checked = false; return false } }
+      const named = [...nodes(v.sf)].filter(n => [K.FunctionDeclaration, K.MethodDeclaration, K.MethodSignature].includes(n.kind) && n.name)
+      // Only what is declared more than once in one place can be overloaded.
+      const twice = [...groupBy(named, n => n.parent).values()].flatMap(v => [...groupBy(v, n => n.name.text).values()]).filter(v => v.length > 1).flat().map(n => n.name)
+      const symbols = v.symbolsOf(twice)
+      for (const [, some] of groupBy(twice.map((n, i) => [n, symbols[i]]).filter(x => x[1]), x => v.idOf(x[1]))) {
+        if (some.length < 2) continue
+        const t = v.typeOf(some[0][1]), sigs = t ? v.calls(t) : []
         if (sigs.length < 2) continue
-        const key = `${m[1]} ${v.show(t)}`
-        const had = at.get(key)
-        if (had) had.places.push(pos); else at.set(key, { name: m[1], places: [pos], sigs })
-      }
-      let checked = true
-      const fits = (a, b) => { try { return v.assignable(a, b) } catch { checked = false; return false } }
-      const found = []
-      for (const { name, places, sigs } of at.values()) {
-        // Calls of a function declared elsewhere also look like this.
-        if (places.length < 2) continue
         const shown = sigs.map(v.signature), problems = []
         sigs.forEach((later, j) => {
           const b = v.inputs(later)
@@ -190,10 +290,19 @@ const commands = {
           if (l.length - s.length === 1 && other === 0) problems.push({ problem: 'could be one signature with an optional parameter', overload: j + 1, because_of: i + 1 })
           else if (l.length === s.length && other === 1) problems.push({ problem: 'could be one signature with a union type', overload: j + 1, because_of: i + 1 })
         })
-        found.push({ name, path: p, ...place(v.text, places[0]), overloads: shown, problems })
+        overloaded.push({ name: some[0][0].text, ...at(v, some[0][0]), overloads: shown, problems })
       }
-      return { overloaded: found, ...(!checked && { note: 'finding unreachable overloads needs TypeScript 5.4 or later' }), compiler: v.version }
-    } finally { v.close() }
+    })
+    return { overloaded, ...(!checked && { note: 'finding unreachable overloads needs TypeScript 5.4 or later' }), ...rest }
+  },
+  /** Promises that nobody waits for or handles. */
+  async floating() {
+    const floating = []
+    const rest = await each(files, v => {
+      const all = [...nodes(v.sf)].filter(n => n.kind === v.kinds.ExpressionStatement), types = v.typesOf(all.map(n => n.expression))
+      all.forEach((n, i) => { const what = floats(v, n.expression, types[i]); if (what) floating.push({ ...at(v, n), what }) })
+    })
+    return { floating, ...rest }
   },
   /** Where the compiler spends its time, from its own trace. */
   async cost({ project, limit }) {

@@ -5,7 +5,7 @@ mod smells;
 pub use smells::{DirectoryCycles, HubDirectories, HubFiles, LargeDirectories, Smells, UnstableDependencies};
 
 use aperture_model::*;
-use aperture_core::{Abilities};
+use aperture_core::{Abilities, reach::reached};
 use aperture_module_api::*;
 use rayon::prelude::*;
 use serde_json::json;
@@ -150,31 +150,6 @@ impl Analysis for Communities {
     }
 }
 
-/// For each node, how many nodes it reaches, itself included.
-pub fn reach(adj: &Adjacency) -> Vec<u32> {
-    let comps = strongly_connected(adj);
-    let mut of = vec![0u32; adj.len()];
-    for (c, m) in comps.iter().enumerate() { for i in m { of[*i as usize] = c as u32; } }
-    // Components come with everything they depend on before them.
-    let next: Vec<Vec<u32>> = comps.iter().enumerate().map(|(c, m)| m.iter().flat_map(|i| &adj[*i as usize]).map(|j| of[*j as usize]).filter(|d| *d != c as u32).collect::<BTreeSet<_>>().into_iter().collect()).collect();
-    // A block of targets at a time keeps memory small on large projects.
-    const WORDS: usize = 32;
-    let sums = (0..comps.len().div_ceil(WORDS * 64)).into_par_iter().map(|block| {
-        let first = block * WORDS * 64;
-        let mut bits = vec![[0u64; WORDS]; comps.len()];
-        let mut sum = vec![0u32; comps.len()];
-        for c in first..comps.len() {
-            let mut b = [0u64; WORDS];
-            for d in &next[c] { for (x, y) in b.iter_mut().zip(&bits[*d as usize]) { *x |= y; } }
-            if c - first < WORDS * 64 { b[(c - first) / 64] |= 1 << ((c - first) % 64); }
-            for (k, x) in b.iter().enumerate() { let mut x = *x; while x != 0 { sum[c] += comps[first + k * 64 + x.trailing_zeros() as usize].len() as u32; x &= x - 1; } }
-            bits[c] = b;
-        }
-        sum
-    }).reduce(|| vec![0; comps.len()], |mut a, b| { for (x, y) in a.iter_mut().zip(b) { *x += y; } a });
-    of.iter().map(|c| sums[*c as usize]).collect()
-}
-
 fn depends(f: &Files) -> Adjacency {
     let mut adj: Adjacency = vec![vec![]; f.files.len()];
     for (a, b, _) in &f.links { adj[*a as usize].push(*b); }
@@ -198,7 +173,8 @@ impl Analysis for Architecture {
         let n = f.files.len();
         if n == 0 { return Err(Error::not_found("source files under this path")); }
         let adj = depends(&f);
-        let (down, up) = (reach(&adj), reach(&turned(&adj)));
+        let all = vec![true; n];
+        let (down, up) = (reached(&adj, &all, cx.progress)?, reached(&turned(&adj), &all, cx.progress)?);
         let mut cycles: Vec<Vec<u32>> = strongly_connected(&adj).into_iter().filter(|c| c.len() > 1).collect();
         cycles.sort_by_key(|c| (std::cmp::Reverse(c.len()), c.iter().min().copied()));
         let core: BTreeSet<u32> = cycles.first().into_iter().flatten().copied().collect();
@@ -292,18 +268,15 @@ mod tests {
         assert!((modularity(&l, &of) - (12.0 / 13.0 - 0.5)).abs() < 1e-12);
         assert_eq!(louvain(3, &[], 1.0), [0, 1, 2]);
     }
-    /// Against plain search, on graphs with cycles and more than one block.
+    /// Against plain search, on graphs with cycles.
     #[test]
-    fn reach_and_betweenness_match_the_slow_way() {
+    fn betweenness_matches_the_slow_way() {
         let mut x = 7u64;
         let mut next = |n: u64| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x % n };
-        for (n, m) in [(1, 0), (40, 60), (60, 45), (2500, 2600)] {
+        for (n, m) in [(1, 0), (40, 60), (60, 45)] {
             let mut adj: Adjacency = vec![vec![]; n];
             for _ in 0..m { let (a, b) = (next(n as u64) as usize, next(n as u64) as u32); if a != b as usize { adj[a].push(b); } }
             for a in &mut adj { a.sort_unstable(); a.dedup(); }
-            let slow: Vec<u32> = (0..n).map(|s| { let mut seen = BTreeSet::from([s as u32]); let mut w = vec![s as u32]; while let Some(i) = w.pop() { for j in &adj[i as usize] { if seen.insert(*j) { w.push(*j); } } } seen.len() as u32 }).collect();
-            assert_eq!(reach(&adj), slow);
-            if n > 100 { continue; }
             // Count paths by length for every pair.
             let ways = |s: usize| { let (mut d, mut c) = (vec![usize::MAX; n], vec![0f64; n]); (d[s], c[s]) = (0, 1.0); for l in 0..n { for i in 0..n { if d[i] == l { for j in &adj[i] { let j = *j as usize; if d[j] == usize::MAX { d[j] = l + 1; } if d[j] == l + 1 { c[j] += c[i]; } } } } } (d, c) };
             let all: Vec<_> = (0..n).map(ways).collect();

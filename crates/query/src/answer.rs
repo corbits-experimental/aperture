@@ -169,13 +169,14 @@ fn near(db: &Database, i: u32, via: &[crate::plan::Source]) -> Result<Option<u32
 /// Columns that belong to single rows.
 fn values(q: &Checked, w: &dyn World, cols: &[&Col], rows: &Rows, paths: &mut Option<Paths>) -> Result<Vec<Vec<Value>>> {
     let db = w.db();
-    let sets: Vec<Set> = cols.iter().filter_map(|c| if let Col::Count(s) | Col::List(s) = c { Some(s.clone()) } else { None }).collect();
     let things: Vec<&[u32]> = rows.iter().map(|r| r.0.as_slice()).collect();
+    let counted: Vec<Option<Vec<(usize, usize)>>> = cols.iter().map(|c| if let Col::Count(s) = c { fast::count(db, &q.plan, s, &things) } else { Ok(None) }).collect::<Result<_>>()?;
+    let sets: Vec<Set> = cols.iter().zip(&counted).filter_map(|(c, n)| if let Col::Count(s) | Col::List(s) = c && n.is_none() { Some(s.clone()) } else { None }).collect();
     let found = if sets.is_empty() { vec![] } else { fast::each(db, &q.plan, &sets, &things)? };
     let named = |i: u32| { let t = w.thing(i); json!(if t.place.is_empty() || t.place == t.label { t.label } else { format!("{} {}", t.label, t.place) }) };
     rows.iter().enumerate().map(|(n, (r, _))| {
         let mut k = 0;
-        cols.iter().map(|c| Ok(match c {
+        cols.iter().zip(&counted).map(|(c, all)| Ok(match c {
             Col::Thing(i) => named(r[*i]),
             Col::Near { of, via } => near(db, r[*of], via)?.map_or(Value::Null, named),
             Col::Prop { of, via, from, sort } => {
@@ -183,7 +184,7 @@ fn values(q: &Checked, w: &dyn World, cols: &[&Col], rows: &Rows, paths: &mut Op
                 let show = |v: &Val| match (v, sort) { (Val::Int(i), Sort::YesNo) => json!(*i != 0), (Val::Int(i), Sort::Date) => json!(date(*i)), (Val::Int(i), _) => json!(i), (Val::Text(t), _) => json!(t.to_string()), (Val::Id(i), _) => json!(w.thing(*i).label), (Val::Unknown, _) => json!(UNKNOWN) };
                 match v.as_slice() { [] => Value::Null, [x] => show(&x.0), v => { let mut v: Vec<Value> = v.iter().map(|x| show(&x.0)).collect(); v.sort_by(compare); json!(v.iter().map(|v| v.as_str().map_or(v.to_string(), str::to_string)).collect::<Vec<_>>().join(", ")) } }
             }
-            Col::Count(_) => { k += 1; let f = &found[n][k - 1]; range(f.yes.len(), f.may.len()) }
+            Col::Count(_) => match all { Some(all) => range(all[n].0, all[n].1), None => { k += 1; let f = &found[n][k - 1]; range(f.yes.len(), f.may.len()) } },
             Col::List(_) => { k += 1; let f = &found[n][k - 1]; let mut v: Vec<String> = f.iter().map(|(i, s)| format!("{}{}", w.thing(i).label, if s { "" } else { "?" })).collect(); v.sort(); let more = v.len().saturating_sub(20); v.truncate(20); if more > 0 { v.push(format!("and {more} more")); } json!(v) }
             Col::Route => {
                 let i = *r.last().unwrap();

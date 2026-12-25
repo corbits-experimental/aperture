@@ -9,7 +9,7 @@ use aperture_lib::fronts;
 use aperture_lib::index_dir;
 use aperture_lib::model::*;
 use aperture_lib::module_api::Indexer;
-use aperture_lib::sidecar::{self, Stop};
+use aperture_lib::sidecar;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -53,7 +53,7 @@ impl Skipped {
 #[derive(Default)]
 struct Job { status: Status, ended: Option<Instant>, took: Duration, tried: Option<String>, failed: bool }
 #[derive(Default)]
-pub(crate) struct Precise { jobs: Mutex<BTreeMap<String, Job>>, turn: Mutex<()>, stop: Stop }
+pub(crate) struct Precise { jobs: Mutex<BTreeMap<String, Job>>, turn: Mutex<()>, stop: Progress }
 
 impl Precise {
     pub fn stop(&self) { self.stop.stop(); }
@@ -96,7 +96,7 @@ impl Service {
             loop {
                 std::thread::sleep(Duration::from_millis(200));
                 let Some(s) = weak.upgrade() else { return };
-                if s.precise.stop.stopped() { return; }
+                if s.precise.stop.over() { return; }
                 let now = s.aperture.generation();
                 if now != seen { (seen, quiet) = (now, Instant::now()); }
                 if now == 0 || quiet.elapsed() < Duration::from_secs(c.quiet_seconds) { continue; }
@@ -120,7 +120,7 @@ impl Service {
     fn run_indexer(&self, i: &dyn Indexer) -> Result<()> {
         let _turn = self.precise.turn.lock().unwrap();
         let set = |f: &mut dyn FnMut(&mut Job)| f(self.precise.jobs.lock().unwrap().entry(i.id().into()).or_default());
-        self.refresh()?;
+        self.refresh(&Default::default())?;
         let Some(state) = self.state_of(i) else { return Ok(()) };
         let versions = self.aperture.versions();
         let root = self.aperture.root();
@@ -134,9 +134,9 @@ impl Service {
             set(&mut |j| j.status = Status { state: "running", ..Default::default() });
             // People at the same computer come first.
             argv.splice(0..0, ["/usr/bin/nice", "-n", "10"].map(String::from));
-            sidecar::run(root, &sidecar::Command { name: i.id().into(), argv, timeout: i.timeout(), output: 0 }, &self.precise.stop)?;
+            sidecar::run(root, &sidecar::Command { name: i.id().into(), argv, timeout: i.timeout(), raise: "timeout_seconds", output: 0 }, &self.precise.stop)?;
             let bytes = std::fs::read(&output).map_err(|e| Error::backend("indexer", format!("{} wrote no index: {e}", i.id())))?;
-            let _w = self.gate.write().unwrap();
+            let _w = crate::dispatch::turn(&self.precise.stop, || self.alone())?;
             self.aperture.import_view(ViewId::Scip, &bytes, Some(&versions), "").map(Some)
         })();
         let _ = std::fs::remove_file(&output);

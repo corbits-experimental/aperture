@@ -48,11 +48,30 @@ impl ProjectView for Files<'_> {
     fn paths(&self) -> &[String] { self.paths }
 }
 
+/// The parameters with `subject` as the one that says what it is about.
+fn with_subject(m: &Manifest, subject: &str, params: &Map<String, Value>) -> Result<Map<String, Value>> {
+    let accepts = || m.params.iter().map(|p| format!("{}=…", p.name)).collect::<Vec<_>>().join(" ");
+    let p = m.subject().ok_or_else(|| Error::invalid(format!("what is `{subject}`? {} is not about one thing; it accepts: {}", m.id, accepts())))?;
+    if params.contains_key(&p.name) { return Err(Error::invalid(format!("both `{subject}` and `{}` say what {} is about", p.name, m.id))); }
+    let mut params = params.clone();
+    params.insert(p.name.clone(), subject.into());
+    Ok(params)
+}
+
 impl Engine {
     pub fn analyses(&self) -> Vec<Manifest> { self.modules.analyses.iter().map(|a| a.manifest()).collect() }
-    pub fn analyze(&self, id: &str, params: &Map<String, Value>) -> Result<Report> { self.analyze_within(id, params, &[], &Memo::default()) }
+    pub fn analyze(&self, id: &str, params: &Map<String, Value>) -> Result<Report> { self.analyze_with(id, None, params, &Progress::default()) }
+    /// The same for someone who wants to know how far it is, or may stop it;
+    /// and with what it is about given without a name.
+    pub fn analyze_with(&self, id: &str, subject: Option<&str>, params: &Map<String, Value>, watch: &Progress) -> Result<Report> {
+        let r = match subject { Some(s) => self.analyze_within(id, &self.about(id, s, params)?, &[], &Memo::default(), watch), None => self.analyze_within(id, params, &[], &Memo::default(), watch) };
+        // Parts that were stopped would look like parts that failed.
+        watch.check()?;
+        r
+    }
     /// `outer` are the analyses that wait for this one.
-    fn analyze_within(&self, id: &str, params: &Map<String, Value>, outer: &[&str], memo: &Memo) -> Result<Report> {
+    fn analyze_within(&self, id: &str, params: &Map<String, Value>, outer: &[&str], memo: &Memo, watch: &Progress) -> Result<Report> {
+        watch.check()?;
         if outer.contains(&id) { return Err(Error::invalid(format!("`{id}` contains itself: {} → {id}", outer.join(" → ")))); }
         let a = self.modules.analyses.iter().find(|a| a.manifest().id == id).ok_or_else(|| {
             Error::not_found(catalogue::unknown(&self.analyses(), id))
@@ -68,26 +87,41 @@ impl Engine {
         given.extend(params.clone());
         let mut params = Params::build(&m, &given)?;
         self.look_up(&m, &mut params)?;
-        let graph = || Ok(memo.get("graph", || self.code_graph())?.as_ref().clone());
+        let graph = || Ok(memo.get("graph", || { let _step = watch.step("load the graph", 0); self.code_graph() })?.as_ref().clone());
         let mut r = a.run(&AnalysisContext { id, nested: !outer.is_empty(), analyses: &self.modules.analyses, file_signals: &self.modules.file_signals, measures: &self.modules.measures, change_signals: &self.modules.change_signals, tests: &self.tests, memo,
             // One graph for the whole request, also if an edit arrives meanwhile.
-            load_graph: &graph, load_kept: &|| Ok(self.kept(&graph()?)), files: &files, config: &self.config, vcs: self.stores.vcs.as_deref(), metrics: self.stores.metrics.as_deref(), params,
-            run: &|id, p| self.analyze_within(id, p.as_object().unwrap_or(&Map::new()), &stack, memo), changes: &|a, b| self.changes(a, b), open: &|files| self.modules.open.ok_or_else(|| Error::invalid("other files cannot be opened here"))?(files, &self.config, self.stores.facts.clone()) })?;
+            load_graph: &graph, load_kept: &|| Ok(self.kept(&graph()?)), files: &files, config: &self.config, vcs: self.stores.vcs.as_deref(), metrics: self.stores.metrics.as_deref(), params, progress: watch,
+            ask_language: &|l, c, p| self.ask_language(l, c, None, p.as_object().unwrap_or(&Map::new()), watch),
+            run: &|id, p| self.analyze_within(id, p.as_object().unwrap_or(&Map::new()), &stack, memo, watch), changes: &|a, b| self.changes(a, b), open: &|files| self.modules.open.ok_or_else(|| Error::invalid("other files cannot be opened here"))?(files, &self.config, self.stores.facts.clone()) })?;
         // A part leaves the last word to its report.
         if !outer.is_empty() { r.next = None; }
         Ok(r)
     }
-    /// The same, with what it is about given without a name.
-    pub fn analyze_about(&self, id: &str, subject: &str, params: &Map<String, Value>) -> Result<Report> {
-        let mut params = params.clone();
-        // An unknown name is explained where it is looked up.
-        if let Some(m) = self.modules.analyses.iter().map(|a| a.manifest()).find(|m| m.id == id) {
-            let accepts = || m.params.iter().map(|p| format!("{}=…", p.name)).collect::<Vec<_>>().join(" ");
-            let p = m.subject().ok_or_else(|| Error::invalid(format!("what is `{subject}`? {id} is not about one thing; it accepts: {}", accepts())))?;
-            if params.contains_key(&p.name) { return Err(Error::invalid(format!("both `{subject}` and `{}` say what {id} is about", p.name))); }
-            params.insert(p.name.clone(), subject.into());
+    /// Asks what only a language's own tools know; see [`LanguageExtension`].
+    pub fn ask_language(&self, language: &str, command: &str, subject: Option<&str>, given: &Map<String, Value>, progress: &Progress) -> Result<Value> {
+        let all = &self.modules.extensions;
+        let x = all.iter().find(|x| x.language() == language).ok_or_else(|| Error::not_found(format!("extension for `{language}`; available: {}", all.iter().map(|x| x.language()).collect::<Vec<_>>().join(", "))))?;
+        let commands = x.commands();
+        let m = commands.iter().find(|m| m.id == command).ok_or_else(|| Error::not_found(format!("command `{command}`; available: {}", commands.iter().map(|m| m.id.as_str()).collect::<Vec<_>>().join(", "))))?;
+        let given = match subject { Some(s) => with_subject(m, s, given)?, None => given.clone() };
+        let params = Params::build(m, &given)?;
+        if let Some(p) = m.params.iter().find(|p| p.default == "" && params.str(&p.name).is_empty()) { return Err(Error::invalid(format!("{command} needs `{}`: {}", p.name, p.help))); }
+        let mut files = vec![];
+        let path = params.str("path").trim_start_matches("./");
+        if !path.is_empty() {
+            let ok = within(path)?;
+            files = self.code_paths().into_iter().filter(|f| ok(f) && self.language(f).is_some_and(|l| l.id() == language)).collect();
+            // A file may be asked about by name whether it is indexed or not.
+            if files.is_empty() && !self.root().join(path).is_dir() { files.push(path.into()); }
+            if files.is_empty() { return Err(Error::not_found(format!("{language} files under `{path}`"))); }
         }
-        self.analyze(id, &params)
+        let _step = progress.step(format!("ask {language} for `{command}`"), 0);
+        x.run(&Asked { root: self.root(), command, params, files, limits: &self.config.limits, progress })
+    }
+    /// The parameters with what the analysis is about among them.
+    fn about(&self, id: &str, subject: &str, params: &Map<String, Value>) -> Result<Map<String, Value>> {
+        // An unknown name is explained where it is looked up.
+        match self.modules.analyses.iter().map(|a| a.manifest()).find(|m| m.id == id) { Some(m) => with_subject(&m, subject, params), None => Ok(params.clone()) }
     }
     /// Paths have to exist, and symbols become their ids.
     fn look_up(&self, m: &Manifest, params: &mut Params) -> Result<()> {

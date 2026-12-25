@@ -382,6 +382,10 @@ pub struct AnalysisContext<'a> {
     pub vcs: Option<&'a dyn Vcs>,
     pub metrics: Option<&'a dyn MetricStore>,
     pub params: Params,
+    /// Whoever does long work says here how far it is, and stops when told to.
+    pub progress: &'a Progress,
+    /// Asks what only a language's own tools know; see [`LanguageExtension`].
+    pub ask_language: &'a (dyn Fn(&str, &str, Value) -> Result<Value> + Sync),
     /// Runs another analysis, for reports made of several.
     pub run: &'a (dyn Fn(&str, Value) -> Result<Report> + Sync),
     /// Symbols and files changed since a revision, up to another or to the
@@ -484,11 +488,7 @@ impl AnalysisContext<'_> {
     /// See [`Dispatch`].
     pub fn dispatch(&self) -> Result<Arc<Dispatch>> { self.kept("dispatch", || Ok(Dispatch::new(&*self.graph()?))) }
     /// Tests paths against a glob or a directory; empty means everywhere.
-    pub fn within(&self, p: &str) -> Result<impl Fn(&str) -> bool + use<>> {
-        let p = p.trim_end_matches('/').trim_start_matches("./").to_string();
-        let g = globset::Glob::new(&p).map_err(|e| Error::invalid(format!("path: {e}")))?.compile_matcher();
-        Ok(move |x: &str| p.is_empty() || p == "." || x == p || x.strip_prefix(&p).is_some_and(|r| r.starts_with('/')) || g.is_match(x))
-    }
+    pub fn within(&self, p: &str) -> Result<impl Fn(&str) -> bool + use<>> { within(p) }
     /// Matches the shared `path` parameter: a glob or a directory. Generated
     /// code is excluded unless a file is named exactly.
     pub fn scope(&self) -> Result<impl Fn(&Node<'_>) -> bool + use<>> { self.scope_of(self.params.str("path")) }
@@ -497,6 +497,12 @@ impl AnalysisContext<'_> {
         let (ok, p) = (self.within(p)?, p.trim_start_matches("./").to_string());
         Ok(move |n: &Node<'_>| ok(n.path()) && (n.path() == p || !n.attrs().contains("\"generated\":true")))
     }
+}
+/// Tests paths against a glob or a directory; empty means everywhere.
+pub fn within(p: &str) -> Result<impl Fn(&str) -> bool + use<>> {
+    let p = p.trim_end_matches('/').trim_start_matches("./").to_string();
+    let g = globset::Glob::new(&p).map_err(|e| Error::invalid(format!("path: {e}")))?.compile_matcher();
+    Ok(move |x: &str| p.is_empty() || p == "." || x == p || x.strip_prefix(&p).is_some_and(|r| r.starts_with('/')) || g.is_match(x))
 }
 /// What is measured of every function, for [`metric`].
 pub const MEASURED: [&str; 5] = ["complexity", "cognitive", "nesting", "parameters", "lines"];
@@ -607,7 +613,18 @@ pub trait Renderer: Send + Sync {
 pub trait LanguageExtension: Send + Sync {
     fn language(&self) -> &'static str;
     fn commands(&self) -> Vec<Manifest>;
-    fn run(&self, root: &std::path::Path, command: &str, params: &Params, limits: &Limits) -> Result<Value>;
+    fn run(&self, asked: &Asked) -> Result<Value>;
+}
+/// A question for a [`LanguageExtension`].
+pub struct Asked<'a> {
+    pub root: &'a std::path::Path,
+    pub command: &'a str,
+    pub params: Params,
+    /// The files that the parameter `path` stands for, which may be a file, a
+    /// directory or a glob.
+    pub files: Vec<String>,
+    pub limits: &'a Limits,
+    pub progress: &'a Progress,
 }
 
 pub mod toml_value {

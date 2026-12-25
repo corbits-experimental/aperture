@@ -147,3 +147,25 @@ fn less_memory_gives_the_same_index() {
     assert!(little[1].0 == little[2].0 && little[1].1 == little[2].1 && little[0].1 != little[1].1, "an edit differs from a new index");
     for (i, (a, b)) in little.iter().zip(&much).enumerate() { assert!(a.0 == b.0 && a.1 == b.1, "round {i}: another graph"); assert_eq!(a.2, b.2, "round {i}: another search"); }
 }
+
+/// Stopped work says so, keeps nothing, and the next one gets the whole answer.
+#[test]
+fn a_stopped_question_leaves_nothing_behind() {
+    use aperture_lib::model::Progress;
+    let d = tempfile::tempdir().unwrap();
+    let many: String = (0..300).map(|i| format!("export function f{i}() {{ f{}() }}\n", (i * 7 + 1) % 300)).collect();
+    std::fs::write(d.path().join("a.ts"), many).unwrap();
+    let a = open(d.path(), "").unwrap();
+    for q in ["find functions f where count(functions g where g calls+ f) > 3", "find functions f where f passes data to \"f1\""] {
+        let p = json!({ "query": q });
+        let over = Progress::default();
+        over.stop();
+        let e = a.analyze_with("ask", None, p.as_object().unwrap(), &over).unwrap_err().to_string();
+        assert!(e.contains("stopped"), "{q}: {e}");
+        assert_eq!(ask(&a, q), ask(&open(d.path(), "").unwrap(), q), "{q}");
+    }
+    let slow = Progress::default().within(1, "this took too long");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let e = a.analyze_with("ask", None, json!({ "query": "find functions f" }).as_object().unwrap(), &slow).unwrap_err().to_string();
+    assert!(e.contains("this took too long"), "{e}");
+}

@@ -162,7 +162,7 @@ impl Set {
             Set::Reach { rel, back, avoid, .. } => format!("{} {rel}, any number{}", way(back), if avoid.is_some() { ", avoiding" } else { "" }),
             Set::Linked { rel, back, least, .. } => format!("keep if at least {least} {} {rel}", way(back)),
             Set::Cycle { rel, .. } => format!("keep if on a cycle of {rel}"),
-            Set::Where { .. } => "where".into(),
+            Set::Where { set, cond, .. } => match &**cond { Cond::And(v) if v.len() == 1 => format!("{} {}", set.label(), v[0].label()), Cond::And(_) => format!("{}, where …", set.label()), c => format!("{} {}", set.label(), c.label()) },
         }
     }
 }
@@ -191,7 +191,7 @@ impl Cond {
         let way = |back: &bool| if *back { "←" } else { "→" };
         match self {
             Cond::In(_, s) => format!("in {}", s.label()), Cond::Link { rel, back, to, .. } => format!("{} {rel} {}", way(back), to.label()),
-            Cond::Some(s) => format!("some {}", s.label()), Cond::Count(s, o, n) => format!("count {} {} {n}", s.label(), o.sign()),
+            Cond::Some(s) => format!("some {}", s.label()), Cond::Count(s, o, n) => format!("count({}) {} {n}", s.label(), o.sign()),
             Cond::Test { from, test, .. } => format!("{} {}", from.first().map_or(String::new(), |f| f.with.iter().filter_map(|w| if let Val::Text(t) = &w.1 { Some(t.to_string()) } else { None }).next_back().unwrap_or_else(|| format!("{}.{}", f.rel, f.col))), test.label()),
             Cond::Compare(_, o, _) => format!("compare {}", o.sign()), Cond::Not(c) => format!("not {}", c.label()), Cond::And(_) => "and".into(), Cond::Or(_) => "or".into(),
         }

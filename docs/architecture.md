@@ -208,6 +208,8 @@ The first process to open an index takes a lock and becomes its owner. A CLI cal
 
 **File watching.** A one-shot command walks the directory first, so its answer is never stale. A resident process listens to file events instead. Events arrive late, so before each answer it writes marker files and waits until it sees its own events. One marker was not enough: about 1 in 4,000 answers missed an edit. With two, none in 259,216 did **[tested, macOS]**. If a marker does not come back in time, it walks the directory.
 
+**Side by side.** Questions run next to each other. The index is only written to when a file has changed; if a long question is still reading then, the next one waits for it, says so, and can be stopped.
+
 **Edits.** A resident process lays the change over the mapped graph at once and writes to the stores when things are quiet. A crash in between loses nothing, as the files are simply found changed again. If the owner dies, its clients take over and repeat the request. Notes carry an id chosen by the client, so repeating one never stores it twice **[tested: 6 writers, owner killed]**.
 
 ## Git
@@ -342,7 +344,7 @@ A declarative generic module (grammar plus query files) covers new languages che
 - Real targets behind barrel files and `paths` aliases; type-only versus runtime imports, which matters for layering
 - Unused exports; types that are expensive to check
 
-The extension runs the project's own `typescript` in Node, so it works only in trusted projects. Commands: `type`, `exports`, `assignable`, `diagnostics`, `any`, `overloads` (which one a call picks) and `cost` (which files and types take the compiler longest), as in `aperture lang typescript type at=src/a.ts:3:14`. It speaks both the classic API and the new one, with the same answers on 4.9, 5.9, 6.0 and 7.0 **[tested]**. 7.1 renamed the entry point; that path is written but untested. Listing the members of large unions is not built.
+The extension runs the project's own `typescript` in Node, so it works only in trusted projects. Commands: `type`, `exports`, `assignable`, `diagnostics`, `any`, `overloads` (which can never be chosen), `floating` (promises nobody handles) and `cost` (which files and types take the compiler longest), as in `aperture lang typescript type src/a.ts:3:14`. `any`, `overloads`, `diagnostics` and `floating` take a file, a directory or a glob and load each `tsconfig` once, so a folder costs about one type check. A `tsconfig` that only names others is followed to the one that has the file. `floating` follows the default options of typescript-eslint's `no-floating-promises`: on seven projects it named the same 130 lines, wherever the linter could read the file. It speaks both the classic API and the new one, with the same answers on 4.9, 5.9, 6.0 and 7.0 **[tested]**. 7.1 renamed the entry point; that path is written but untested. Listing the members of large unions is not built.
 
 **Rust**
 - Trait implementations, derives, feature-gated code, visibility leaks, `unsafe` inventory
@@ -408,7 +410,11 @@ What a tool of ours can use, a project can use:
 
 Two habits keep it so. When a new report needs something that a second one could want, that part goes into `core` first. And when one of our reports needs something that a plugin cannot get, the door is widened, not gone around.
 
-Two abilities say what outsiders see and what tests run:
+Abilities that every tool builds on:
+
+- **Progress** (`model/progress.rs`, `cx.progress`): whoever does long work says what it does and how far it is (`step`, `tick`), and stops when nobody waits any more. A terminal shows it after two seconds, an MCP client that sends a `progressToken` is told every second, and Ctrl-C, a cancelled request, a client that hangs up and `query_seconds` all end the work the same way, in a server and in a plugin's process as well. Stopped work leaves nothing half done behind.
+- **What reaches what** (`core/reach.rs`): `reached` counts for all things at once how many others each leads to. `architecture` and `count(… calls+ …)` share it. With 362,000 functions it takes 4 s where a walk for each took about an hour.
+- **A language's own tools** (`cx.ask_language`): what only a compiler knows, for files, directories or globs. `analyze floating-promises` is a thin user of it.
 
 - **Public surface** (`core/surface.rs`, `cx.surface()`): the names a package offers, followed from its entries (`exports`, `lib.rs`, `__all__`) through re-exports. A name is public, not public, or unknown where nobody says what the entries are. `core/offers.rs` compares two surfaces, and `core/parameters.rs` says what a changed parameter list asks of callers. Users: `f.public`, `api-changes`, `unused`.
 - **Coverage** (`core/coverage.rs`, `cx.coverage()`): which lines ran, from the lcov files listed as `coverage = ["coverage/lcov.info"]`. A file written after its report is unknown, never 0%; a new test run replaces a report without re-indexing. Lines are counted once, where `llvm-cov`'s own totals count a line again for every closure on it. Users: `f.coverage`, `untested` (ranked by CRAP), `unrun-changes` in `review`. Write one with `node --test --experimental-test-coverage --test-reporter=lcov`, `c8 -r lcov`, `cargo llvm-cov --lcov` or `coverage lcov`.
@@ -564,6 +570,7 @@ memory_mb = 4000
 - `[limits]` are ceilings of the machinery. What an analysis is asked for, such as how many results, is in `[defaults.<analysis>]`; what a plugin may take is in its own `[[plugin]]`.
 - Limits that decide what the index holds are part of its version, so changing one builds the index anew.
 - A running server takes up a change to `aperture.toml`, limits included, with the next question.
+- `query_seconds` ends a query that takes longer, with a message that says how far it got. It is off unless set.
 - Not limits: the width of numbers, file formats, and how many examples a message shows.
 
 ### Patterns and rules

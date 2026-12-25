@@ -77,7 +77,7 @@ impl<'a> Setting<'a> {
         self.lost.get_or_init(|| { let make = || lost::Lost::new(self); self.cx.kept("lost", || Ok(make())).unwrap_or_else(|_| Arc::new(make())) })
     }
     pub fn note(&self, n: String) { self.notes.lock().unwrap().insert(n); }
-    pub fn database(&'a self, all: &[Arc<dyn Supplier>]) -> Database<'a> { let mut db = Database::default(); db.limits = self.cx.config.limits.clone(); for s in all { s.relations(self, &mut db); } db }
+    pub fn database(&'a self, all: &[Arc<dyn Supplier>]) -> Database<'a> { let mut db = Database::default(); db.limits = self.cx.config.limits.clone(); db.progress = self.cx.progress.clone(); for s in all { s.relations(self, &mut db); } db }
     /// The number of this thing, which `key` tells from others of its sort.
     pub fn make(&self, sort: Type, key: &str, label: &str, at: Option<(u32, Span, u32)>) -> u32 {
         let mut b = self.book.lock().unwrap();

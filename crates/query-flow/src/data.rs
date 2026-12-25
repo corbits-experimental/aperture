@@ -273,7 +273,12 @@ impl<'a> Walk<'a> {
             // By a walk of its own, so that this one goes the same way whether
             // it was known or not.
             let find = || Stored::find(&Walk::new(self.s, self.files.clone()));
-            *self.stored.borrow_mut() = if self.files.settled() { self.files.project.stored.get_or_init(find).clone() } else { find() };
+            let _step = self.s.cx.progress.step("find which functions are stored where", 0);
+            let kept = &self.files.project.stored;
+            let found = kept.get().filter(|_| self.files.settled()).cloned().unwrap_or_else(find);
+            // Work that was stopped is not worth keeping.
+            if self.files.settled() && !self.s.cx.progress.over() { let _ = kept.set(found.clone()); }
+            *self.stored.borrow_mut() = found;
         });
         let mut out: Vec<(u32, bool)> = vec![];
         // Where each is in `out`: one object can lead to thousands of places.

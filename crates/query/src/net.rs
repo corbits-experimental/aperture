@@ -4,7 +4,7 @@
 //! would walking them one after the other.
 
 use crate::sets::{Bits, Found};
-use aperture_model::strongly_connected;
+use aperture_model::{Progress, Result, strongly_connected};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -131,6 +131,49 @@ impl Net {
         };
         Found { yes: set.yes.and(&on(&sure)), may: set.may.and(&on(&any)) }
     }
+    /// How many of `to`, or of all, each of `these` leads to in one step or
+    /// more: for certain, and possibly. `None` if that has to be walked.
+    pub fn reached(&self, these: &[u32], back: bool, to: Option<&Found>, progress: &Progress) -> Result<Option<Vec<(usize, usize)>>> {
+        // What a hub leads to depends on who comes to it, if something is kept
+        // back: that is written out, unless it is too much.
+        let own: FxHashSet<u32> = self.except.iter().map(|(a, b)| if back { *b } else { *a }).collect();
+        let long: usize = own.iter().flat_map(|i| self.ways[back as usize].of(*i)).filter(|t| **t & HUB != 0).map(|t| self.hubs[back as usize].of(t & !HUB).len()).sum();
+        if long as f64 > self.all.max(1e6) { return Ok(None); }
+        let mut at: FxHashMap<u32, u32> = these.iter().enumerate().map(|(p, i)| (*i, p as u32)).collect();
+        let mut all = these.to_vec();
+        let (mut sure, mut any): (Vec<Vec<u32>>, Vec<Vec<u32>>) = (vec![], vec![]);
+        let mut k = 0;
+        while k < all.len() {
+            if k & 4095 == 0 { progress.check()?; }
+            let i = all[k];
+            let mut place = |t: u32| *at.entry(t).or_insert_with(|| { all.push(t); all.len() as u32 - 1 });
+            let (mut a, mut b) = (vec![], vec![]);
+            if i & HUB != 0 { b.extend(self.hubs[back as usize].of(i & !HUB).iter().map(|j| place(*j))); } else {
+                for t in self.ways[back as usize].of(i) {
+                    if t & HUB != 0 && own.contains(&i) { b.extend(self.hubs[back as usize].of(t & !HUB).iter().filter(|j| !self.not(i, **j, back)).map(|j| place(*j))); continue; }
+                    let p = place(if t & HUB != 0 { *t } else { t & !GUESS });
+                    b.push(p);
+                    if t & (HUB | GUESS) == 0 { a.push(p); }
+                }
+            }
+            sure.push(a);
+            any.push(b);
+            k += 1;
+        }
+        let count = |adj: &Vec<Vec<u32>>, of: Option<&Bits>| -> Result<Vec<usize>> {
+            let counts: Vec<bool> = all.iter().map(|i| i & HUB == 0 && of.is_none_or(|o| o.has(*i))).collect();
+            let mut n: Vec<usize> = aperture_core::reach::reached(adj, &counts, progress)?.into_iter().take(these.len()).map(|n| n as usize).collect();
+            // A thing leads to itself only by way of others, or by a link.
+            for c in strongly_connected(adj) {
+                let things = c.iter().filter(|p| all[**p as usize] & HUB == 0).count();
+                if things > 1 || things == 1 && !self.apart && (c.len() > 1 || adj[c[0] as usize].contains(&c[0])) { continue; }
+                for p in c { if let Some(n) = n.get_mut(p as usize) && counts[p as usize] { *n -= 1; } }
+            }
+            Ok(n)
+        };
+        let (yes, may) = (count(&sure, to.map(|t| &t.yes))?, count(&any, to.map(|t| &t.may))?);
+        Ok(Some(yes.into_iter().zip(may).collect()))
+    }
     /// See [`crate::Relation::cost`].
     pub fn cost(&self, known: &[bool]) -> f64 { (0..2).filter(|c| known[*c]).map(|c| self.all / self.some[c].max(1.0)).fold(self.all, f64::min) }
     /// Things are numbered below this, seen from where links start.
@@ -170,6 +213,19 @@ mod tests {
                 assert_eq!(net.linked(&of.may, back, &to), all.linked(&of.may, back, &to), "{round}");
             }
             if plainly { assert_eq!(net.cycle(&of), all.cycle(&of), "{round}"); }
+            // Counted for all at once, and by a walk for each.
+            let these: Vec<u32> = of.may.iter().collect();
+            for back in [false, true] {
+                for to in [None, Some(&to)] {
+                    let slow: Vec<(usize, usize)> = these.iter().map(|i| {
+                        let (mut f, mut todo) = (Found::default(), vec![(*i, true)]);
+                        while let Some((i, s)) = todo.pop() { net.each(i, back, &mut |j, t| if f.add(j, s && t) { todo.push((j, s && t)); }); }
+                        if let Some(to) = to { f = f.both(to); }
+                        (f.yes.len(), f.may.len())
+                    }).collect();
+                    assert_eq!(net.reached(&these, back, to, &Progress::default()).unwrap().unwrap(), slow, "{round}");
+                }
+            }
         }
     }
 }

@@ -86,6 +86,7 @@ impl Stored {
             let mut ways = Ways::default();
             let mut went: Vec<(Run, Id, Trail)> = vec![];
             while let Some((mut run, from)) = todo.pop() {
+                if w.s.cx.progress.over() { break; }
                 let trail = follow(w, &open, &mut ways, from);
                 if (!trail.called.is_empty() || !trail.bound.is_empty()) && run.object.is_none() && run.bound.is_none() { run.object = sources.object(run.function, from); }
                 for (c, want) in &trail.called {
@@ -113,7 +114,7 @@ impl Stored {
             let old = w.known();
             todo = went.into_iter().filter(|(_, _, t)| t.handed.iter().any(|c| old.runs(*c) != out.runs(*c)) || t.given.iter().any(|k| old.by(*k) != out.by(*k))).map(|x| (x.0, x.1)).collect();
             *w.stored.borrow_mut() = Arc::new(Stored { runs: out.runs.clone(), by: out.by.clone(), bound: out.bound.clone(), wants: out.wants.clone(), ..Default::default() });
-            if todo.is_empty() { break; }
+            if todo.is_empty() || w.s.cx.progress.over() { break; }
         }
         let back = w.s.cx.limit(&BACK);
         for (call, runs) in &out.runs {

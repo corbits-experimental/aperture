@@ -1,11 +1,13 @@
 //! Command line front end. Prints JSON unless another format is asked for.
 
-use aperture_lib::model::{Error, Report, Severity, Shape};
+use aperture_lib::model::{Error, Report, Severity, Shape, Progress};
 use aperture_service::{Client, Reply, Request, to_report};
 use clap::{Args, Parser, Subcommand};
 use serde_json::{Map, Value, json};
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::{Duration, Instant};
 
 /// Indexing frees large pieces all the time. This allocator gives them back at
 /// once when told to, with less work than the system's own needs to keep them.
@@ -151,6 +153,41 @@ fn from_here(root: &std::path::Path, t: &str) -> String {
     std::path::absolute(head).ok().filter(|p| p.exists()).and_then(|p| p.canonicalize().ok()).and_then(|p| p.strip_prefix(root).ok().map(|p| format!("{}{tail}", p.display()))).unwrap_or_else(|| t.into())
 }
 
+/// Work that takes longer than this gets a line on the terminal.
+const PATIENCE: Duration = Duration::from_secs(2);
+/// Does the work, and tells whoever sits at a terminal how far it is.
+/// What stands before the first `name=` has no name of its own. `path` makes
+/// paths out of what was written in some directory.
+fn subject(params: &[String], path: &dyn Fn(&str) -> String) -> Result<(Option<String>, Map<String, Value>), Error> {
+    let named = |a: &str| a.split_once('=').is_some_and(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+    let (about, rest) = match params.split_first() { Some((s, rest)) if !named(s) => (Some(path(s)), rest), _ => (None, params) };
+    let mut m = pairs(rest)?;
+    if let Some(Value::String(s)) = m.get_mut("path") { *s = path(s); }
+    Ok((about, m))
+}
+fn waiting<T>(work: impl FnOnce(&Progress) -> T) -> T {
+    let watch = Progress::default();
+    if !std::io::stderr().is_terminal() { return work(&watch); }
+    let (over, wait) = std::sync::mpsc::channel::<()>();
+    std::thread::scope(|s| {
+        let w = watch.clone();
+        s.spawn(move || {
+            let (from, mut told) = (Instant::now(), false);
+            while let Err(RecvTimeoutError::Timeout) = wait.recv_timeout(if told { Duration::from_millis(250) } else { PATIENCE }) {
+                let what: String = w.now().map(|n| n.to_string()).unwrap_or_default().chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+                // One line, and it may not wrap.
+                let line = format!("{} s  {what}", from.elapsed().as_secs());
+                let cut: String = line.chars().take(90).collect();
+                eprint!("\r\x1b[K{cut}{}  (Ctrl-C ends it)", if cut.len() < line.len() { "…" } else { "" });
+                told = true;
+            }
+            if told { eprint!("\r\x1b[K"); }
+        });
+        let r = work(&watch);
+        drop(over);
+        r
+    })
+}
 fn run(cli: Cli) -> Result<u8, Error> {
     let root = cli.root.clone().unwrap_or_else(|| aperture_lib::find_root(&std::env::current_dir().unwrap_or_default()));
     let root = root.canonicalize().map_err(|e| Error::invalid(format!("{}: {e}", root.display())))?;
@@ -220,11 +257,7 @@ fn run(cli: Cli) -> Result<u8, Error> {
         Cmd::Analyze { analysis, help: true, .. } => ("catalogue", json!({ "name": analysis })),
         Cmd::Analyze { analysis, params, check: c, .. } => {
             check = *c;
-            // What stands before the first `name=` has no name of its own.
-            let named = |a: &str| a.split_once('=').is_some_and(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
-            let (about, params) = match params.split_first() { Some((s, rest)) if !named(s) => (Some(p(s)), rest), _ => (None, &params[..]) };
-            let mut m = pairs(params)?;
-            if let Some(Value::String(s)) = m.get_mut("path") { *s = p(s); }
+            let (about, mut m) = subject(params, &p)?;
             if let Some(l) = cli.limit { m.insert("limit".into(), l.into()); }
             ("analyze", json!({ "analysis": analysis, "subject": about, "params": m }))
         }
@@ -239,14 +272,14 @@ fn run(cli: Cli) -> Result<u8, Error> {
         Cmd::Import { file, view, prefix } => ("import_view", json!({ "view": view, "prefix": prefix, "file": std::path::absolute(file)? })),
         Cmd::Precise => ("precise", json!({})),
         Cmd::Query { query } => ("query", json!({ "query": query })),
-        Cmd::Lang { language: Some(l), command: Some(c), params } => ("extension", json!({ "language": l, "command": c, "params": pairs(params)? })),
+        Cmd::Lang { language: Some(l), command: Some(c), params } => { let (about, m) = subject(params, &p)?; ("extension", json!({ "language": l, "command": c, "subject": about, "params": m })) }
         Cmd::Lang { .. } => ("extensions", json!({})),
     };
     let mut args = args.as_object().unwrap().clone();
     if !matches!(op, "analyze" | "read") && let Some(l) = cli.limit { args.insert("limit".into(), l.into()); }
     if let Some(c) = &cli.cursor { args.insert("cursor".into(), c.clone().into()); }
     let c = if cli.ephemeral { Client::ephemeral(&root, cli.trust)? } else { Client::new(&root, false, cli.trust)? };
-    let r: Reply = c.call(&Request { op: op.into(), args })?;
+    let r: Reply = waiting(|w| c.call_with(&Request::new(op, args), w))?;
     for w in &r.warnings { eprintln!("warning: {w}"); }
     // Warnings and errors count; notes are advice, wherever they stand.
     fn fails(r: &Report) -> bool { match &r.shape { Shape::Findings { items } => items.iter().any(|i| i.severity != Severity::Note), Shape::Sections { sections } => sections.iter().any(fails), _ => false } }
@@ -262,7 +295,7 @@ fn run(cli: Cli) -> Result<u8, Error> {
             let title = match &cli.cmd { Cmd::Analyze { analysis: Some(a), .. } => a.clone(), Cmd::Ask { .. } => "Answer".into(), _ => op.replace('_', " ") };
             let mut rep = to_report(&title, &r.data);
             if r.truncated { rep.omitted = (r.total.unwrap_or(0) as u64).saturating_sub(cli.limit.unwrap_or(100)).max(1); }
-            c.call(&Request { op: "render".into(), args: json!({ "report": rep, "format": f }).as_object().unwrap().clone() })?.data.as_str().unwrap_or("").to_string()
+            c.call(&Request::new("render", json!({ "report": rep, "format": f }).as_object().unwrap().clone()))?.data.as_str().unwrap_or("").to_string()
         }
     };
     // A closed pipe (`| head`) is not an error.

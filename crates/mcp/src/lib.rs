@@ -4,10 +4,14 @@
 //! it choose worse.
 
 use aperture_lib::fronts::ANSWER;
-use aperture_lib::model::{Error, Limits};
+use aperture_lib::model::{Error, Limits, Progress};
 use aperture_service::{Client, Request};
 use serde_json::{Map, Value, json};
+use std::collections::HashMap;
 use std::io::{BufRead, Write};
+use std::sync::Mutex;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::{Duration, Instant};
 
 const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 /// About 10,000 tokens: enough to be useful, small enough to repeat.
@@ -43,7 +47,7 @@ fn tools() -> Vec<Tool> {
 fn route(tool: &str, mut a: Map<String, Value>, limits: &Limits) -> Result<(Request, Option<String>), Error> {
     let map = a.contains_key("budget") || a.contains_key("focus");
     let asks = a.get("analysis").is_some_and(|x| x == "ask");
-    if tool == "analyze" && (!a.contains_key("analysis") || a.remove("help").is_some_and(|h| h == true)) { return Ok((Request { op: "catalogue".into(), args: a.remove("analysis").map(|n| ("name".to_string(), n)).into_iter().collect() }, None)); }
+    if tool == "analyze" && (!a.contains_key("analysis") || a.remove("help").is_some_and(|h| h == true)) { return Ok((Request::new("catalogue", a.remove("analysis").map(|n| ("name".to_string(), n)).into_iter().collect()), None)); }
     let mut take = |k: &str| a.remove(k).and_then(|v| v.as_str().map(String::from)).filter(|s| !s.is_empty());
     let mut format = None;
     let op = match tool {
@@ -108,21 +112,21 @@ fn route(tool: &str, mut a: Map<String, Value>, limits: &Limits) -> Result<(Requ
     let list = !matches!(op.as_str(), "analyze");
     if list { a.entry("limit").or_insert(50.into()); } else if let Some(l) = a.remove("limit") { a.entry("params").or_insert_with(|| json!({}))["limit"] = l; }
     a.insert("max_bytes".into(), limits.of(&ANSWER).into());
-    Ok((Request { op, args: a }, format))
+    Ok((Request::new(&op, a), format))
 }
 
-fn call(c: &Client, p: &Value) -> Value {
+fn call(c: &Client, p: &Value, watch: &Progress) -> Value {
     let name = p["name"].as_str().unwrap_or("");
     let args = p["arguments"].as_object().cloned().unwrap_or_default();
     let r = route(name, args, c.limits()).and_then(|(q, format)| {
-        let mut r = c.call(&q)?;
-        if let Some(f) = format { r.data = c.call(&Request { op: "render".into(), args: json!({ "report": aperture_service::to_report(&q.op, &r.data), "format": f }).as_object().unwrap().clone() })?.data; if let Value::String(s) = r.data { return Ok(s); } }
+        let mut r = c.call_with(&q, watch)?;
+        if let Some(f) = format { r.data = c.call(&Request::new("render", json!({ "report": aperture_service::to_report(&q.op, &r.data), "format": f }).as_object().unwrap().clone()))?.data; if let Value::String(s) = r.data { return Ok(s); } }
         if q.op == "catalogue" && let Value::String(s) = r.data { return Ok(s); }
         serde_json::to_string(&r).map_err(|e| Error::backend("json", e))
     });
     match r { Ok(t) => json!({ "content": [{ "type": "text", "text": t }] }), Err(e) => json!({ "content": [{ "type": "text", "text": e.to_string() }], "isError": true }) }
 }
-fn handle(c: &Client, m: &Value) -> Option<Value> {
+fn handle(c: &Client, m: &Value, watch: &Progress) -> Option<Value> {
     let id = m.get("id").filter(|i| !i.is_null())?.clone();
     let ok = |r: Value| Some(json!({ "jsonrpc": "2.0", "id": id, "result": r }));
     let bad = |code: i32, t: &str| Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": t } }));
@@ -142,10 +146,24 @@ fn handle(c: &Client, m: &Value) -> Option<Value> {
         Some("tools/call") => {
             let n = m["params"]["name"].as_str().unwrap_or("");
             if !tools().iter().any(|t| t.name == n) { return bad(-32602, &format!("unknown tool `{n}`")); }
-            ok(call(c, &m["params"]))
+            ok(call(c, &m["params"], watch))
         }
         Some(x) => bad(-32601, &format!("unknown method `{x}`")),
         None => bad(-32600, "not a request"),
+    }
+}
+
+/// How often a client that asks for it hears how far a request is.
+const WORD: Duration = Duration::from_secs(1);
+/// Requests by their ids, for as long as they run.
+type Running = Mutex<HashMap<String, Progress>>;
+/// Tells how far the work is until `over` closes. The number only has to grow,
+/// so it is the time that went by; the words say more.
+fn report(watch: &Progress, token: &Value, over: std::sync::mpsc::Receiver<()>, send: &dyn Fn(Value)) {
+    let from = Instant::now();
+    while let Err(RecvTimeoutError::Timeout) = over.recv_timeout(WORD) {
+        let Some(n) = watch.now() else { continue };
+        send(json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": { "progressToken": token, "progress": from.elapsed().as_secs_f64(), "message": n.to_string() } }));
     }
 }
 
@@ -153,14 +171,31 @@ fn handle(c: &Client, m: &Value) -> Option<Value> {
 pub fn run(c: &Client, input: impl BufRead, output: impl Write + Send) -> std::io::Result<()> {
     let out = std::sync::Mutex::new(output);
     let send = |v: Value| { let mut o = out.lock().unwrap(); let _ = writeln!(o, "{v}").and_then(|_| o.flush()); };
+    let running = Running::default();
     std::thread::scope(|s| {
         for line in input.lines() {
             let line = line?;
             if line.trim().is_empty() { continue; }
             let m: Value = match serde_json::from_str(&line) { Ok(m) => m, Err(e) => { send(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": e.to_string() } })); continue } };
-            let send = &send;
+            let (send, running) = (&send, &running);
+            if m["method"] == "notifications/cancelled" { if let Some(w) = running.lock().unwrap().get(&m["params"]["requestId"].to_string()) { w.stop(); } continue; }
             // Order matters until the handshake is over.
-            if m["method"] == "tools/call" { s.spawn(move || { if let Some(r) = handle(c, &m) { send(r); } }); } else if let Some(r) = handle(c, &m) { send(r); }
+            if m["method"] != "tools/call" { if let Some(r) = handle(c, &m, &Progress::default()) { send(r); } continue; }
+            // It has to be known before the next line may cancel it.
+            let (watch, id) = (Progress::default(), m["id"].to_string());
+            running.lock().unwrap().insert(id.clone(), watch.clone());
+            s.spawn(move || {
+                let (over, wait) = std::sync::mpsc::channel::<()>();
+                let r = std::thread::scope(|s| {
+                    if let Some(t) = m["params"]["_meta"].get("progressToken") { let watch = &watch; s.spawn(move || report(watch, t, wait, send)); }
+                    let r = handle(c, &m, &watch);
+                    drop(over);
+                    r
+                });
+                running.lock().unwrap().remove(&id);
+                // Who cancelled a request expects no answer.
+                if !watch.over() && let Some(r) = r { send(r); }
+            });
         }
         Ok(())
     })

@@ -15,10 +15,11 @@ pub(crate) const STAYS: Limit = Limit::new("kept_version_files", 3_000, "Files u
 pub(crate) const MOST: Limit = Limit::new("version_files", 40_000, "Files up to which an older version of the project is opened to compare with it; that takes about a second for 2,000 files.").within(0, 10_000_000);
 
 /// Asks another project something, and gives back what it says.
-pub fn ask<T: Send + 'static>(there: &dyn Opened, work: impl FnOnce(&AnalysisContext) -> Result<T> + Send + 'static) -> Result<T> {
+/// It is part of what `cx` does: who stops one stops both.
+pub fn ask<T: Send + 'static>(cx: &AnalysisContext, there: &dyn Opened, work: impl FnOnce(&AnalysisContext) -> Result<T> + Send + 'static) -> Result<T> {
     let out: Arc<Mutex<Option<T>>> = Default::default();
-    let to = out.clone();
-    there.ask(Box::new(move |cx| { *to.lock().unwrap() = Some(work(cx)?); Ok(()) }))?;
+    let (to, watch) = (out.clone(), cx.progress.clone());
+    there.ask(Box::new(move |cx| { *to.lock().unwrap() = Some(work(&AnalysisContext { progress: &watch, params: cx.params.clone(), ..*cx })?); Ok(()) }))?;
     out.lock().unwrap().take().ok_or_else(|| Error::invalid("the other project gave no answer"))
 }
 
@@ -35,12 +36,13 @@ pub fn at<T: Send + 'static>(cx: &AnalysisContext, rev: &str, work: impl FnOnce(
     let key = list.iter().fold(0u64, |h, (p, b)| h.rotate_left(5) ^ stable_hash(format!("{p} {b}").as_bytes()));
     let few = list.len() <= cx.limit(&STAYS);
     let open = || {
+        let _step = cx.progress.step(format!("open the project as it was at {rev}"), 0);
         let text = vcs.blobs(&list.iter().map(|f| f.1).collect::<Vec<_>>())?;
         (cx.open)(list.iter().zip(text).filter_map(|((p, _), t)| Some((p.clone(), t?))).collect())
     };
     let key = format!("version {key:016x}");
     let there = if few { cx.kept(&key, open)? } else { cx.shared(&key, open)? };
-    ask(&**there, work)
+    ask(cx, &**there, work)
 }
 
 /// The same work with the version before the change that the parameters name,
@@ -51,7 +53,7 @@ pub fn both<T: Send + 'static>(cx: &AnalysisContext, work: impl Fn(&AnalysisCont
     let before = at(cx, &c.from, work.clone())?;
     let now = match &c.to {
         Some(to) => at(cx, to, work)?,
-        None if told(cx)? => ask(&**present(cx)?, work)?,
+        None if told(cx)? => ask(cx, &**present(cx)?, work)?,
         None => work(cx)?,
     };
     Ok((before, now))

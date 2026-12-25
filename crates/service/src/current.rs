@@ -31,10 +31,10 @@ impl Current {
         Ok(c)
     }
     fn basis(&self) -> Basis { Basis { config: aperture_lib::config_text(&self.root), trust: trust::changed() } }
-    pub fn call(&self, r: &Request) -> Result<Reply> {
+    pub fn call(&self, r: &Request, watch: &Progress) -> Result<Reply> {
         loop {
             let now = self.basis();
-            if let (Some(was), Some(s)) = &*self.open.read().unwrap() && *was == now { return s.call(r); }
+            if let (Some(was), Some(s)) = &*self.open.read().unwrap() && *was == now { return s.call_with(r, watch); }
             self.renew(now)?;
         }
     }

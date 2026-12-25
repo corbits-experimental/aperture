@@ -66,6 +66,9 @@ pub fn rule_params(m: Manifest) -> Manifest { m.param("rule", "one rule's id, or
 pub fn way_params(m: Manifest) -> Manifest { rule_params(m).param("of", "the analysis whose rules to check, or empty for those of aperture.toml", "").part_of("rules") }
 type Here<'a> = Box<dyn Fn(&str) -> bool + Sync + 'a>;
 
+/// Counts a part when it is over, whatever became of it.
+struct Done<'a>(&'a aperture_model::progress::Step);
+impl Drop for Done<'_> { fn drop(&mut self) { self.0.next(); } }
 impl AnalysisContext<'_> {
     /// The rules of this kind that were asked for, each with where it holds.
     /// One with `at_most` allows some of what it finds, so it is asked for only
@@ -106,7 +109,9 @@ impl AnalysisContext<'_> {
     pub fn parts_of(&self, report: &str, extra: &[(&str, Value)]) -> Vec<Part> {
         let all: Vec<(Manifest, bool)> = self.analyses.iter().map(|a| (a.manifest(), a.applies(self.config))).collect();
         let ids = choose(self.config.compose.get(report), all.iter().filter(|m| m.0.part_of.iter().any(|p| p == report)).map(|m| m.0.id.clone()));
+        let step = self.progress.step(report, ids.len());
         ids.into_iter().filter_map(|id| {
+            let _done = Done(&step);
             let Some((m, applies)) = all.iter().find(|m| m.0.id == id) else {
                 let e = Error::not_found(format!("analysis `{id}`; if a plugin provides it, is this project trusted?"));
                 return Some(Part { id, manifest: None, result: Err(e) });

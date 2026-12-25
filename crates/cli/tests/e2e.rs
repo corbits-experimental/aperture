@@ -259,7 +259,8 @@ fn every_analysis_renders_everywhere() {
     p.commit("two");
     p.json(&["backfill"]);
     p.write(&[("report.sarif", &p.raw(&["-f", "sarif", "analyze", "rules"]).1)]);
-    let names = strs(&p.json(&["analyze"]), "id");
+    // One needs a compiler, which has a test of its own.
+    let names: Vec<String> = strs(&p.json(&["analyze"]), "id").into_iter().filter(|n| n != "floating-promises").collect();
     assert!(names.len() >= 19, "{names:?}");
     std::thread::scope(|s| for n in &names { let p = &p; s.spawn(move || {
         let args: Vec<&str> = match n.as_str() { "similar" => vec!["analyze", n, "snippet=def h(q): return q", "language=python"], "reported" => vec!["analyze", n, "file=report.sarif"], "impact" => vec!["analyze", n, "target=load"], "connection" => vec!["analyze", n, "path=core"], "pattern" => vec!["analyze", n, "pattern=function $F($$$) { $$$ }", "language=typescript"], _ => vec!["analyze", n] };
@@ -408,7 +409,8 @@ fn the_surface_has_a_budget() {
     let commands = help.split("Commands:\n").nth(1).unwrap().split("\n\n").next().unwrap().lines().filter(|l| l.starts_with("  ") && !l.starts_with("   ")).count();
     let analyses = p.json(&["-f", "json", "analyze"]);
     let own = analyses.as_array().unwrap().iter().filter(|m| m["part_of"].as_array().is_none_or(|v| v.is_empty())).count();
-    assert_eq!((commands, own), (36, 33));
+    // `floating-promises`: only the compiler can tell what is a promise.
+    assert_eq!((commands, own), (36, 34));
 }
 
 /// What ties two directories, the rule that a connection prints, and what a
@@ -667,8 +669,62 @@ fn typescript_answers_about_types() {
     assert_eq!((&c["slow_code"]["rows"][0]["path"], &c["slow_code"]["rows"][0]["line"]), (&json!("deep.ts"), &json!(2)), "{c}");
     fails(&["type", "at=a.ts:1:5"], "nothing here has a type");
     fails(&["any"], "needs `path`");
+    // A folder, of which one part is described by a configuration that only
+    // the nearest one names.
+    p.write(&[("web/tsconfig.json", r#"{"files":[],"references":[{"path":"./tsconfig.app.json"}]}"#), ("web/tsconfig.app.json", r#"{"compilerOptions":{"strict":true,"composite":true,"target":"es2022","module":"esnext"},"include":["src"]}"#),
+        ("web/src/w.ts", "export function len(s: string | undefined) { return s.length }\nexport const w = JSON.parse('1')\n"),
+        ("web/src/f.ts", "async function go() {}\ngo()\nvoid go()\nawait go()\ngo().catch(() => {})\ngo().catch(1 as any)\ngo().finally(() => {})\n1 > 2 ? go() : 1;\n[1].map(go)\nlet x = go()\nx = go()\nconst pair: [number, string] = [1, 'a']\npair\nexport {}\n")]);
+    let d = ask(&["diagnostics", "web"]);
+    assert!(d["diagnostics"].as_array().unwrap().iter().any(|d| d["path"] == "web/src/w.ts" && d["message"].as_str().unwrap().contains("undefined")), "strict is said by the second configuration: {d}");
+    let a = ask(&["any", ".", "limit=1"]);
+    assert_eq!((a["any"].as_array().unwrap().len(), &a["skipped"]), (1, &Value::Null), "{a}");
+    assert!(strs(&a["by_file"], "path").contains(&"web/src/w.ts".to_string()) && a["omitted"].as_u64().unwrap() > 1, "{a}");
+    let lines = |v: &Value| v.as_array().unwrap().iter().map(|f| f["line"].as_u64().unwrap()).collect::<Vec<_>>();
+    assert_eq!(lines(&ask(&["floating", "web/**/*.ts"])["floating"]), [2, 6, 7, 8, 9]);
+    let r = p.json(&["--trust", "analyze", "floating-promises", "web"]);
+    assert_eq!((r["items"].as_array().unwrap().len(), &r["items"][0]["at"]["path"]), (5, &json!("web/src/f.ts")), "{r}");
+    fails(&["exports", "web"], "is a directory");
+    let (c, _, e) = p.raw(&["analyze", "floating-promises"]);
+    assert!(c != 0 && e.contains("aperture trust"), "{e}");
     fails(&["type", "at=../x.ts:1:1"], "../x.ts");
     assert_ne!(p.raw(&["lang", "typescript", "any", "path=a.ts"]).0, 0, "ran an untrusted compiler");
+}
+
+/// A plugin that takes long stands for all long work: it ends when nobody
+/// waits for it any more, and later requests are answered as ever.
+#[test]
+fn work_that_nobody_waits_for_ends() {
+    let slow = "import json, os, sys, time\nr = json.load(sys.stdin)\nif r['op'] == 'manifest':\n    json.dump({'manifest': {'id': 'slow', 'question': '?'}}, sys.stdout)\nelse:\n    open('.aperture/pid', 'w').write(str(os.getpid()))\n    time.sleep(60)\n";
+    let p = P::new(&[("a.ts", "export const a = 1\n"), ("slow.py", slow), ("aperture.toml", "[[plugin]]\nname='slow'\ncommand=['python3','slow.py']\n")]);
+    assert_eq!(p.raw(&["trust"]).0, 0);
+    let pid = p.root().join(".aperture/pid");
+    let wait = |what: &str, ok: &dyn Fn() -> bool| { let t = std::time::Instant::now(); while !ok() { assert!(t.elapsed().as_secs() < 20, "{what}"); std::thread::sleep(std::time::Duration::from_millis(50)); } };
+    let started = || std::fs::read_to_string(&pid).ok().filter(|s| !s.is_empty());
+    let gone = |id: &str| !Command::new("kill").args(["-0", id]).stderr(Stdio::null()).status().unwrap().success();
+    // An agent asks how far it is, then cancels.
+    let mut m = Mcp::new(&p);
+    writeln!(m.i, "{}", json!({ "jsonrpc": "2.0", "id": 50, "method": "tools/call", "params": { "name": "analyze", "arguments": { "analysis": "slow" }, "_meta": { "progressToken": "t" } } })).unwrap();
+    let n = m.line();
+    assert_eq!((&n["method"], &n["params"]["progressToken"]), (&json!("notifications/progress"), &json!("t")), "{n}");
+    wait("the plugin starts", &|| started().is_some());
+    // Others are answered meanwhile.
+    writeln!(m.i, "{}", json!({ "jsonrpc": "2.0", "id": 51, "method": "tools/call", "params": { "name": "outline", "arguments": { "path": "a.ts" } } })).unwrap();
+    loop { let r = m.line(); if r["id"] == 51 { assert!(r["result"]["isError"] != true, "{r}"); break; } assert_eq!(r["method"], "notifications/progress", "{r}"); }
+    writeln!(m.i, "{}", json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 50 } })).unwrap();
+    let id = started().unwrap();
+    wait("the plugin ends", &|| gone(&id));
+    std::fs::remove_file(&pid).unwrap();
+    // Someone else's process asks the same server, and goes away.
+    let mut c = p.cmd(&["analyze", "slow"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    wait("the plugin starts again", &|| started().is_some());
+    c.kill().unwrap();
+    c.wait().unwrap();
+    let id = started().unwrap();
+    wait("the plugin ends again", &|| gone(&id));
+    m.n = 60;
+    // Notes about the cancelled work may still be on their way.
+    writeln!(m.i, "{}", json!({ "jsonrpc": "2.0", "id": 61, "method": "tools/call", "params": { "name": "outline", "arguments": { "path": "a.ts" } } })).unwrap();
+    loop { let r = m.line(); assert_ne!(r["id"], 50, "who cancels expects no answer"); if r["id"] == 61 { assert!(r["result"]["isError"] != true, "{r}"); break; } }
 }
 
 #[test]

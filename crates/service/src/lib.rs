@@ -13,7 +13,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Request { pub op: String, #[serde(default)] pub args: Map<String, Value> }
+pub struct Request { pub op: String, #[serde(default)] pub args: Map<String, Value>,
+    /// Over a socket: say now and then how far it is, and stop if whoever asked
+    /// hangs up. Others read one line for each request.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub watch: bool }
+impl Request { pub fn new(op: &str, args: Map<String, Value>) -> Self { Request { op: op.into(), args, watch: false } } }
 
 /// Every answer says what it was computed from and whether it is complete.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -33,4 +37,4 @@ pub struct Reply {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Answer { Ok(Reply), Error { kind: String, message: String } }
+pub enum Answer { Progress(aperture_lib::model::progress::Now), Ok(Reply), Error { kind: String, message: String } }

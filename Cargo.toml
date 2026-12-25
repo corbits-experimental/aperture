@@ -46,6 +46,7 @@ aperture-lang-go = { path = "crates/lang/go" }
 aperture-analysis-complexity = { path = "crates/analysis/complexity" }
 aperture-analysis-allocation = { path = "crates/analysis/allocation" }
 aperture-analysis-dependencies = { path = "crates/analysis/dependencies" }
+aperture-analysis-compiler = { path = "crates/analysis/compiler" }
 aperture-analysis-behaviour = { path = "crates/analysis/behaviour" }
 aperture-analysis-measures = { path = "crates/analysis/measures" }
 aperture-analysis-layering = { path = "crates/analysis/layering" }

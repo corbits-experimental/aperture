@@ -1,7 +1,7 @@
 //! What a module supplies: named tables of facts, and how to look things up.
 
 use crate::net::{Net, Seen};
-use aperture_model::{Error, Limits, Result};
+use aperture_model::{Error, Limits, Result, Progress};
 use std::sync::Arc;
 
 /// One value in a fact. Things (functions, commits, places) are numbers that
@@ -48,7 +48,7 @@ pub trait Relation {
 
 /// The facts of one version of a project.
 #[derive(Default)]
-pub struct Database<'a> { relations: Vec<Box<dyn Relation + 'a>>, pub limits: Limits }
+pub struct Database<'a> { relations: Vec<Box<dyn Relation + 'a>>, pub limits: Limits, pub progress: Progress }
 impl<'a> Database<'a> {
     pub fn add(&mut self, r: impl Relation + 'a) -> &mut Self { self.relations.push(Box::new(r)); self }
     pub fn get(&self, name: &str) -> Result<&(dyn Relation + 'a)> {

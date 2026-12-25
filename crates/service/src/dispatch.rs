@@ -7,7 +7,7 @@ use aperture_lib::store_api::Direction;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
-use std::sync::{Mutex, RwLock};
+use std::sync::{Mutex, RwLock, RwLockWriteGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 pub struct Service {
@@ -39,6 +39,17 @@ enum Out { One(Value), /// The full list, or its start, and how many there are.
 fn list<T: Serialize>(v: impl IntoIterator<Item = T>, total: usize) -> Result<Out> { Ok(Out::List(v.into_iter().map(js).collect::<Result<_>>()?, total)) }
 fn full<T: Serialize>(v: Vec<T>) -> Result<Out> { let n = v.len(); list(v, n) }
 
+/// Waits until it is this one's turn, or nobody waits for it any more.
+pub(crate) fn turn<T>(watch: &Progress, mut take: impl FnMut() -> Option<T>) -> Result<T> {
+    if let Some(t) = take() { return Ok(t); }
+    let _step = watch.step("wait for other questions to end", 0);
+    loop {
+        if let Some(t) = take() { return Ok(t); }
+        watch.check()?;
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
 impl Service {
     pub fn new(aperture: Aperture) -> Self { Service { aperture, gate: RwLock::new(()), last: Mutex::new(None), stats: Default::default(), precise: Default::default() } }
 
@@ -68,30 +79,43 @@ impl Service {
             }
         });
     }
+    /// To write while nobody reads. Who waits for it asks again and again: to
+    /// stand in the queue of the lock would hold up those who only read.
+    pub(crate) fn alone(&self) -> Option<RwLockWriteGuard<'_, ()>> { match self.gate.try_write() { Ok(g) => Some(g), Err(TryLockError::WouldBlock) => None, Err(TryLockError::Poisoned(g)) => Some(g.into_inner()) } }
     /// Requests that arrive together share one refresh.
-    pub(crate) fn refresh(&self) -> Result<()> {
+    pub(crate) fn refresh(&self, watch: &Progress) -> Result<()> {
         let asked = Instant::now();
-        let mut last = self.last.lock().unwrap();
+        let mut last = turn(watch, || match self.last.try_lock() { Ok(g) => Some(g), Err(TryLockError::WouldBlock) => None, Err(TryLockError::Poisoned(g)) => Some(g.into_inner()) })?;
         if last.is_some_and(|t| t >= asked) { return Ok(()); }
-        let _w = self.gate.write().unwrap();
-        let t = Instant::now();
-        *self.stats.lock().unwrap() = self.aperture.refresh()?;
+        let mut t = Instant::now();
+        let mut stats = None;
+        // While someone reads, the index can only be looked at. That is enough
+        // if nothing changed, so a long question holds up nobody.
+        let gate = match self.alone() { None => { stats = self.aperture.refreshed(watch)?; None } g => g };
+        if stats.is_none() {
+            let _w = match gate { Some(g) => g, None => turn(watch, || self.alone())? };
+            t = Instant::now();
+            stats = Some(self.aperture.refresh_with(watch)?);
+        }
+        *self.stats.lock().unwrap() = stats.expect("one of both");
         *last = Some(t);
         Ok(())
     }
-    pub fn call(&self, r: &Request) -> Result<Reply> {
+    pub fn call(&self, r: &Request) -> Result<Reply> { self.call_with(r, &Progress::default()) }
+    /// `watch` says how far it is, and stops what takes long.
+    pub fn call_with(&self, r: &Request, watch: &Progress) -> Result<Reply> {
         let a = Args { op: &r.op, map: &r.args, seen: Mutex::new(vec![]) };
         let limit = a.opt::<usize>("limit")?.unwrap_or(100).clamp(1, 1_000_000);
         let max_bytes = a.opt::<usize>("max_bytes")?.unwrap_or(usize::MAX).max(2000);
         let from: usize = match a.opt::<String>("cursor")? { None => 0, Some(c) => c.parse().map_err(|_| Error::invalid("bad cursor"))? };
         let write = matches!(r.op.as_str(), "rebuild" | "import_view" | "backfill" | "annotate" | "annotation_remove" | "annotation_confirm");
         // Limits and rendering have nothing to do with the code.
-        if !matches!(r.op.as_str(), "rebuild" | "limits" | "render") { self.refresh()?; }
+        if !matches!(r.op.as_str(), "rebuild" | "limits" | "render") { self.refresh(watch)?; }
         let out = if r.op == "precise" {
             // Takes the gate itself, and only to store the result.
             a.done()?;
             full(self.index_precisely()?)?
-        } else if write { let _g = self.gate.write().unwrap(); self.run(&a, from + limit)? } else { let _g = self.gate.read().unwrap(); self.run(&a, from + limit)? };
+        } else if write { let _g = turn(watch, || self.alone())?; self.run(&a, from + limit, watch)? } else { let _g = self.gate.read().unwrap(); self.run(&a, from + limit, watch)? };
         let mut reply = Reply { schema: 1, snapshot: self.aperture.generation(), truncated: false, total: None, next_cursor: None, warnings: self.aperture.warnings.clone(), data: Value::Null };
         let mut page = |v: Vec<Value>, total: usize, room: usize| {
             let (mut size, mut out) = (0, vec![]);
@@ -119,7 +143,7 @@ impl Service {
         Ok(reply)
     }
 
-    fn run(&self, a: &Args, take: usize) -> Result<Out> {
+    fn run(&self, a: &Args, take: usize, watch: &Progress) -> Result<Out> {
         let e = &self.aperture;
         let dir = |s: Option<String>, d| match s.as_deref() { None => Ok(d), Some("in") => Ok(Direction::In), Some("out") => Ok(Direction::Out), Some(x) => Err(Error::invalid(format!("direction `{x}`; use in or out"))) };
         match a.op {
@@ -186,7 +210,7 @@ impl Service {
                     if m.is_some() || n != 1 { return Err(Error::invalid("`depth` and `mechanism` are for the imports of one file")); }
                     let mut p = Map::from_iter([("path".to_string(), Value::from(t)), ("reverse".into(), (d == Direction::In).into()), ("tests".into(), tests.into())]);
                     if let Some(on) = on { p.insert("on".into(), on.into()); }
-                    return Ok(Out::One(js(e.analyze("connection", &p)?)?));
+                    return Ok(Out::One(js(e.analyze_with("connection", None, &p, watch)?)?));
                 }
                 full(e.dependencies(&t, d, n, m.as_deref())?) }
             "comments" => { let (t, m): (String, Option<String>) = (a.get("target")?, a.opt("marker")?); a.done()?; let (v, n) = e.comments(&t, m.as_deref(), take)?; list(v, n) }
@@ -234,7 +258,7 @@ impl Service {
             "analyze" => {
                 let (n, about, p) = (a.need("analysis")?, a.opt::<String>("subject")?.filter(|s| !s.is_empty()), a.get::<Map<String, Value>>("params")?);
                 a.done()?;
-                Ok(Out::One(js(match about { Some(s) => e.analyze_about(&n, &s, &p)?, None => e.analyze(&n, &p)? })?))
+                Ok(Out::One(js(e.analyze_with(&n, about.as_deref(), &p, watch)?)?))
             }
             "render" => {
                 let (r, f): (Value, _) = (a.get("report")?, a.need("format")?);
@@ -250,11 +274,9 @@ impl Service {
             }
             "extensions" => { a.done()?; full(e.modules().extensions.iter().flat_map(|x| x.commands().into_iter().map(|m| json!({ "language": x.language(), "command": m }))).collect()) }
             "extension" => {
-                let (l, c, p) = (a.need("language")?, a.need("command")?, a.get::<Map<String, Value>>("params")?);
+                let (l, c, about, p) = (a.need("language")?, a.need("command")?, a.opt::<String>("subject")?.filter(|s| !s.is_empty()), a.get::<Map<String, Value>>("params")?);
                 a.done()?;
-                let x = e.modules().extensions.iter().find(|x| x.language() == l).ok_or_else(|| Error::not_found(format!("extension for `{l}`; projects must be trusted for language tools to run")))?;
-                let m = x.commands().into_iter().find(|m| m.id == c).ok_or_else(|| Error::not_found(format!("command `{c}`; available: {}", x.commands().iter().map(|m| m.id.clone()).collect::<Vec<_>>().join(", "))))?;
-                Ok(Out::One(x.run(e.root(), &c, &aperture_lib::module_api::Params::build(&m, &p)?, &e.config().limits)?))
+                Ok(Out::One(e.ask_language(&l, &c, about.as_deref(), &p, watch)?))
             }
             o => Err(Error::invalid(format!("unknown operation `{o}`"))),
         }

@@ -11,6 +11,7 @@ pub mod names;
 pub use names::nearest;
 pub mod report;
 pub mod sheet;
+pub mod progress;
 
 pub use annotation::*;
 pub use code_graph::{CodeGraph, Edge, Node};
@@ -20,6 +21,7 @@ pub use graph::*;
 pub use id::*;
 pub use limits::{Limit, Limits};
 pub use report::*;
+pub use progress::Progress;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

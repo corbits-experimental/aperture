@@ -52,6 +52,8 @@ impl Ask {
     /// Reading and answering go down as deep as the query does, further than
     /// the caller's stack may reach.
     pub(crate) fn answer(&self, cx: &AnalysisContext, src: &str, limit: usize, commits: usize, places: bool) -> Result<Table> {
+        let watch = cx.progress.within(cx.config.limits.of(&SECONDS), &format!("the query took more than {} s, as long as `{}` under [limits] allows, and was stopped", cx.config.limits.of(&SECONDS), SECONDS.name));
+        let cx = &AnalysisContext { progress: &watch, params: cx.params.clone(), ..*cx };
         let stack = (2 << 20) + cx.config.limits.size(&crate::syntax::DEEP) * LEVEL;
         std::thread::scope(|s| {
             let t = std::thread::Builder::new().stack_size(stack).spawn_scoped(s, || self.answer_here(cx, src, limit, commits, places))?;
@@ -77,6 +79,7 @@ impl Ask {
         self.at(cx, q.at.as_deref(), None, commits, now, move |w| { known(w)?; answer(&b, w, then.as_ref(), limit, places) }).map(|t| Table { since, ..t })
     }
 }
+pub(crate) const SECONDS: Limit = Limit::new("query_seconds", 0, "Seconds that one query may take, also as part of a report; 0 is no limit.").within(0, 1_000_000);
 /// Stack for one level of a query, more than a build without optimization takes.
 const LEVEL: usize = 160 << 10;
 impl Analysis for Ask {

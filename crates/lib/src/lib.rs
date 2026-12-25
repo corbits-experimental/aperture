@@ -106,7 +106,7 @@ pub fn modules() -> Modules {
             Arc::new(centrality::Map), Arc::new(structure::Communities), Arc::new(structure::Architecture), Arc::new(structure::Bridges), Arc::new(structure::Smells),
             Arc::new(structure::DirectoryCycles), Arc::new(structure::HubFiles), Arc::new(structure::HubDirectories), Arc::new(structure::UnstableDependencies), Arc::new(structure::LargeDirectories),
             Arc::new(aperture_analysis_pattern::Find), Arc::new(aperture_analysis_checks::Rules), Arc::new(aperture_analysis_checks::Budgets), Arc::new(aperture_analysis_pattern::PatternRules), Arc::new(aperture_query::QueryRules { ask: ask() }), Arc::new(aperture_analysis_reported::Reported), Arc::new(similarity::Similar), Arc::new(similarity::Clones), Arc::new(history::Hotspots), Arc::new(history::CoChange), Arc::new(history::Ownership), Arc::new(history::Trend), Arc::new(risk::Risk), Arc::new(risk::Signals), Arc::new(history::FunctionHotspots), Arc::new(history::BugOrigins),
-            Arc::new(aperture_analysis_checks::ready("resource-leaks")), Arc::new(aperture_analysis_checks::ready("stale-abort-check")),
+            Arc::new(aperture_analysis_checks::ready("resource-leaks")), Arc::new(aperture_analysis_checks::ready("stale-abort-check")), Arc::new(aperture_analysis_compiler::FloatingPromises),
             // Reports list their parts in this order.
             Arc::new(review::Review), Arc::new(risk::ChangeRisk), Arc::new(aperture_analysis_measures::Measures), Arc::new(review::ChangedSymbols), Arc::new(review::ApiChanges), Arc::new(review::Problems), Arc::new(review::ChangeReach), Arc::new(review::AffectedTests), Arc::new(review::UntestedChanges), Arc::new(review::UnrunChanges), Arc::new(review::ComplexityChanged), Arc::new(review::ImportsChanged), Arc::new(review::ReachGrew), Arc::new(review::CopiesRemoved), Arc::new(aperture_analysis_behaviour::LostBehaviour), Arc::new(history::LeftOut),
             Arc::new(review::ComplexityGrew), Arc::new(review::NewCopies), Arc::new(review::MergeConflicts),
@@ -260,8 +260,8 @@ impl Aperture {
         let config = match o.config { Some(c) => c, None => read_config(&root)? };
         let mut warnings = vec![];
         let mut m = modules();
+        m.extensions.push(Arc::new(aperture_lang_typescript_compiler::Compiler { trusted: o.trust_project }));
         if o.trust_project {
-            m.extensions.push(Arc::new(aperture_lang_typescript_compiler::Compiler));
             m.indexers = aperture_view_indexers::all(&config.indexers);
         }
         if !config.plugins.is_empty() && !o.trust_project {

@@ -69,6 +69,8 @@ pub(crate) struct Watch {
     settled: bool,
     walked: Option<Instant>,
     took: Duration,
+    /// What it reported to someone who could not act on it.
+    left: Vec<String>,
 }
 /// Ignore rules outside the project can change unseen, so look now and then.
 pub(crate) const WALK_ANYWAY: Limit = Limit::new("walk_seconds", 60, "How long to go by what the file watcher says before the project is walked all the same.").within(0, 1_000_000);
@@ -168,30 +170,42 @@ impl Engine {
 
     /// Bring the index up to date with the working tree. Cheap when nothing
     /// changed: one directory walk.
-    pub fn refresh(&self) -> Result<IndexStats> { self.update(false, &[]) }
+    pub fn refresh(&self) -> Result<IndexStats> { self.refresh_with(&Progress::default()) }
+    /// It says how far it is, but does not stop: half an index helps nobody,
+    /// and the next one who asks needs it too.
+    pub fn refresh_with(&self, watch: &Progress) -> Result<IndexStats> { self.update(false, &[], watch) }
+    /// The same if the index is up to date already, and `None` if not. This
+    /// changes nothing that others may be reading.
+    pub fn refreshed(&self, watch: &Progress) -> Result<Option<IndexStats>> { self.renew(false, &[], watch, false) }
     /// Rebuild every store from the fact cache.
-    pub fn rebuild(&self) -> Result<IndexStats> { self.update(true, &[]) }
+    pub fn rebuild(&self) -> Result<IndexStats> { self.update(true, &[], &Progress::default()) }
 
     /// `reviewed` files did not change, but what a view says about them did.
-    fn update(&self, force: bool, reviewed: &[String]) -> Result<IndexStats> {
+    fn update(&self, force: bool, reviewed: &[String], watch: &Progress) -> Result<IndexStats> { Ok(self.renew(force, reviewed, watch, true)?.expect("it may write")) }
+    /// Without `write` it gives up as soon as something has changed.
+    fn renew(&self, force: bool, reviewed: &[String], watch: &Progress, write: bool) -> Result<Option<IndexStats>> {
+        let mut _step = watch.step("look for changed files", 0);
         let t0 = Instant::now();
         let mut last = t0;
         let mut st = IndexStats::default();
         let mut state = self.state.write().unwrap();
         let schema = self.schema();
         let fresh = force || state.dirty || state.saved.schema != schema;
+        if fresh && !write { return Ok(None); }
         let started = now();
         // Taken before looking at any file: later changes are reported again.
         let w = &mut state.watch;
         let usable = std::mem::take(&mut w.settled) && !fresh && reviewed.is_empty() && w.walked.is_some_and(|t| t.elapsed() < Duration::from_secs(self.config.limits.of(&WALK_ANYWAY)));
         let touched = self.watcher.get().filter(|x| usable && x.beats(w.took)).and_then(|w| w.changes())
+            .map(|mut t| { t.append(&mut state.watch.left); t })
             .filter(|t| !t.iter().any(|p| matches!(p.rsplit('/').next(), Some(".gitignore" | ".ignore"))));
         if touched.as_ref().is_some_and(|t| t.is_empty()) {
             state.watch.settled = true;
             st.files = state.saved.files.len();
             st.ms = t0.elapsed().as_millis() as u64;
-            return Ok(st);
+            return Ok(Some(st));
         }
+        let told = touched.clone();
         let seen = match &touched {
             Some(t) => {
                 let mut v: Vec<Seen> = state.saved.files.iter().filter(|f| !t.iter().any(|p| walk::within(&f.path, p))).map(|f| Seen { path: f.path.clone(), size: f.size, mtime: f.mtime }).collect();
@@ -202,6 +216,7 @@ impl Engine {
             None => {
                 // What came before this walk is seen by it.
                 if let Some(w) = self.watcher.get() { w.changes(); }
+                state.watch.left.clear();
                 let t = Instant::now();
                 let v = self.walk_all()?;
                 (state.watch.walked, state.watch.took) = (Some(t), t.elapsed());
@@ -259,7 +274,11 @@ impl Engine {
             }
             state.watch.settled = true;
             st.ms = t0.elapsed().as_millis() as u64;
-            return Ok(st);
+            return Ok(Some(st));
+        }
+        if !write {
+            if let Some(t) = told { (state.watch.left, state.watch.settled) = (t, true); }
+            return Ok(None);
         }
 
         let config_changed = changed.iter().chain(&removed).any(|p| {
@@ -286,7 +305,9 @@ impl Engine {
         // What was made goes to the cache and is not kept, so that parsing
         // takes the same memory for any number of files.
         let unknown: Vec<usize> = (0..keys.len()).filter(|n| found[*n].is_none()).collect();
+        let read_files = watch.step("index files", unknown.len());
         let made: Vec<Option<usize>> = self.writing(|put| unknown.par_iter().with_max_len(1).map(|n| {
+            read_files.next();
             let (s, bytes) = &items[missing[*n]];
             let read;
             let bytes = match bytes { Some(b) => b, None => match std::fs::read(self.root.join(&s.path)) { Ok(b) if BlobId::of(&b) == s.blob => { read = b; &read } _ => return None } };
@@ -298,7 +319,9 @@ impl Engine {
         for (n, o) in made.iter().zip(self.outlines(&made.iter().map(|n| keys[*n]).collect::<Vec<_>>())?) { found[*n] = o; }
         (st.parsed, st.cached) = (made.len(), keys.len() - made.len());
         let facts: FxHashMap<usize, Arc<Outline>> = missing.iter().copied().zip(found).filter_map(|(i, o)| Some((i, o?))).collect();
+        drop(read_files);
         lap(&mut st, "parse");
+        _step = watch.step("find what names mean across files", 0);
 
         let get = |i: usize| facts.get(&i).or_else(|| stamps[i].key.and_then(|k| prior.get(&(stamps[i].blob, k)))).cloned();
         let edited: FxHashSet<&str> = changed.iter().map(String::as_str).collect();
@@ -355,7 +378,7 @@ impl Engine {
             }
             state.watch.settled = true;
             st.ms = t0.elapsed().as_millis() as u64;
-            return Ok(st);
+            return Ok(Some(st));
         }
         *pending = Pending::default();
         drop(pending);
@@ -378,7 +401,7 @@ impl Engine {
         self.stores.facts.set_meta(&[("dirty", b"0")])?;
         lap(&mut st, "save");
         st.ms = t0.elapsed().as_millis() as u64;
-        Ok(st)
+        Ok(Some(st))
     }
 
     /// Bring the stores up to date with the graph in memory.
@@ -586,7 +609,7 @@ impl Engine {
     fn merge(&self, reviewed: &[String]) -> Result<IndexStats> {
         // This process knows better than a later one what the stores hold.
         self.state.write().unwrap().dirty = false;
-        let st = self.update(false, reviewed);
+        let st = self.update(false, reviewed, &Progress::default());
         let mut s = self.state.write().unwrap();
         match &st { Ok(_) if !self.pending.lock().unwrap().waiting => self.save(&s.saved, false)?, Ok(_) => {} Err(_) => s.dirty = true }
         st

@@ -222,8 +222,10 @@ impl Files {
     pub fn every(&self, s: &Setting) -> Vec<(u32, Arc<File>)> {
         let work: Vec<(u32, &str)> = { let have = self.project.all.lock().unwrap(); s.graph.files().map(|f| f.0 as u32).filter(|f| !have.contains_key(f)).filter_map(|f| Some((f, s.node(f)?.path()))).collect() };
         let (view, flows) = (s.cx.files, &*self.flows);
-        let made: Vec<_> = work.par_iter().map(|(f, path)| (*f, view.source_now(path).and_then(|src| flow_of(flows, view, path, src)))).collect();
-        for (f, x) in made { let x = self.meet(s, f, x); self.see(s, f, x); }
+        let step = s.cx.progress.step("follow values, by file", work.len());
+        let made: Vec<_> = work.par_iter().filter(|_| step.next()).map(|(f, path)| (*f, view.source_now(path).and_then(|src| flow_of(flows, view, path, src)))).collect();
+        drop(step);
+        for (f, x) in made { if s.cx.progress.over() { break; } let x = self.meet(s, f, x); self.see(s, f, x); }
         s.graph.files().filter_map(|f| Some((f.0 as u32, self.get(s, f.0 as u32)?))).collect()
     }
 }

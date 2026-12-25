@@ -57,7 +57,7 @@ impl Supplier for Syntax {
         }));
         db.add(Asked::new("syntax", &["kind", "place"], move |k| {
             let sort = *["loop", "branch", "try", "call", "parameter"].iter().find(|x| **x == k).ok_or_else(|| Error::invalid(format!("no syntax is called `{k}`")))?;
-            Ok(found(sort, syntax(s, sort)).into_iter().flatten().map(|i| (vec![Val::Id(i)], true)).collect())
+            Ok(found(sort, syntax(s, sort)?).into_iter().flatten().map(|i| (vec![Val::Id(i)], true)).collect())
         }));
         db.add(About::new("place", &["place", "text", "path", "directory", "language", "line", "lines", "test", "name", "function"], move |i| {
             let Some((m, (f, span, line))) = s.made(i).and_then(|m| m.at.map(|a| (m, a))) else { return Ok(vec![]) };
@@ -81,7 +81,7 @@ impl Supplier for Syntax {
                 for (e, sure) in direct.chain(v.above(i).flat_map(|m| g.inc(m)).map(|(e, _)| (e, false))) { if e.kind == EdgeKind::Calls && let Some(f) = s.around.file(&e.path()) { edges.entry(f).or_default().push((i, e, sure)); } }
             }
             let mut out: Facts = vec![];
-            for (f, src, calls) in syntax(s, "call") {
+            for (f, src, calls) in syntax(s, "call")? {
                 let (mut x, mut to) = (vec![], vec![]);
                 for (i, e, sure) in edges.get(&f).into_iter().flatten() { if let Some(c) = calls.iter().filter(|c| c.start <= e.start && e.end <= c.end).min_by_key(|c| c.end - c.start) { x.push(*c); to.push((*i, *sure)); } }
                 out.extend(s.places("call", f, &src, &x).into_iter().zip(to).map(|(p, (i, sure))| (vec![id(i), Val::Id(p)], sure)));
@@ -94,7 +94,9 @@ impl Supplier for Syntax {
         db.add(Listed::new("bodies", &["function", "body"], move || {
             let files: Vec<(&str, Vec<(u32, u32, u32)>)> = g.files().map(|(f, n)| (n.path(), s.nodes_in(f as u32).map(|i| (i, g.at(i as usize))).filter(|x| callable(&x.1)).map(|(i, n)| (i, n.start, n.end)).collect())).filter(|x: &(&str, Vec<_>)| !x.1.is_empty()).collect();
             let view = s.cx.files;
-            Ok(files.par_iter().flat_map_iter(|(p, of)| {
+            let step = s.cx.progress.step("read functions", files.len());
+            let out = files.par_iter().flat_map_iter(|(p, of)| {
+                if !step.next() { return vec![]; }
                 let Some(src) = view.source(p) else { return vec![] };
                 let Some(t) = view.parse(p, &src) else { return vec![] };
                 let mut out = vec![];
@@ -105,7 +107,9 @@ impl Supplier for Syntax {
                     if let Some(b) = body { out.push((vec![Val::Id(*i), Val::text(&plain(b, &src))], true)); }
                 }
                 out
-            }).collect())
+            }).collect();
+            s.cx.progress.check()?;
+            Ok(out)
         }));
     }
 }
@@ -153,7 +157,9 @@ fn matches(s: &Setting, pattern: &str) -> Result<Vec<(u32, String, Vec<Match>)>>
     let mut why: BTreeMap<&str, Error> = BTreeMap::new();
     for p in &paths { let e = extension(p); if !by.contains_key(e) && !why.contains_key(e) && f.language(p).is_some() { match Pattern::compile(pattern, f.frames(p), &|s| f.parse(p, s)) { Ok(x) => { by.insert(e, Query { find: Some(x), limits: f.limits().clone(), ..Default::default() }); } Err(x) => { why.insert(e, x); } } } }
     if by.is_empty() { return Err(why.into_values().next().unwrap_or_else(|| Error::invalid("no code to search"))); }
+    let step = s.cx.progress.step(format!("look for `{pattern}`, by file"), paths.len());
     let mut out: Vec<_> = paths.par_iter().filter_map(|p| {
+        if !step.next() { return None; }
         let q = by.get(extension(p))?;
         let src = f.source(p)?;
         if !q.words().all(|w| src.contains(w.as_str())) { return None; }
@@ -162,6 +168,7 @@ fn matches(s: &Setting, pattern: &str) -> Result<Vec<(u32, String, Vec<Match>)>>
         let m = q.find(&src, &f.parse(p, &src)?, kind, &inner);
         (!m.is_empty()).then(|| Some((around.file(p)?, src, m)))?
     }).collect();
+    s.cx.progress.check()?;
     out.sort_by_key(|x| x.0);
     if out.is_empty() && let Some(p) = by.values().find_map(|q| q.find.as_ref()) {
         let rare = p.words.iter().max_by_key(|w| w.len());
@@ -184,9 +191,12 @@ fn walk<'t>(root: Node<'t>, each: &mut dyn FnMut(Node<'t>)) {
     }
 }
 /// Every loop, branch, try, call or parameter, by file.
-fn syntax(s: &Setting, sort: Type) -> Vec<(u32, String, Vec<Span>)> {
+fn syntax(s: &Setting, sort: Type) -> Result<Vec<(u32, String, Vec<Span>)>> {
     let (f, around) = (s.cx.files, &s.around);
-    let mut out: Vec<_> = f.paths().par_iter().filter_map(|p| {
+    let paths = f.paths();
+    let step = s.cx.progress.step(format!("look for every {sort}, by file"), paths.len());
+    let mut out: Vec<_> = paths.par_iter().filter_map(|p| {
+        if !step.next() { return None; }
         let v = f.vocabulary(p)?;
         let src = f.source(p)?;
         if sort == "parameter" { let x: Vec<Span> = parameters(f, p, &src).into_iter().flat_map(|l| l.1).collect(); return (!x.is_empty()).then(|| Some((around.file(p)?, src, x)))?; }
@@ -197,8 +207,9 @@ fn syntax(s: &Setting, sort: Type) -> Vec<(u32, String, Vec<Span>)> {
         walk(t.root_node(), &mut |n| if n.is_named() && kinds.contains(&n.kind()) { spans.push(span(if sort == "try" { n.child_by_field_name("body").unwrap_or(n) } else { n })); });
         (!spans.is_empty()).then(|| Some((around.file(p)?, src, spans)))?
     }).collect();
+    s.cx.progress.check()?;
     out.sort_by_key(|x| x.0);
-    out
+    Ok(out)
 }
 /// Code by which two pieces are the same however they are laid out. Spaces in
 /// a string count, and the sign it is quoted with does not; `'x'` alone may

@@ -15,7 +15,7 @@ pub struct External { spec: Plugin, root: PathBuf, manifest: Manifest }
 impl External {
     /// Starts the plugin once to ask what it does.
     pub fn load(root: &Path, spec: Plugin) -> Result<Self> {
-        let v = call(root, &spec, &json!({ "protocol": PROTOCOL, "op": "manifest" }))?;
+        let v = call(root, &spec, &json!({ "protocol": PROTOCOL, "op": "manifest" }), &Progress::default())?;
         let manifest: Manifest = serde_json::from_value(v.get("manifest").cloned().unwrap_or(Value::Null)).map_err(|e| fail(&spec, format!("bad manifest: {e}")))?;
         if manifest.id.is_empty() || !manifest.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') { return Err(fail(&spec, "its id may only use letters, digits and `-`")); }
         for r in &manifest.reads { if !READS.contains(&r.as_str()) { return Err(fail(&spec, format!("cannot read `{r}`; use {}", READS.join(", ")))); } }
@@ -58,11 +58,12 @@ impl Analysis for External {
             let r = (cx.run)(&n.analysis, n.filled(&cx.params)).map_err(|e| fail(&self.spec, format!("it needs `{}`: {e}", n.analysis)))?;
             data.insert(name.clone(), serde_json::to_value(r).map_err(|e| fail(&self.spec, e))?);
         }
-        let v = call(&self.root, &self.spec, &json!({ "protocol": PROTOCOL, "op": "run", "params": cx.params.0, "data": data }))?;
+        let _step = cx.progress.step(format!("run the plugin {}", self.spec.name), 0);
+        let v = call(&self.root, &self.spec, &json!({ "protocol": PROTOCOL, "op": "run", "params": cx.params.0, "data": data }), cx.progress)?;
         serde_json::from_value(v.get("report").cloned().unwrap_or(Value::Null)).map_err(|e| fail(&self.spec, format!("bad report: {e}")))
     }
 }
 
-fn call(root: &Path, p: &Plugin, req: &Value) -> Result<Value> {
-    aperture_sidecar::call(root, &aperture_sidecar::Command { name: p.name.clone(), argv: p.command.clone(), timeout: p.timeout_seconds, output: p.output_mb }, req)
+fn call(root: &Path, p: &Plugin, req: &Value, progress: &Progress) -> Result<Value> {
+    aperture_sidecar::call(root, &aperture_sidecar::Command { name: p.name.clone(), argv: p.command.clone(), timeout: p.timeout_seconds, raise: "timeout_seconds", output: p.output_mb }, req, progress)
 }

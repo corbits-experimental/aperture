@@ -51,7 +51,7 @@ pub fn run(p: &Plan, db: &Database) -> Result<Answer> {
         (Cond::And(own), Cond::And(rest))
     }).unzip();
 
-    let mut r = Run { held: 0, memory: db.limits.share(REMEMBER), db, names: FxHashMap::default(), memo: FxHashMap::default(), free: FxHashMap::default(), speaks: FxHashMap::default(), own: FxHashMap::default(), env: vec![], steps: vec![], depth: 0, near: Default::default() };
+    let mut r = Run::new(db);
     for (n, s) in &p.define {
         r.names.insert(n, Found::default());
         let again = s.mentions(n);
@@ -79,7 +79,9 @@ pub fn run(p: &Plan, db: &Database) -> Result<Answer> {
         if i > 0 { r.steps.push(Step { depth: 0, label: format!("for each, {name}: {}", s.label()), yes: 0, may: 0, time: Duration::ZERO }); }
         let first = if s.free().is_empty() { r.env.clear(); r.depth = (i > 0) as usize; let of = r.set(s)?; let f = r.filter(&of.may, name, &own[i])?; Some(Rc::new(of.both(&f))) } else { None };
         r.depth = 0;
+        let step = db.progress.step(format!("for each, {name}: {}", s.label()), rows.len());
         for (row, sure) in rows {
+            step.tick()?;
             r.env = vars.iter().map(String::as_str).zip(row.iter().copied()).collect();
             let of = match &first { Some(f) => f.clone(), None => r.set(s)? };
             let f = if matches!(&keep[i], Cond::And(v) if v.is_empty()) { of.clone() } else { r.filter(&of.may, name, &keep[i])?.into() };
@@ -89,6 +91,8 @@ pub fn run(p: &Plan, db: &Database) -> Result<Answer> {
         if i > 0 { let x = &mut r.steps[from]; (x.yes, x.may, x.time) = (next.iter().filter(|r| r.1).count(), next.len(), at.elapsed()); }
         rows = next;
     }
+    // What a loop that cannot fail left out must not look like an answer.
+    db.progress.check()?;
     Ok(Answer { rows, steps: r.steps })
 }
 
@@ -145,9 +149,21 @@ fn within(c: Cond) -> Cond {
 /// The relation, if this is all that `x` reaches by it.
 fn round<'s>(s: &'s Set, x: &str) -> Option<&'s str> { match s { Set::Reach { of, rel, start: false, avoid: None, .. } if matches!(&**of, Set::Var(v) if v == x) => Some(rel), _ => None } }
 
+/// From this many things on, what they reach is counted for all at once.
+const MANY: usize = 200;
+/// The links by which `x` reaches all of this set, less what is not in `rest`.
+fn reach_of<'s>(s: &'s Set, x: &str, rest: &mut Vec<&'s Set>) -> Option<(&'s str, bool)> {
+    match s {
+        Set::Reach { back, .. } => round(s, x).map(|r| (r, *back)),
+        Set::Where { set, var, cond } => { rest.push(set); match &**cond { Cond::In(v, s) if v == var => reach_of(s, x, rest), Cond::And(v) => match v.as_slice() { [Cond::In(v, s)] if v == var => reach_of(s, x, rest), _ => None }, _ => None } }
+        Set::Both(a, b) => { let n = rest.len(); if let Some(r) = reach_of(a, x, rest) { rest.push(b); return Some(r); } rest.truncate(n); let r = reach_of(b, x, rest)?; rest.push(a); Some(r) }
+        _ => None,
+    }
+}
+
 type Key = (*const Set, Vec<u32>);
 struct Run<'a, 'd> {
-    db: &'a Database<'d>, names: FxHashMap<&'a str, Found>,
+    db: &'a Database<'d>, looks: std::cell::Cell<usize>, names: FxHashMap<&'a str, Found>,
     /// What each set was, for these things around it.
     memo: FxHashMap<Key, Rc<Found>>, free: FxHashMap<*const Set, Rc<Vec<String>>>,
     /// What a condition speaks of; and of those that speak of one thing
@@ -174,7 +190,10 @@ impl Links<'_, '_> {
     /// See [`Link::spread`].
     fn spread(&self, i: u32, seen: &mut Seen, take: &mut dyn FnMut(u32, bool)) -> Result<()> { if self.near.is_some() { self.of(i, take) } else { self.by.spread(i, seen, take) } }
 }
-impl<'a> Run<'a, '_> {
+impl<'a, 'd> Run<'a, 'd> {
+    fn new(db: &'a Database<'d>) -> Self { Run { looks: Default::default(), held: 0, memory: db.limits.share(REMEMBER), db, names: FxHashMap::default(), memo: FxHashMap::default(), free: FxHashMap::default(), speaks: FxHashMap::default(), own: FxHashMap::default(), env: vec![], steps: vec![], depth: 0, near: Default::default() } }
+    /// Does anyone still wait for this? The clock is asked now and then.
+    fn look(&self) -> Result<()> { let n = self.looks.get(); self.looks.set(n.wrapping_add(1)); if n & 63 == 0 { self.db.progress.check() } else { Ok(()) } }
     fn is(&self, v: &str) -> u32 { self.env.iter().rev().find(|e| e.0 == v).expect("checked").1 }
     fn set(&mut self, s: &'a Set) -> Result<Rc<Found>> {
         if let Set::Var(v) = s { let mut f = Found::default(); f.add(self.is(v), true); return Ok(f.into()); }
@@ -208,7 +227,7 @@ impl<'a> Run<'a, '_> {
         let mut out = Found::default();
         let links = self.links(rel, back)?;
         let mut seen = Seen::default();
-        for (i, sure) in of.iter() { links.spread(i, &mut seen, &mut |j, s| { out.add(j, s && sure); })?; }
+        for (i, sure) in of.iter() { self.look()?; links.spread(i, &mut seen, &mut |j, s| { out.add(j, s && sure); })?; }
         Ok(out)
     }
     /// Links from here cost about this much each; `None` if impossible.
@@ -230,7 +249,7 @@ impl<'a> Run<'a, '_> {
         let mut out = Found::default();
         if let Some(net) = self.db.get(rel)?.net()? { return Ok(net.linked(these, back, to)); }
         let links = self.links(rel, back)?;
-        for i in these.iter() { links.of(i, &mut |j, s| if to.may.has(j) { out.add(i, s && to.yes.has(j)); })?; }
+        for i in these.iter() { self.look()?; links.of(i, &mut |j, s| if to.may.has(j) { out.add(i, s && to.yes.has(j)); })?; }
         Ok(out)
     }
     fn make(&mut self, s: &'a Set) -> Result<Found> {
@@ -261,6 +280,7 @@ impl<'a> Run<'a, '_> {
                 for (i, sure) in of.iter() { todo.add(by.rank(i), (i, sure)); }
                 let (links, mut seen) = (self.links(rel, *back)?, Seen::default());
                 while let Some((i, sure)) = todo.next() {
+                    self.look()?;
                     links.spread(i, &mut seen, &mut |j, s| {
                         let s = s && sure && !avoid.as_ref().is_some_and(|a| a.may.has(j));
                         if !avoid.as_ref().is_some_and(|a| a.yes.has(j)) && out.add(j, s) { todo.add(by.rank(j), (j, s)); }
@@ -277,6 +297,7 @@ impl<'a> Run<'a, '_> {
                 let mut out = Found::default();
                 let links = self.links(rel, *back)?;
                 for (i, sure) in set.iter() {
+                    self.look()?;
                     let mut to: Vec<(u32, bool)> = vec![];
                     links.of(i, &mut |j, s| match &within { None => to.push((j, s)), Some(w) => if w.may.has(j) { to.push((j, s && w.yes.has(j))) } })?;
                     to.sort_unstable_by_key(|x| (x.0, !x.1));
@@ -293,7 +314,7 @@ impl<'a> Run<'a, '_> {
                 let mut todo: Vec<u32> = seen.iter().collect();
                 let mut edges: Vec<(u32, u32, bool)> = vec![];
                 let links = self.links(rel, false)?;
-                while let Some(i) = todo.pop() { links.of(i, &mut |j, s| { edges.push((i, j, s)); if seen.add(j) { todo.push(j); } })?; }
+                while let Some(i) = todo.pop() { self.look()?; links.of(i, &mut |j, s| { edges.push((i, j, s)); if seen.add(j) { todo.push(j); } })?; }
                 let at: FxHashMap<u32, u32> = seen.iter().enumerate().map(|(p, i)| (i, p as u32)).collect();
                 let ids: Vec<u32> = seen.iter().collect();
                 let on = |sure: bool| -> Bits {
@@ -328,6 +349,7 @@ impl<'a> Run<'a, '_> {
         let tell = self.env.is_empty() && !matches!(c, Cond::And(_));
         let (at, mine) = (Instant::now(), self.steps.len());
         if tell { self.steps.push(Step { depth: self.depth, label: c.label(), yes: 0, may: 0, time: Duration::ZERO }); self.depth += 1; }
+        let mut all = None;
         let f = match c {
             Cond::And(v) => {
                 // What takes one look at a set comes before what must be asked
@@ -362,10 +384,19 @@ impl<'a> Run<'a, '_> {
                 }
                 out
             }
+            Cond::Count(s, op, n) if self.env.is_empty() && these.len() >= MANY && { all = self.closure(these, x, s)?; all.is_some() } => {
+                let v = all.expect("just seen");
+                let mut out = Found::default();
+                for (i, (yes, may)) in these.iter().zip(v) { let t = between(*op, yes as i64, may as i64, *n); if t.1 { out.add(i, t.0); } }
+                out
+            }
             _ if !self.speaks(c).iter().any(|v| v == x) => { let t = self.holds(c)?; whole(these, t) }
             _ => {
                 let mut out = Found::default();
+                // The outermost loop is the one to count.
+                let step = self.env.is_empty().then(|| self.db.progress.step(c.label(), these.len()));
                 for i in these.iter() {
+                    match &step { Some(s) => s.tick()?, None => self.look()? }
                     self.env.push((x, i));
                     let t = self.holds(c)?;
                     self.env.pop();
@@ -376,6 +407,19 @@ impl<'a> Run<'a, '_> {
         };
         if tell { self.depth -= 1; let s = &mut self.steps[mine]; (s.yes, s.may, s.time) = (f.yes.len(), f.may.len(), at.elapsed()); }
         Ok(f)
+    }
+    /// How many things of `s` there are for each of `these`, if `s` is what `x`
+    /// reaches by some links, and there are so many that one count for all of
+    /// them is less work than a walk for each.
+    fn closure(&mut self, these: &Bits, x: &str, s: &'a Set) -> Result<Option<Vec<(usize, usize)>>> {
+        if these.len() < MANY { return Ok(None); }
+        let mut rest = vec![];
+        let Some((rel, back)) = reach_of(s, x, &mut rest) else { return Ok(None) };
+        if rest.iter().any(|r| !self.free(r).is_empty()) { return Ok(None); }
+        let mut to: Option<Found> = None;
+        for r in rest { let f = self.set(r)?; to = Some(match to { Some(t) => t.both(&f), None => (*f).clone() }); }
+        let Some(net) = self.db.get(rel)?.net()? else { return Ok(None) };
+        net.reached(&these.iter().collect::<Vec<_>>(), back, to.as_ref(), &self.db.progress)
     }
     fn values(&self, from: &[Source], i: u32) -> Result<Vec<(Val, bool)>> { values(self.db, from, i) }
     fn tested(&self, these: &Bits, from: &[Source], test: &Test) -> Result<Found> {
@@ -396,7 +440,8 @@ impl<'a> Run<'a, '_> {
                 known[s.key] = None;
                 self.db.lookup(&s.rel, &known, &want, &mut |r, sure| if let Some(i) = r[s.key].id() && these.has(i) { let t = test.told(&r[s.col]); if t != Some(false) { out.add(i, sure && t.is_some()); } })?;
             } else {
-                for i in these.iter() { known[s.key] = Some(Val::Id(i)); self.db.lookup(&s.rel, &known, &want, &mut |r, sure| { let t = test.told(&r[s.col]); if t != Some(false) { out.add(i, sure && t.is_some()); } })?; }
+                let step = self.env.is_empty().then(|| self.db.progress.step(format!("{} of each", s.rel), these.len()));
+                for i in these.iter() { match &step { Some(s) => s.tick()?, None => self.look()? } known[s.key] = Some(Val::Id(i)); self.db.lookup(&s.rel, &known, &want, &mut |r, sure| { let t = test.told(&r[s.col]); if t != Some(false) { out.add(i, sure && t.is_some()); } })?; }
             }
         }
         Ok(out)
@@ -440,9 +485,23 @@ pub fn values(db: &Database, from: &[Source], i: u32) -> Result<Vec<(Val, bool)>
     }
     Ok(out)
 }
+/// How many things a set holds for each row, if that is best worked out for all
+/// of them at once.
+pub fn count(db: &Database, p: &Plan, s: &Set, rows: &[&[u32]]) -> Result<Option<Vec<(usize, usize)>>> {
+    if rows.len() < MANY || !p.define.is_empty() { return Ok(None); }
+    let s = turned(s.clone());
+    let free = s.free();
+    let [x] = free.as_slice() else { return Ok(None) };
+    let Some(col) = p.find.iter().position(|f| f.0 == *x) else { return Ok(None) };
+    let mut r = Run::new(db);
+    let these: Bits = rows.iter().map(|r| r[col]).collect();
+    let Some(v) = r.closure(&these, x, &s)? else { return Ok(None) };
+    let of: FxHashMap<u32, (usize, usize)> = these.iter().zip(v).collect();
+    Ok(Some(rows.iter().map(|r| of[&r[col]]).collect()))
+}
 /// What each set holds for each row.
 pub fn each(db: &Database, p: &Plan, sets: &[Set], rows: &[&[u32]]) -> Result<Vec<Vec<Rc<Found>>>> {
-    let mut r = Run { held: 0, memory: db.limits.share(REMEMBER), db, names: FxHashMap::default(), memo: FxHashMap::default(), free: FxHashMap::default(), speaks: FxHashMap::default(), own: FxHashMap::default(), env: vec![], steps: vec![], depth: 0, near: Default::default() };
+    let mut r = Run::new(db);
     // Definitions as `run` leaves them.
     let made: Vec<Found> = p.define.iter().enumerate().map(|(i, d)| Ok(run(&Plan { define: p.define[..=i].to_vec(), find: vec![("it".into(), Set::Name(d.0.clone()))], keep: None }, db)?.found())).collect::<Result<_>>()?;
     for (d, f) in p.define.iter().zip(made) { r.names.insert(&d.0, f); }
