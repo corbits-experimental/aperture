@@ -147,6 +147,8 @@ impl Project {
                     .unwrap_or_else(|| self.lookup(fi, &d.name));
                 if let Some(t) = hit.first() { return self.found_id(*t); }
             }
+            // An embedded field extends its struct.
+            if k == RefKind::Extends && in_def != NONE && x.defs[in_def as usize].kind.is_member() && let Some(p) = x.defs[in_def as usize].parent { return owner(p); }
             owner(in_def)
         };
         let mut used_targets: FxHashSet<u32> = FxHashSet::default();

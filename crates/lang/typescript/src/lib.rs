@@ -23,7 +23,7 @@ const EXTS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 
 impl LanguageModule for TypeScript {
     fn id(&self) -> &'static str { "typescript" }
-    fn version(&self) -> u32 { 3 }
+    fn version(&self) -> u32 { 4 }
     fn extension(&self, name: &str) -> Option<&'static str> { match name { "typescript" | "ts" => Some("ts"), "tsx" => Some("tsx"), "javascript" | "js" => Some("js"), _ => None } }
     fn matches(&self, path: &str) -> bool {
         path.rsplit_once('.').is_some_and(|(_, e)| EXTS.contains(&e))

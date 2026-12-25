@@ -11,7 +11,7 @@ pub struct Go;
 struct GoRules;
 impl LanguageModule for Go {
     fn id(&self) -> &'static str { "go" }
-    fn version(&self) -> u32 { 3 }
+    fn version(&self) -> u32 { 4 }
     fn extension(&self, name: &str) -> Option<&'static str> { (name == "go").then_some("go") }
     fn matches(&self, path: &str) -> bool { path.ends_with(".go") }
     fn config_files(&self) -> &[&'static str] { &["go.mod"] }

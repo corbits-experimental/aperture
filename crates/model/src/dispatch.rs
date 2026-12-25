@@ -25,6 +25,30 @@ pub struct Dispatch { below: Pairs, above: Pairs, holds: Pairs, held: Pairs }
 fn kind(g: &CodeGraph, i: usize) -> SymbolKind { SymbolKind::parse(g.at(i).sub()).unwrap_or(SymbolKind::Other) }
 fn contract(k: SymbolKind) -> bool { matches!(k, SymbolKind::Interface | SymbolKind::Trait) }
 /// How many parameters a signature lists after the name, if it has a list.
+/// What a member is to who asks for it.
+#[derive(Clone, Copy, PartialEq)]
+enum Role { Function, Data, /// Data that runs code when read.
+    Getter, Unknown }
+fn role(g: &CodeGraph, m: usize) -> Role {
+    let n = g.at(m);
+    let (s, name) = (n.signature(), n.name());
+    if kind(g, m).is_callable() { return if s.split(name).next().is_some_and(|b| b.split_whitespace().any(|w| w == "get")) { Role::Getter } else { Role::Function }; }
+    let Some(said) = s.find(name).map(|i| s[i + name.len()..].trim_start_matches(['?', '!']).trim_start()).and_then(|s| s.strip_prefix(':')).map(str::trim_start) else { return if s.contains("=>") { Role::Function } else { Role::Unknown } };
+    if said.starts_with(['{', '[', '"', '\'']) { return Role::Data; }
+    if said.contains("=>") { return Role::Function; }
+    let word = said.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("");
+    if matches!(word, "string" | "number" | "boolean" | "bigint" | "symbol" | "readonly" | "null" | "undefined" | "true" | "false") { return Role::Data; }
+    // In an object it is the value that follows, and what a name holds is not known.
+    if g.inc(m).any(|(e, h)| e.kind == EdgeKind::Contains && g.at(h).kind == NodeKind::Symbol && !kind(g, h).is_type()) { return Role::Unknown; }
+    // One name can stand for the type of a function; what is made of others is data.
+    let rest = said[word.len()..].trim_start();
+    if word.is_empty() || !(rest.is_empty() || rest.starts_with([';', ',', '='])) { return Role::Data; }
+    match g.out(m).filter(|(e, _)| e.kind == EdgeKind::HasType && e.best()).map(|x| x.1).find(|t| g.at(*t).name() == word) {
+        Some(t) if kind(g, t) == SymbolKind::TypeAlias && g.at(t).signature().split_once('=').is_some_and(|(_, v)| !v.trim_start().starts_with('{') && v.contains("=>")) => Role::Function,
+        Some(_) => Role::Data,
+        None => Role::Unknown,
+    }
+}
 fn arity(signature: &str, name: &str) -> Option<usize> {
     let rest = &signature[signature.find(name)? + name.len()..];
     let list = &rest[rest.find('(')?..];
@@ -110,30 +134,62 @@ impl Dispatch {
                 under.entry(*u).or_default().push((k, block));
             }
         }
-        // Structural subtypes: always in Go, elsewhere where none is declared.
-        let mut with: FxHashMap<(&str, &str), Vec<usize>> = FxHashMap::default();
-        let interfaces: Vec<usize> = types.iter().copied().filter(|x| kind(g, *x) == SymbolKind::Interface && (g.at(*x).lang() == "go" || !under.contains_key(x))).collect();
-        let asked: FxHashMap<usize, Vec<usize>> = interfaces.iter().map(|i| (*i, t.all(*i))).filter(|x| x.1.iter().any(|m| kind(g, *m).is_callable())).collect();
+        // Structural subtypes: always in Go, elsewhere where none is declared,
+        // and always for objects, which declare nothing. In TypeScript an alias
+        // of an object type is as good as an interface.
+        let go = |i: usize| g.at(i).lang() == "go";
+        let role = |m: usize| if go(m) { Role::Function } else { role(g, m) };
+        let optional = |m: usize| { let n = g.at(m); !go(m) && n.signature().find(n.name()).is_some_and(|i| n.signature()[i + n.name().len()..].starts_with('?')) };
+        let asked: FxHashMap<usize, Vec<usize>> = types.iter().copied().filter(|x| match kind(g, *x) { SymbolKind::Interface => true, SymbolKind::TypeAlias => !go(*x) && g.at(*x).lang() != "rust", _ => false })
+            .map(|i| (i, t.all(i))).filter(|x| !x.1.is_empty()).collect();
         let names: FxHashSet<(&str, &str)> = asked.iter().flat_map(|(i, v)| v.iter().map(|m| (g.at(*i).lang(), g.at(*m).name()))).collect();
-        for x in types.iter().filter(|x| !matches!(kind(g, **x), SymbolKind::Interface | SymbolKind::TypeAlias)) {
+        // The functions in the value of a definition, by what they are asked
+        // for: `{ stop, run: start }` runs `stop` and `start`.
+        let mut object: FxHashMap<usize, Vec<(&str, usize)>> = FxHashMap::default();
+        for (o, h) in &held { let n = g.at(*o as usize); object.entry(*h as usize).or_default().push((n.name(), *o as usize)); }
+        for (p, n) in g.symbols().filter(|(_, n)| n.sub() == "property" && names.contains(&(n.lang(), n.name()))) {
+            let Some(h) = g.inc(p).find(|(e, _)| e.kind == EdgeKind::Contains).map(|x| x.1).filter(|h| g.at(*h).kind == NodeKind::Symbol && !kind(g, *h).is_type()) else { continue };
+            if let Some((_, f)) = g.out(h).chain(g.out(p)).find(|(e, f)| e.kind == EdgeKind::References && e.path() == n.path() && e.end == n.end && e.start >= n.start && kind(g, *f).is_callable()) { object.entry(h).or_default().push((n.name(), f)); }
+        }
+        // What it holds besides.
+        for (p, n) in g.symbols().filter(|(_, n)| n.sub() == "property" && names.contains(&(n.lang(), n.name()))) {
+            if let Some(v) = g.inc(p).find(|(e, _)| e.kind == EdgeKind::Contains).and_then(|x| object.get_mut(&x.1)) && !v.iter().any(|x| x.0 == n.name()) { v.push((n.name(), p)); }
+        }
+        let mut with: FxHashMap<(&str, &str), Vec<usize>> = FxHashMap::default();
+        for x in types.iter().filter(|x| !contract(kind(g, **x)) && (go(**x) || kind(g, **x) != SymbolKind::TypeAlias)) {
             for m in t.all(*x) { let k = (g.at(*x).lang(), g.at(m).name()); if names.contains(&k) { with.entry(k).or_default().push(*x); } }
         }
+        for (h, v) in &object { for (n, _) in v { let k = (g.at(*h).lang(), *n); if names.contains(&k) { with.entry(k).or_default().push(*h); } } }
         let fits = |asked: usize, has: usize| {
             let (a, b) = (g.at(asked), g.at(has));
+            match (role(asked), role(has)) { (Role::Function, Role::Data | Role::Getter) | (Role::Data, Role::Function) => return false, (Role::Function, Role::Function) => {}, _ => return true }
             match (arity(a.signature(), a.name()), arity(b.signature(), b.name())) { (Some(x), Some(y)) => if a.lang() == "go" { x == y } else { y <= x || b.signature().contains("...") || a.signature().contains("...") }, _ => true }
         };
+        let mut objects: Vec<(usize, usize)> = vec![];
         for (i, want) in &asked {
             let lang = g.at(*i).lang();
-            let needed: Vec<usize> = want.iter().copied().filter(|m| kind(g, *m).is_callable()).collect();
+            let needed: Vec<usize> = want.iter().copied().filter(|m| !optional(*m)).collect();
+            // Where nothing is required, what has one of them will do.
+            if needed.is_empty() {
+                let some: FxHashSet<usize> = want.iter().flat_map(|m| with.get(&(lang, g.at(*m).name())).into_iter().flatten()).copied().collect();
+                for k in some { if let Some(v) = object.get(&k) { let hit: Vec<_> = want.iter().filter_map(|m| Some((*m, v.iter().find(|x| x.0 == g.at(*m).name())?.1))).collect(); if hit.iter().all(|(m, o)| fits(*m, *o)) { objects.extend(hit); } } }
+                continue;
+            }
             let mut all: Vec<&[usize]> = needed.iter().map(|m| with.get(&(lang, g.at(*m).name())).map_or(&[][..], |v| v)).collect();
             all.sort_by_key(|v| v.len());
             let Some((few, rest)) = all.split_first() else { continue };
             for k in few.iter().filter(|k| rest.iter().all(|v| v.contains(k))) {
+                if let Some(v) = object.get(k) {
+                    let of = |m: usize| v.iter().find(|x| x.0 == g.at(m).name()).map(|x| x.1);
+                    if needed.iter().all(|m| of(*m).is_some_and(|o| fits(*m, o))) { objects.extend(want.iter().filter_map(|m| Some((*m, of(*m)?)))); }
+                    continue;
+                }
+                if !go(*i) && under.contains_key(i) { continue; }
                 let has = t.all(*k);
                 if needed.iter().all(|m| has.iter().any(|h| g.at(*h).name() == g.at(*m).name() && fits(*m, *h))) { under.entry(*i).or_default().push((*k, Some(has))); }
             }
         }
-        let mut below = vec![];
+        let mut below: Vec<(u32, u32)> = objects.iter().filter(|(m, o)| m != o && kind(g, *o).is_callable()).map(|(m, o)| (*m as u32, *o as u32)).collect();
         let mut link = |m: usize, o: usize| if o != m && kind(g, o).is_callable() && g.at(o).name() == g.at(m).name() { below.push((m as u32, o as u32)) };
         for top in under.keys() {
             let mine = t.own.get(top).cloned().unwrap_or_default();

@@ -11,7 +11,7 @@ pub struct Python;
 struct PyRules;
 impl LanguageModule for Python {
     fn id(&self) -> &'static str { "python" }
-    fn version(&self) -> u32 { 2 }
+    fn version(&self) -> u32 { 3 }
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "python" | "py").then_some("py") }
     fn matches(&self, path: &str) -> bool { path.ends_with(".py") || path.ends_with(".pyi") }
     fn parse(&self, _: &str, src: &str) -> Option<Tree> { kit::parse(&tree_sitter_python::LANGUAGE.into(), src) }
