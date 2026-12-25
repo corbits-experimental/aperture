@@ -157,7 +157,7 @@ fn functions_of_one_name_are_not_mixed_up() {
     asks("find `return { ok: $_, e }` x group by x.function", &["failed src/one.ts:1 1", "failed src/three.ts:1 1", "failed src/two.ts:1 1"]);
     asks("find `return { ok: $_, e }` x where x.function = \"failed\" show x.path", &["src/one.ts", "src/three.ts", "src/two.ts"]);
     asks("find `return { ok: $_, e }` x, functions f where x.function = f and f in \"src/one.ts\" show f.name", &["failed"]);
-    asks("find functions f, g where f.function = g show f.name, g.name", &["walk appFiles"]);
+    asks("find functions f, g where f.function = g show f.name, g.name", &["resolve createSecrets", "seal createSecrets", "walk appFiles"]);
 }
 /// Whoever calls anything in a file or directory calls the file or directory.
 #[test]
