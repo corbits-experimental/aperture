@@ -107,6 +107,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aperture-analysis-behaviour"
+version = "0.1.0"
+dependencies = [
+ "aperture-core",
+ "aperture-flow",
+ "aperture-model",
+ "aperture-module-api",
+ "rayon",
+ "rustc-hash",
+]
+
+[[package]]
 name = "aperture-analysis-centrality"
 version = "0.1.0"
 dependencies = [
@@ -170,22 +182,6 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
- "tree-sitter",
-]
-
-[[package]]
-name = "aperture-analysis-flow"
-version = "0.1.0"
-dependencies = [
- "aperture-lang-go",
- "aperture-lang-python",
- "aperture-lang-rust",
- "aperture-lang-typescript",
- "aperture-model",
- "aperture-module-api",
- "aperture-testkit",
- "rayon",
- "rustc-hash",
  "tree-sitter",
 ]
 
@@ -380,6 +376,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "aperture-flow"
+version = "0.1.0"
+dependencies = [
+ "aperture-lang-go",
+ "aperture-lang-python",
+ "aperture-lang-rust",
+ "aperture-lang-typescript",
+ "aperture-model",
+ "aperture-module-api",
+ "aperture-testkit",
+ "rayon",
+ "rustc-hash",
+ "tree-sitter",
+]
+
+[[package]]
 name = "aperture-lang-go"
 version = "0.1.0"
 dependencies = [
@@ -441,12 +453,12 @@ name = "aperture-lib"
 version = "0.1.0"
 dependencies = [
  "aperture-analysis-allocation",
+ "aperture-analysis-behaviour",
  "aperture-analysis-centrality",
  "aperture-analysis-checks",
  "aperture-analysis-complexity",
  "aperture-analysis-compose",
  "aperture-analysis-dependencies",
- "aperture-analysis-flow",
  "aperture-analysis-history",
  "aperture-analysis-inventory",
  "aperture-analysis-layering",
@@ -459,6 +471,7 @@ dependencies = [
  "aperture-analysis-structure",
  "aperture-core",
  "aperture-engine",
+ "aperture-flow",
  "aperture-lang-go",
  "aperture-lang-python",
  "aperture-lang-rust",
@@ -560,7 +573,7 @@ dependencies = [
 name = "aperture-query-flow"
 version = "0.1.0"
 dependencies = [
- "aperture-analysis-flow",
+ "aperture-flow",
  "aperture-lib",
  "aperture-model",
  "aperture-module-api",

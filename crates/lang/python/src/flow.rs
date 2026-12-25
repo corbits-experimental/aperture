@@ -72,6 +72,8 @@ pub static FLOW: Flow = Flow {
     stops: &[("sys.exit", false), ("os._exit", false), ("exit", false), ("quit", false), ("os.abort", false)],
     evals: &["eval", "exec", "globals", "locals", "vars"],
     macros: &[],
+    rescues: &[],
+    finishes: &[],
     recover: "",
     own: &[],
     keyed: &["dictionary"],

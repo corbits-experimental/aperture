@@ -1,6 +1,6 @@
 //! Random questions about real code, to check by hand: `sample <folder>
 //! <seed> <count>`. Each shows a function, a question and the answer.
-use aperture_analysis_flow::*;
+use aperture_flow::*;
 use aperture_model::Span;
 use aperture_module_api::LanguageModule;
 use aperture_testkit::Rng;

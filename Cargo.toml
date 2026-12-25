@@ -46,6 +46,7 @@ aperture-lang-go = { path = "crates/lang/go" }
 aperture-analysis-complexity = { path = "crates/analysis/complexity" }
 aperture-analysis-allocation = { path = "crates/analysis/allocation" }
 aperture-analysis-dependencies = { path = "crates/analysis/dependencies" }
+aperture-analysis-behaviour = { path = "crates/analysis/behaviour" }
 aperture-analysis-measures = { path = "crates/analysis/measures" }
 aperture-analysis-layering = { path = "crates/analysis/layering" }
 aperture-analysis-centrality = { path = "crates/analysis/centrality" }
@@ -59,7 +60,7 @@ aperture-analysis-compose = { path = "crates/analysis/compose" }
 aperture-analysis-history = { path = "crates/analysis/history" }
 aperture-analysis-reported = { path = "crates/analysis/reported" }
 aperture-analysis-inventory = { path = "crates/analysis/inventory" }
-aperture-analysis-flow = { path = "crates/analysis/flow" }
+aperture-flow = { path = "crates/flow" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 thiserror = "2"

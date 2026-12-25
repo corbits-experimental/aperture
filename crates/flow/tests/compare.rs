@@ -5,7 +5,7 @@ mod program;
 #[path = "compare/run.rs"]
 mod run;
 mod support;
-use aperture_analysis_flow::*;
+use aperture_flow::*;
 use aperture_module_api::LanguageModule;
 use aperture_testkit::Rng;
 use program::{Lang, Make, Program};

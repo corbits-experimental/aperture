@@ -71,6 +71,8 @@ pub static FLOW: Flow = Flow {
     stops: &[("panic", true), ("os.Exit", false), ("log.Fatal", false), ("log.Fatalf", false), ("log.Fatalln", false), ("runtime.Goexit", false)],
     evals: &[],
     macros: &[],
+    rescues: &[],
+    finishes: &[],
     recover: "recover",
     own: &[],
     keyed: &["map_type"],

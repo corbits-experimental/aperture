@@ -7,7 +7,7 @@
 //! `entry`, `exit` and `failed` are those of the function around the other
 //! end. The answer is `sure`, `maybe` or `no`.
 #![allow(dead_code)]
-use aperture_analysis_flow::*;
+use aperture_flow::*;
 use aperture_model::Span;
 use aperture_module_api::LanguageModule;
 

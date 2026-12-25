@@ -183,6 +183,11 @@ pub struct Flow {
     /// Functions that run text as code or reach variables by name.
     pub evals: &'static [&'static str],
     pub macros: &'static [(&'static str, Expands)],
+    /// Methods of a value that is still to come that take its error if they are
+    /// given at least so many functions, as `catch` does; and those whose
+    /// function runs in any case.
+    pub rescues: &'static [(&'static str, usize)],
+    pub finishes: &'static [&'static str],
     /// The function that ends an error in a deferred call.
     pub recover: &'static str,
     /// Names each function has without declaring them, and whether they hold
@@ -246,7 +251,7 @@ pub struct Flow {
 impl Flow {
     /// Knows nothing; every node counts as unknown code.
     pub const NONE: Flow = Flow {
-        forms: &[], fails: &[], safe: &[], stops: &[], evals: &[], macros: &[], recover: "", own: &[], keyed: &[], optional: &[], pointer: "", address: "", shares: &[], and: "", or: "", not: "",
+        forms: &[], fails: &[], safe: &[], stops: &[], evals: &[], macros: &[], rescues: &[], finishes: &[], recover: "", own: &[], keyed: &[], optional: &[], pointer: "", address: "", shares: &[], and: "", or: "", not: "",
         asks: &[], checks: &[], base: "",
         this: &[], counts: &[], decorated: None, names_left: None, whole: "", remove: "",
         labels: &[], always: &[], never: &[], tail: false, value_first: false, pairs: false, found: &[], assigned: false, constant: |_| false,

@@ -1,6 +1,6 @@
 //! Read every file of a project: `project <folder>`. Prints times, how much is
 //! certain and what could not be followed.
-use aperture_analysis_flow::*;
+use aperture_flow::*;
 use aperture_module_api::LanguageModule;
 use rayon::prelude::*;
 use std::collections::BTreeMap;

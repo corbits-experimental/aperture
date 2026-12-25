@@ -1,7 +1,7 @@
 //! What can run after what, inside one function.
 
 use crate::files::{File, Files, label};
-use aperture_analysis_flow::NodeKind;
+use aperture_flow::NodeKind;
 use aperture_query::plan::{Set, Test};
 use aperture_query::relation::{Database, Val};
 use aperture_query::vocabulary::{About, Asked, Facts, Setting, Supplier};

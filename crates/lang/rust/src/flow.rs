@@ -76,6 +76,8 @@ pub static FLOW: Flow = Flow {
         ("panic", Expands::Stop), ("unreachable", Expands::Stop), ("todo", Expands::Stop), ("unimplemented", Expands::Stop), ("compile_error", Expands::Stop),
         ("bail", Expands::Return), ("ensure", Expands::MayReturn),
     ],
+    rescues: &[],
+    finishes: &[],
     recover: "",
     own: &[],
     keyed: &[],

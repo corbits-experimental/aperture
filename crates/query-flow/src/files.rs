@@ -3,7 +3,7 @@
 
 use crate::stored::Stored;
 use crate::models::{End, Flow, Model, Models, Of};
-use aperture_analysis_flow::{Back, ANY, Argument, FileFlow, Held, NONE, Position, analyze};
+use aperture_flow::{Back, ANY, Argument, FileFlow, Held, NONE, Position, analyze};
 use aperture_model::*;
 use aperture_module_api::FactsView;
 use aperture_query::vocabulary::{Setting, callable, is_type, shorten};
@@ -266,7 +266,7 @@ fn meet(s: &Setting, file: u32, src: Arc<str>, flow: Arc<FileFlow>, groups: &FxH
     // `cls(…)` in a method that has the class as its object makes one, or one
     // of a type below it.
     let base = s.cx.files.vocabulary(path).map_or("", |v| v.flow.base);
-    let own = |c: &aperture_analysis_flow::Site| -> Option<(usize, bool)> {
+    let own = |c: &aperture_flow::Site| -> Option<(usize, bool)> {
         let f = flow.function_at(c.callee) as usize;
         let callee = c.callee.text(&src);
         let class = || g.inc(node[f]? as usize).filter(|(e, _)| e.kind == EdgeKind::Contains).find_map(|(e, _)| g.idx(e.src()).filter(|t| is_type(&g.at(*t))));

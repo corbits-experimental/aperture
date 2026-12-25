@@ -1,6 +1,6 @@
 //! JavaScript and TypeScript, construct by construct.
 mod support;
-use aperture_analysis_flow::*;
+use aperture_flow::*;
 use aperture_lang_typescript::TypeScript;
 use support::{find, gaps};
 

@@ -1,0 +1,13 @@
+[package]
+name = "aperture-analysis-behaviour"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-core.workspace = true
+aperture-flow.workspace = true
+aperture-model.workspace = true
+aperture-module-api.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true

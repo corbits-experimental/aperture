@@ -82,6 +82,8 @@ pub static FLOW: Flow = Flow {
     stops: &[("process.exit", false), ("process.abort", false)],
     evals: &["eval", "Function"],
     macros: &[],
+    rescues: &[("catch", 1), ("then", 2)],
+    finishes: &["finally"],
     recover: "",
     own: &[("this", false), ("arguments", true)],
     keyed: &[],

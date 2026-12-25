@@ -1,6 +1,6 @@
 //! Print both graphs of a fragment: `show <extension>`, code on standard input.
 //! With two byte offsets, how a value gets from the place at one to the other.
-use aperture_analysis_flow::*;
+use aperture_flow::*;
 use aperture_module_api::LanguageModule;
 fn main() {
     let ext = std::env::args().nth(1).unwrap_or("ts".into());

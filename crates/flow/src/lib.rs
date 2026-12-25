@@ -11,6 +11,7 @@
 
 mod build;
 mod facts;
+mod fate;
 mod order;
 mod solve;
 mod values;
@@ -21,6 +22,7 @@ use aperture_module_api::{LanguageModule, Vocabulary, tree_sitter::Tree};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
 
+pub use fate::{Fate, Fates, Guard, Sure, Taken, fates};
 pub use facts::{Const, Fact, Holds};
 pub use values::{Back, ANY, Ask, Arrival, Held, How, Onward, Place, ValueRoute, ValueStep};
 

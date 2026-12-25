@@ -8,7 +8,7 @@ fn layer(name: &str, dir: &str) -> Option<u8> {
     Some(match name {
         "aperture-model" => 0,
         "aperture-store-api" | "aperture-module-api" | "aperture-syntax-kit" | "aperture-sidecar" => 1,
-        "aperture-core" => 2,
+        "aperture-core" | "aperture-flow" => 2,
         "aperture-render" | "aperture-plugin-host" | "aperture-watch" | "aperture-query" => 3,
         "aperture-engine" => 4,
         _ if JOINS.contains(&name) => 4,

@@ -5,7 +5,7 @@
 
 use crate::data::{State, Walk};
 use crate::given::Want;
-use aperture_analysis_flow::{NONE, Position};
+use aperture_flow::{NONE, Position};
 use aperture_model::Limit;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::VecDeque;

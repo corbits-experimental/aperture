@@ -97,7 +97,7 @@ impl Manifest {
     pub fn takes_change(&self) -> bool { self.params.iter().any(|p| p.name == "from") }
 }
 impl AnalysisContext<'_> {
-    fn repository(&self) -> Result<&dyn Vcs> { self.vcs.ok_or_else(|| Error::invalid("not a Git repository")) }
+    pub fn repository(&self) -> Result<&dyn Vcs> { self.vcs.ok_or_else(|| Error::invalid("not a Git repository")) }
     /// The main line, where a merge stands for all that it brought in.
     pub fn past(&self, rev: &str, commits: usize) -> Result<Arc<Past>> { self.past_of(rev, commits, true) }
     /// Every commit as its author made it, on whatever branch.

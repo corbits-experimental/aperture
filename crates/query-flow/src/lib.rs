@@ -1,5 +1,5 @@
 //! `data path` and `execution path` for the query language: what the flow
-//! inside each file ([`aperture_analysis_flow`]) and the links between files
+//! inside each file ([`aperture_flow`]) and the links between files
 //! give together. The language knows neither; it follows steps that are only
 //! numbers to it, from the ones where a path can start to the ones where what
 //! it looks for stands.

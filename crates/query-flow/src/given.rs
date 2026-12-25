@@ -7,7 +7,7 @@
 use crate::data::{State, Through, Walk, within};
 use crate::files::{File, class_called};
 use aperture_model::Limit;
-use aperture_analysis_flow::{ANY, Const, Fact, Held, NONE, Position};
+use aperture_flow::{ANY, Const, Fact, Held, NONE, Position};
 use aperture_model::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::rc::Rc;

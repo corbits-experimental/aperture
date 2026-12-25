@@ -108,7 +108,7 @@ pub fn modules() -> Modules {
             Arc::new(aperture_analysis_pattern::Find), Arc::new(aperture_analysis_checks::Rules), Arc::new(aperture_analysis_checks::Budgets), Arc::new(aperture_analysis_pattern::PatternRules), Arc::new(aperture_query::QueryRules { ask: ask() }), Arc::new(aperture_analysis_reported::Reported), Arc::new(similarity::Similar), Arc::new(similarity::Clones), Arc::new(history::Hotspots), Arc::new(history::CoChange), Arc::new(history::Ownership), Arc::new(history::Trend), Arc::new(risk::Risk), Arc::new(risk::Signals), Arc::new(history::FunctionHotspots), Arc::new(history::BugOrigins),
             Arc::new(aperture_analysis_checks::ready("resource-leaks")), Arc::new(aperture_analysis_checks::ready("stale-abort-check")),
             // Reports list their parts in this order.
-            Arc::new(review::Review), Arc::new(risk::ChangeRisk), Arc::new(aperture_analysis_measures::Measures), Arc::new(review::ChangedSymbols), Arc::new(review::ApiChanges), Arc::new(review::Problems), Arc::new(review::ChangeReach), Arc::new(review::AffectedTests), Arc::new(review::UntestedChanges), Arc::new(review::UnrunChanges), Arc::new(review::ComplexityChanged), Arc::new(review::ImportsChanged), Arc::new(review::ReachGrew), Arc::new(review::CopiesRemoved), Arc::new(history::LeftOut),
+            Arc::new(review::Review), Arc::new(risk::ChangeRisk), Arc::new(aperture_analysis_measures::Measures), Arc::new(review::ChangedSymbols), Arc::new(review::ApiChanges), Arc::new(review::Problems), Arc::new(review::ChangeReach), Arc::new(review::AffectedTests), Arc::new(review::UntestedChanges), Arc::new(review::UnrunChanges), Arc::new(review::ComplexityChanged), Arc::new(review::ImportsChanged), Arc::new(review::ReachGrew), Arc::new(review::CopiesRemoved), Arc::new(aperture_analysis_behaviour::LostBehaviour), Arc::new(history::LeftOut),
             Arc::new(review::ComplexityGrew), Arc::new(review::NewCopies), Arc::new(review::MergeConflicts),
             Arc::new(review::Untested), Arc::new(inventory::Unused), Arc::new(inventory::Markers), Arc::new(inventory::Doctor),
             Arc::new(ask()),
@@ -128,7 +128,7 @@ pub fn modules() -> Modules {
 pub fn limits() -> Vec<&'static Limit> {
     let mut all: Vec<&Limit> = [
         &[&aperture_model::limits::MEMORY][..],
-        aperture_engine::LIMITS, aperture_module_api::LIMITS, aperture_syntax_kit::LIMITS, aperture_analysis_flow::LIMITS, aperture_query_flow::LIMITS, aperture_query::LIMITS,
+        aperture_engine::LIMITS, aperture_module_api::LIMITS, aperture_syntax_kit::LIMITS, aperture_flow::LIMITS, aperture_query_flow::LIMITS, aperture_query::LIMITS,
         aperture_core::LIMITS, aperture_analysis_structure::LIMITS, aperture_analysis_dependencies::LIMITS, aperture_analysis_complexity::LIMITS,
         aperture_lang_typescript_compiler::LIMITS, aperture_watch::LIMITS,
         #[cfg(feature = "mapped")] aperture_store_mapped::LIMITS,

@@ -28,6 +28,7 @@ L4  joins        query-flow            one module out of two others; only the fa
     engine       ingest · resolve · query · analysis scheduler
 L3  modules      store/*   vcs/*   view/*   lang/*   analysis/*   query   render   plugin-host   watch
 L2  core         aperture-core         abilities that tools are built from; knows no tool
+                 aperture-flow         where values go and what guards a call, inside one file
 L1  ports        aperture-store-api    aperture-module-api
                  helpers: syntax-kit (tree walking), sidecar (running other programs)
 L0  model        aperture-model        ids, spans, facts, reports; no I/O
@@ -415,6 +416,13 @@ Two abilities say what outsiders see and what tests run:
 - **Drift** (`core/drift.rs`): file dependences that came and went, with moved files under their present name, and files that reach more than before with the one import that did it. An import is named only if the growth is gone without it.
 - **Copies** (`core/copies.rs`): `forms`, `closest` and `groups`; `clones`, `new-copies`, `copies-removed` and the measure `copies` share this one meaning of a copy.
 
+- **Fates** (`crates/flow/src/fate.rs`): for each call in a function, whether it is awaited, who takes its result, whether an error of it is caught, and whether it runs on every way out. Each answer is yes, no, or not visible here. A language only names its forms (`rescues`, `finishes` in its flow vocabulary).
+- **Pairs** (`core/pairs.rs`): the functions that a change rewrote, old next to new, also when moved or renamed.
+
+`lost-behaviour`, a part of `problems`, is built from the last two: an `await`, a `catch`, a clean-up or a check that the old function had and the new one lacks. A call that moved into a new helper is looked up there. It stays silent if the called function became synchronous or a caller now catches, and says how many functions it could not judge.
+
+How often it is right: with one loss injected into real TypeScript code (813 cases; half of the commits were kept for the final measurement), it finds 94 to 99% of each kind. On real commits called refactor or rename it reports 0.7 to 0.9 findings per 100 changed functions on the two halves, and 1.5 on 557 further commits. There, five commits that moved all error handling elsewhere make up much of it: the `catch` is gone from those functions, but the errors are handled. So read a finding as "check where this is handled now". Python, Rust and Go have only small tests.
+
 `core/foreign.rs` finds which of our files another program means, for these and for SARIF.
 
 ### Everything is made of parts
@@ -488,7 +496,7 @@ What is *not* a part: the engine's own queries (`search`, `refs`, `deps`), and h
 
 `data path from A to B` is answered in three parts, each of which can change without the others:
 
-- **`aperture-analysis-flow`** says where values go inside one file. It knows no graph.
+- **`aperture-flow`** says where values go inside one file. It knows no graph.
 - **Types** (`crates/engine/src/types.rs`) say which method a call means. They come only from what is written: annotations, `new T()`, what a function gives back, fields. A language lists the forms in its `types()`. Where nothing is known, a call is still matched by name, as possible.
 - **`aperture-query-flow`** joins the two across calls and files. `kin.rs` knows which methods can run in place of others: overriding ones, those of an `impl`, and in Go and TypeScript those of any type that has all methods of an interface.
 
@@ -529,7 +537,7 @@ Below that, for every analysis and also within a single question, `crates/engine
 
 `crates/query-flow/tests/kept.rs` edits small projects at random, also between an edit and its indexing, and compares every answer with that of a new process.
 
-**Branches that exclude each other.** `crates/analysis/flow/src/facts.rs` notes for each step of a function what must hold there: below `if (mode === "a")` that `mode` is `"a"`. A path carries what it has ruled out and does not go on to a step that needs it. That covers `if (on) … if (!on) …`, the cases of a `switch` or `match`, and constants given in a call (`query-flow/src/given.rs`): `choose(Role.Viewer, full, part)` does not give back `full` if `choose` does so only for `Role.Admin`. `execution path` goes by the same facts inside a function. A path is only ruled out if
+**Branches that exclude each other.** `crates/flow/src/facts.rs` notes for each step of a function what must hold there: below `if (mode === "a")` that `mode` is `"a"`. A path carries what it has ruled out and does not go on to a step that needs it. That covers `if (on) … if (!on) …`, the cases of a `switch` or `match`, and constants given in a call (`query-flow/src/given.rs`): `choose(Role.Viewer, full, part)` does not give back `full` if `choose` does so only for `Role.Admin`. `execution path` goes by the same facts inside a function. A path is only ruled out if
 
 - the condition is about a variable, a field (`user.admin`, `opts.mode === "a"`) or whether a written-out list has the value (`k in ("a", "b")`), alone or joined by `and` and `or`, and up to 64 such facts matter in the function;
 - the variable keeps one value while the function runs: it is set once, outside loops, not by a function inside or through a pointer. For a field, nothing may change the object in between;

@@ -1,6 +1,6 @@
 //! Python, construct by construct.
 mod support;
-use aperture_analysis_flow::*;
+use aperture_flow::*;
 use aperture_lang_python::Python;
 use support::gaps;
 

@@ -14,6 +14,7 @@ pub mod drift;
 pub mod foreign;
 pub mod layers;
 pub mod offers;
+pub mod pairs;
 pub mod parameters;
 pub mod past;
 pub mod reach;
