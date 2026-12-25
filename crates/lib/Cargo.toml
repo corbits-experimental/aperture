@@ -55,6 +55,7 @@ aperture-analysis-similarity.workspace = true
 aperture-analysis-history.workspace = true
 aperture-analysis-risk.workspace = true
 aperture-analysis-review.workspace = true
+aperture-analysis-checks.workspace = true
 aperture-analysis-compose.workspace = true
 aperture-analysis-inventory.workspace = true
 aperture-analysis-reported.workspace = true

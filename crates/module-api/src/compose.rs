@@ -59,26 +59,51 @@ pub fn choose(c: Option<&Compose>, offered: impl IntoIterator<Item = String>) ->
     v
 }
 
-/// Parameters of every analysis that checks rules.
+/// Parameters of whatever answers with the findings of rules.
 pub fn rule_params(m: Manifest) -> Manifest { m.param("rule", "one rule's id, or empty for all", "").param("path", "directory or glob", "").param("limit", "rows", 200u64) }
+/// The same for a part that knows one way to write a rule. Such a part belongs
+/// to the report `rules`.
+pub fn way_params(m: Manifest) -> Manifest { rule_params(m).param("of", "the analysis whose rules to check, or empty for those of aperture.toml", "").part_of("rules") }
 type Here<'a> = Box<dyn Fn(&str) -> bool + Sync + 'a>;
 
 impl AnalysisContext<'_> {
     /// The rules of this kind that were asked for, each with where it holds.
     pub fn rules(&self, kind: impl Fn(&crate::toml_value::Rule) -> bool) -> Result<Vec<(&crate::toml_value::Rule, Here<'_>)>> {
-        let only = self.params.str("rule");
-        self.config.rules.iter().filter(|r| kind(r) && (only.is_empty() || r.id == only)).map(|r| {
+        let (only, of) = (self.params.str("rule"), self.params.str("of"));
+        let all = if of.is_empty() { &self.config.rules[..] } else { self.analyses.iter().find(|a| a.manifest().id == of).ok_or_else(|| Error::not_found(format!("analysis `{of}`")))?.rules() };
+        all.iter().filter(|r| kind(r) && (only.is_empty() || r.id == only)).map(|r| {
             let list = |v: &[String]| v.iter().map(|p| self.within(p)).collect::<Result<Vec<_>>>().map_err(|e| Error::invalid(format!("rule {}: {e}", r.id)));
             let (ok, yes, no) = (self.within(self.params.str("path"))?, list(&r.paths)?, list(&r.except)?);
             Ok((r, Box::new(move |p: &str| ok(p) && (yes.is_empty() || yes.iter().any(|f| f(p))) && !no.iter().any(|f| f(p))) as Here<'_>))
         }).collect()
     }
     pub fn shared<T: Any + Send + Sync>(&self, key: &str, make: impl FnOnce() -> Result<T>) -> Result<Arc<T>> { self.memo.get(key, make) }
+    /// What this report is made of: its parts, and theirs.
+    fn within_report(&self) -> Vec<String> {
+        let all: Vec<Manifest> = self.analyses.iter().map(|a| a.manifest()).collect();
+        let mut seen: Vec<String> = vec![self.id.into()];
+        let mut i = 0;
+        while i < seen.len() {
+            let of = seen[i].clone();
+            for id in choose(self.config.compose.get(&of), all.iter().filter(|m| m.part_of.contains(&of)).map(|m| m.id.clone())) { if !seen.contains(&id) { seen.push(id); } }
+            i += 1;
+        }
+        seen.split_off(1)
+    }
+    /// One part of this report alone, at whatever depth it stands, with those
+    /// of this report's parameters that it declares.
+    pub fn part(&self, id: &str) -> Result<Report> {
+        let parts = self.within_report();
+        let Some(a) = self.analyses.iter().map(|a| a.manifest()).find(|m| m.id == id && parts.contains(&m.id)) else { return Err(Error::not_found(format!("part `{id}` of {}; there are: {}", self.id, parts.join(", ")))) };
+        (self.run)(id, Value::Object(self.params.0.iter().filter(|(k, _)| a.params.iter().any(|p| p.name == **k)).map(|(k, v)| (k.clone(), v.clone())).collect()))
+    }
     /// Runs the parts of this report. Each gets those of this report's
     /// parameters that it declares, and `extra` on top of them.
-    pub fn parts(&self, extra: &[(&str, Value)]) -> Vec<Part> {
+    pub fn parts(&self, extra: &[(&str, Value)]) -> Vec<Part> { self.parts_of(self.id, extra) }
+    /// The same with the parts of another report.
+    pub fn parts_of(&self, report: &str, extra: &[(&str, Value)]) -> Vec<Part> {
         let all: Vec<(Manifest, bool)> = self.analyses.iter().map(|a| (a.manifest(), a.applies(self.config))).collect();
-        let ids = choose(self.config.compose.get(self.id), all.iter().filter(|m| m.0.part_of.iter().any(|p| p == self.id)).map(|m| m.0.id.clone()));
+        let ids = choose(self.config.compose.get(report), all.iter().filter(|m| m.0.part_of.iter().any(|p| p == report)).map(|m| m.0.id.clone()));
         ids.into_iter().filter_map(|id| {
             let Some((m, applies)) = all.iter().find(|m| m.0.id == id) else {
                 let e = Error::not_found(format!("analysis `{id}`; if a plugin provides it, is this project trusted?"));
@@ -94,9 +119,10 @@ impl AnalysisContext<'_> {
         }).collect()
     }
     /// One list of what all parts found, and what they had to say about it.
-    pub fn merged(&self, extra: &[(&str, Value)], keep: &dyn Fn(&Manifest, &Finding) -> bool) -> (Vec<Finding>, Vec<String>) {
+    pub fn merged(&self, extra: &[(&str, Value)], keep: &dyn Fn(&Manifest, &Finding) -> bool) -> (Vec<Finding>, Vec<String>) { self.merge(self.parts(extra), keep) }
+    pub fn merge(&self, parts: Vec<Part>, keep: &dyn Fn(&Manifest, &Finding) -> bool) -> (Vec<Finding>, Vec<String>) {
         let (mut items, mut notes) = (vec![], vec![]);
-        for p in self.parts(extra) {
+        for p in parts {
             items.extend(p.failure());
             let (Some(m), Ok(r)) = (&p.manifest, p.result) else { continue };
             let Shape::Findings { items: v } = r.shape else {

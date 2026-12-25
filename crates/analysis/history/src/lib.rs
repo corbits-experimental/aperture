@@ -14,7 +14,7 @@ fn base(id: &str, q: &str) -> Manifest { Manifest::new(id, q).history().param("c
 
 pub struct Hotspots;
 impl Analysis for Hotspots {
-    fn manifest(&self) -> Manifest { base("hotspots", "Which complicated files change most often?").param("view", "ranking or treemap", "ranking").param("limit", "rows", 30u64) }
+    fn manifest(&self) -> Manifest { base("hotspots", "Which complicated files change most often?").group("bugs").words("churn,changes most,Tornhill").param("view", "ranking or treemap", "ranking").param("limit", "rows", 30u64) }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (g, ok) = (cx.graph()?, cx.scope()?);
         let past = past(cx)?;
@@ -35,7 +35,7 @@ impl Analysis for Hotspots {
 pub struct CoChange;
 impl Analysis for CoChange {
     fn manifest(&self) -> Manifest {
-        base("co-change", "Which files change together, especially without importing each other?").param("min_together", "ignore rarer pairs", 3u64)
+        base("co-change", "Which files change together, especially without importing each other?").group("bugs").words("logical coupling,change coupling,hidden dependency").param("min_together", "ignore rarer pairs", 3u64)
             .param("max_files", "ignore commits touching more files than this", 30u64).param("hidden", "only pairs with no import between them", false).param("view", "ranking or matrix", "ranking").param("limit", "rows", 30u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
@@ -77,7 +77,7 @@ impl Analysis for CoChange {
 
 pub struct Ownership;
 impl Analysis for Ownership {
-    fn manifest(&self) -> Manifest { base("ownership", "Who changes each module, and where does one person hold all the knowledge?").param("depth", "directory depth to group by", 2u64).param("limit", "rows", 40u64) }
+    fn manifest(&self) -> Manifest { base("ownership", "Who changes each module, and where does one person hold all the knowledge?").group("bugs").words("bus factor,authors,knowledge,who wrote").param("depth", "directory depth to group by", 2u64).param("limit", "rows", 40u64) }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let ok = cx.scope()?;
         let past = past(cx)?;
@@ -113,7 +113,7 @@ impl Analysis for Ownership {
 pub struct Trend;
 impl Analysis for Trend {
     fn manifest(&self) -> Manifest {
-        Manifest::new("trend", "How did size or complexity change over history? Run a history backfill first.").history()
+        Manifest::new("trend", "How did size or complexity change over history? Run a history backfill first.").group("bugs").words("over time,growth").history()
             .param("metric", "repo.lines, repo.files, repo.symbols, repo.complexity, file.lines, file.complexity, file.changes or symbol.complexity", "repo.complexity")
             .param("series", "file path, or path#symbol; empty for repo metrics or the largest movers", "").param("limit", "lines", 8u64)
     }

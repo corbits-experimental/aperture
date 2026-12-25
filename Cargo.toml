@@ -53,6 +53,7 @@ aperture-analysis-pattern = { path = "crates/analysis/pattern" }
 aperture-analysis-similarity = { path = "crates/analysis/similarity" }
 aperture-analysis-risk = { path = "crates/analysis/risk" }
 aperture-analysis-review = { path = "crates/analysis/review" }
+aperture-analysis-checks = { path = "crates/analysis/checks" }
 aperture-analysis-compose = { path = "crates/analysis/compose" }
 aperture-analysis-history = { path = "crates/analysis/history" }
 aperture-analysis-reported = { path = "crates/analysis/reported" }

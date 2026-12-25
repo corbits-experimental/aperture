@@ -214,6 +214,14 @@ impl Service {
                 full(e.modules().limits.iter().map(|x| json!({ "name": x.name, "value": l.of(x), "default": x.default, "least": x.least, "most": x.most, "about": x.about })).collect::<Vec<_>>())
             }
             "analyses" => { a.done()?; full(e.analyses()) }
+            // The same for reading: all of them, one, or those that answer to
+            // some words.
+            "catalogue" => {
+                let name: String = a.get("name")?;
+                a.done()?;
+                let all = e.analyses();
+                Ok(Out::One(match all.iter().find(|m| m.id == name) { _ if name.is_empty() => aperture_lib::module_api::catalogue::list(&all), Some(m) => aperture_lib::module_api::catalogue::page(m), None => return Err(Error::not_found(aperture_lib::module_api::catalogue::unknown(&all, &name))) }.into()))
+            }
             "analyze" => {
                 let (n, about, p) = (a.need("analysis")?, a.opt::<String>("subject")?.filter(|s| !s.is_empty()), a.get::<Map<String, Value>>("params")?);
                 a.done()?;

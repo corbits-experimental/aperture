@@ -1,0 +1,87 @@
+id = "resource-leaks"
+question = "What is opened or started and never closed: listeners, timers, stream readers?"
+group = "quality"
+words = ["leak", "cleanup", "dispose", "unsubscribe", "addEventListener", "removeEventListener", "setInterval", "clearInterval", "releaseLock"]
+
+[[rule]]
+id = "listener-never-removed"
+severity = "note"
+message = "this listener is never removed: use `signal`, `once: true`, or removeEventListener with the same function"
+query = '''
+find `$E.addEventListener($N, $F, $$$)` x
+where not (x in (`$_.addEventListener($_, $_, { $$$, signal, $$$ })` or `$_.addEventListener($_, $_, { $$$, signal: $_, $$$ })`
+    or `$_.addEventListener($_, $_, { $$$, once: true, $$$ })` or `$_.addEventListener("abort", $$$)`))
+  and not `$E.removeEventListener($N, $F, $$$)` in (functions g where x in g)
+  and not `$E.removeEventListener($N, $F, $$$)` in (types t where x in t)
+  and not `$_.removeEventListener($N, $$$)` in (functions h where (functions g where x in g) calls h)
+'''
+[[rule.example]]
+file = "listen.ts"
+code = '''
+export function leaks(t: EventTarget, f: () => void) { t.addEventListener("x", f); } // found
+export function onceFalse(t: EventTarget, f: () => void) { t.addEventListener("x", f, { once: false }); } // found
+export function namedAbort(t: EventTarget, log: (s: string) => void) { t.addEventListener("click", () => log("abort")); } // found
+export function signalOfOther(t: EventTarget, signal: any) { t.addEventListener("g", () => { fetch("/x", { signal }); }); } // found
+export function maybeLeaks(t: EventTarget | undefined, f: any) { t?.addEventListener("n", f); } // found
+export function removesOther(t: EventTarget, f: any, k: any) { t.addEventListener("q", f); other(t, k); } // found
+function other(t: EventTarget, k: any) { t.removeEventListener("zzz", k); }
+
+export function bySignal(t: EventTarget, f: () => void, signal: AbortSignal) { t.addEventListener("x", f, {signal}); }
+export function andPassive(t: EventTarget, f: () => void, c: AbortController) { t.addEventListener("x", f, { signal: c.signal, passive: true }); }
+export function onLines(t: EventTarget, f: any, signal: AbortSignal) {
+  t.addEventListener("d", f, {
+    signal,
+  });
+}
+export function once(t: EventTarget, f: () => void) { t.addEventListener("x", f, {once:true}); }
+export function onAbort(s: AbortSignal, f: () => void) { s.addEventListener('abort', f); }
+export function returned(t: EventTarget, f: () => void) { t.addEventListener("x", f, { capture: true }); return () => t.removeEventListener("x", f, true); }
+export function maybe(t: EventTarget | undefined, f: any) { t?.addEventListener("m", f); return () => t?.removeEventListener("m", f); }
+export function closes(t: EventTarget, f: any) { t.addEventListener("p", f); return { close: () => { t.removeEventListener("p", f); } }; }
+'''
+
+[[rule]]
+id = "timer-never-cleared"
+severity = "note"
+message = "nothing clears this interval, so it runs as long as the program"
+query = '''
+find `setInterval($$$)` x
+where not data path from x to `clearInterval($$$)`
+  and not x in `return $_`
+  and not (x in `$_.$_ = $_` and `clearInterval($$$)` in (types t where x in t))
+'''
+[[rule.example]]
+file = "timer.ts"
+code = '''
+export function leaks(f: any) { setInterval(f, 10); } // found
+export function onlyLogged(f: any) { const t = setInterval(f, 10); console.log(t); } // found
+export class Kept { t: any; go(f: any) { this.t = setInterval(f, 10); } } // found
+
+export function cleared(f: any) { const t = setInterval(f, 10); return () => clearInterval(t); }
+export function handedOut(f: any) { return setInterval(f, 10); }
+export class Stops { t: any; go(f: any) { this.t = setInterval(f, 10); } stop() { clearInterval(this.t); } }
+'''
+
+[[rule]]
+id = "reader-never-released"
+severity = "note"
+message = "this reader keeps the stream locked: call releaseLock() or cancel()"
+query = '''
+find `$_.getReader()` r
+where not data path from r to (`$_.releaseLock()` or `$_.cancel($$$)`)
+  and not r in `return $_`
+  and not (r in `$_.$_ = $_` and (`$_.releaseLock()` or `$_.cancel($$$)`) in (types t where r in t))
+'''
+[[rule.example]]
+file = "read.ts"
+code = '''
+export async function leaks(s: ReadableStream) { const r = s.getReader(); return (await r.read()).value; } // found
+
+export async function released(s: ReadableStream) { const r = s.getReader(); try { return await r.read(); } finally { r.releaseLock(); } }
+export async function cancelled(s: ReadableStream) { const r = s.getReader(); await r.cancel(); }
+export function closes(s: ReadableStream) { const r = s.getReader(); return { close: () => r.releaseLock() }; }
+export function handedOut(s: ReadableStream) { return s.getReader(); }
+export class Holds { r: any; constructor(s: ReadableStream) { this.r = s.getReader(); } close() { this.r.releaseLock(); } }
+function done(r: any) { r.releaseLock(); }
+export async function byHelper(s: ReadableStream) { const r = s.getReader(); await r.read(); done(r); }
+'''

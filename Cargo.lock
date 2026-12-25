@@ -123,6 +123,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aperture-analysis-checks"
+version = "0.1.0"
+dependencies = [
+ "aperture-model",
+ "aperture-module-api",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "aperture-analysis-complexity"
 version = "0.1.0"
 dependencies = [
@@ -416,6 +426,7 @@ version = "0.1.0"
 dependencies = [
  "aperture-analysis-allocation",
  "aperture-analysis-centrality",
+ "aperture-analysis-checks",
  "aperture-analysis-complexity",
  "aperture-analysis-compose",
  "aperture-analysis-dependencies",

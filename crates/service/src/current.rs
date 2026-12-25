@@ -30,7 +30,7 @@ impl Current {
         c.renew(c.basis())?;
         Ok(c)
     }
-    fn basis(&self) -> Basis { Basis { config: std::fs::read(self.root.join("aperture.toml")).ok(), trust: trust::changed() } }
+    fn basis(&self) -> Basis { Basis { config: aperture_lib::config_text(&self.root), trust: trust::changed() } }
     pub fn call(&self, r: &Request) -> Result<Reply> {
         loop {
             let now = self.basis();

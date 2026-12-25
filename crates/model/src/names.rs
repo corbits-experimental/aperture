@@ -70,3 +70,13 @@ mod tests {
         assert!(terms("___").is_empty());
     }
 }
+/// The likeliest thing meant by a misspelt word.
+pub fn nearest<'a>(w: &str, all: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let far = |a: &str, b: &str| -> usize {
+        let (a, b): (Vec<char>, Vec<char>) = (a.to_lowercase().chars().collect(), b.to_lowercase().chars().collect());
+        let mut d: Vec<usize> = (0..=b.len()).collect();
+        for i in 1..=a.len() { let mut last = d[0]; d[0] = i; for j in 1..=b.len() { let x = (d[j] + 1).min(d[j - 1] + 1).min(last + (a[i - 1] != b[j - 1]) as usize); last = d[j]; d[j] = x; } }
+        d[b.len()]
+    };
+    all.into_iter().map(|x| (far(w, x), x)).filter(|(d, x)| *d <= 1 + x.chars().count().min(w.chars().count()) / 4).min().map(|x| x.1)
+}

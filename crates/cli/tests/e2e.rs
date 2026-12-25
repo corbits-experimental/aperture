@@ -329,6 +329,65 @@ fn an_analysis_takes_its_subject_first() {
     assert!(o.contains("Read as typescript") && o.contains("src/a.ts") && o.contains("src/b.ts"), "{o}");
 }
 
+/// Whoever does not know a name is told what there is, in words.
+#[test]
+fn what_can_be_asked_is_found() {
+    let check = "id='logs'\nquestion='Where does code log?'\nwords=['printing']\npart_of=['problems']\n[[rule]]\nid='console'\nseverity='error'\nmessage='say $M through the logger'\nquery='find `console.log($M)` x'\n[[rule.example]]\nfile='a.ts'\ncode='''\nconsole.log(1) // found\nconsole.warn(1)\n'''\n";
+    let p = P::new(&[("src/a.ts", "export function a() { return 1 }\nexport function b() { return 2 }\n"), ("logs.toml", check), ("aperture.toml", "check_files = ['logs.toml']\n")]);
+    p.git(&["init", "-q", "-b", "main"]);
+    p.commit("one");
+    let run = |a: &[&str]| p.raw(a);
+    assert!(String::from_utf8(Command::new(env!("CARGO_BIN_EXE_aperture")).output().unwrap().stdout).unwrap().contains("What did my change do?"));
+    let list = run(&["analyze"]).1;
+    // A project's own check stands in the list like any other.
+    for s in ["What did my change do?\n", "\n  cycles ", "This project's own\n  logs "] { assert!(list.contains(s), "{s}: {list}"); }
+    let page = run(&["analyze", "logs", "--help"]).1;
+    assert!(page.contains("find `console.log($M)` x") && page.contains("Part of: problems"), "{page}");
+    for (words, id) in [("which import should I cut", "cycles"), ("duplicated code", "clones"), ("cycels", "cycles"), ("dead code", "unused"), ("printing", "logs")] {
+        let (c, _, e) = run(&["analyze", words]);
+        assert!(c == 3 && e.contains(&format!("\n  {id} ")), "{words}: {e}");
+    }
+    // Rules can be tried on what they say of themselves.
+    assert!(run(&["-f", "text", "analyze", "logs", "examples=true"]).1.contains("All 1 examples hold."));
+    // An edit to the check counts at once, and its findings belong to a review.
+    std::fs::write(p.root().join("logs.toml"), check.replace("console.warn(1)", "console.warn(1) // found")).unwrap();
+    assert!(run(&["-f", "text", "analyze", "logs", "examples=true"]).1.contains("is not found, and should be: console.warn(1)"));
+    std::fs::write(p.root().join("src/a.ts"), "export function a() { console.log(1); return 1 }\nexport function c() { return 2 }\n").unwrap();
+    for part in ["problems", "logs"] { let (_, o, e) = run(&["-f", "text", "review", "--only", part]); assert!(o.contains("through the logger"), "{part}: {o}{e}"); }
+    assert!(run(&["review", "--only", "unused"]).2.contains("part `unused` of review; there are: "));
+}
+/// Every hint is a command that runs, on the answer that gave it.
+#[test]
+fn hints_can_be_followed() {
+    let p = P::new(&[("src/a.ts", "export function a(x: number) { if (x > 1) { return 1 } return 2 }\n")]);
+    p.git(&["init", "-q", "-b", "main"]);
+    p.commit("one");
+    p.git(&["checkout", "-qb", "work"]);
+    std::fs::write(p.root().join("src/a.ts"), "export function other(x: string) { return x + x }\n// two\n").unwrap();
+    p.commit("two");
+    for (args, says) in [(&["ask", "find functions f new since \"main\""][..], "changed-symbols from=main"), (&["-f", "text", "analyze", "risk"], "function-hotspots path=src/a.ts")] {
+        let (c, o, e) = p.raw(args);
+        let hint = o.lines().find_map(|l| l.strip_prefix("next: aperture ")).unwrap_or_else(|| panic!("{args:?}: {c}: {o}{e}"));
+        assert!(hint.contains(says), "{hint}");
+        // The command ends where the reason begins.
+        let next: Vec<&str> = hint.split("   ").next().unwrap().split(' ').collect();
+        assert_eq!(p.raw(&next).0, 0, "{hint}");
+    }
+    // Nothing found, nothing to follow.
+    assert!(!p.raw(&["ask", "find functions f where f.lines > 99 new since \"main\""]).1.contains("next: "));
+}
+/// More to choose from is harder to choose from. Whoever adds a command or an
+/// analysis changes these numbers, and says why.
+#[test]
+fn the_surface_has_a_budget() {
+    let p = P::new(&[("src/lib.rs", LIB)]);
+    let help = p.raw(&["--help"]).1;
+    let commands = help.split("Commands:\n").nth(1).unwrap().split("\n\n").next().unwrap().lines().filter(|l| l.starts_with("  ") && !l.starts_with("   ")).count();
+    let analyses = p.json(&["-f", "json", "analyze"]);
+    let own = analyses.as_array().unwrap().iter().filter(|m| m["part_of"].as_array().is_none_or(|v| v.is_empty())).count();
+    assert_eq!((commands, own), (36, 32));
+}
+
 struct Mcp { p: Child, i: ChildStdin, o: BufReader<ChildStdout>, n: u64 }
 impl Mcp {
     fn new(p: &P) -> Self {
@@ -355,7 +414,7 @@ fn mcp_speaks_the_protocol() {
     let p = P::new(&[("src/lib.rs", LIB)]);
     let mut m = Mcp::new(&p);
     let t = m.rpc("tools/list", json!({}));
-    assert_eq!(t["result"]["tools"].as_array().unwrap().len(), 10);
+    assert_eq!(t["result"]["tools"].as_array().unwrap().len(), 11);
     for (n, a, want) in [("outline", json!({ "path": "src/lib.rs" }), "alpha"), ("read", json!({ "target": "alpha" }), "a + 1"), ("search", json!({ "query": "overflow" }), "TODO"), ("symbol", json!({ "target": "alpha" }), "signature"), ("refs", json!({ "target": "alpha" }), "beta"),
         ("refs", json!({ "target": "alpha", "mode": "calls" }), "beta"), ("deps", json!({ "target": "src/lib.rs" }), "["), ("analyze", json!({}), "layering"), ("analyze", json!({ "analysis": "complexity" }), "alpha"), ("analyze", json!({ "analysis": "complexity", "format": "svg" }), "<svg"),
         ("annotate", json!({ "action": "add", "target": "alpha", "kind": "note", "body": "hello" }), "fresh"), ("annotate", json!({ "action": "list", "target": "alpha" }), "hello")] {

@@ -9,7 +9,7 @@ pub struct Layering;
 impl Analysis for Layering {
     fn applies(&self, c: &toml_value::Config) -> bool { !c.layers.is_empty() }
     fn manifest(&self) -> Manifest {
-        Manifest::new("layering", "Which imports break the architecture declared in aperture.toml?")
+        Manifest::new("layering", "Which imports break the architecture declared in aperture.toml?").group("structure").words("architecture rules,boundaries,forbidden import")
             .param("view", "findings, or graph for the layers as they really are", "findings")
             .param("path", "directory or glob", "").param("write_baseline", "return fingerprints to accept as the baseline", false).part_of("problems")
     }
@@ -74,7 +74,7 @@ impl Analysis for Layering {
 pub struct InferLayers;
 impl Analysis for InferLayers {
     fn manifest(&self) -> Manifest {
-        Manifest::new("infer-layers", "What layers does the code already have, ignoring cycles?").param("depth", "directory depth to group by", 2u64).param("path", "directory or glob", "")
+        Manifest::new("infer-layers", "What layers does the code already have, ignoring cycles?").group("structure").words("levels,topological order").param("depth", "directory depth to group by", 2u64).param("path", "directory or glob", "")
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let ok = cx.scope()?;

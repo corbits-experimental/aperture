@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub struct FunctionHotspots;
 impl Analysis for FunctionHotspots {
-    fn manifest(&self) -> Manifest { base("function-hotspots", "Inside the files that change most, which functions keep changing?").param("files", "how many of the most changed files to open", 15u64).param("limit", "rows", 30u64) }
+    fn manifest(&self) -> Manifest { base("function-hotspots", "Inside the files that change most, which functions keep changing?").group("bugs").words("churn of functions").param("files", "how many of the most changed files to open", 15u64).param("limit", "rows", 30u64) }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (g, ok) = (cx.graph()?, cx.scope()?);
         let past = past(cx)?;
@@ -47,7 +47,7 @@ impl Analysis for FunctionHotspots {
 
 pub struct BugOrigins;
 impl Analysis for BugOrigins {
-    fn manifest(&self) -> Manifest { base("bug-origins", "Which earlier commits introduced the bugs that later commits fixed, and where? (SZZ)").param("fixes", "how many of the latest fixes to trace", 150u64).param("limit", "rows", 25u64) }
+    fn manifest(&self) -> Manifest { base("bug-origins", "Which earlier commits introduced the bugs that later commits fixed, and where? (SZZ)").group("bugs").words("SZZ,which commit introduced").param("fixes", "how many of the latest fixes to trace", 150u64).param("limit", "rows", 25u64) }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let ok = cx.within(cx.params.str("path"))?;
         let tests = cx.tests;

@@ -8,9 +8,8 @@ use aperture_module_api::*;
 
 pub struct QueryRules { pub ask: Ask }
 impl Analysis for QueryRules {
-    fn applies(&self, c: &toml_value::Config) -> bool { c.rules.iter().any(|r| !r.query.is_empty()) }
     fn manifest(&self) -> Manifest {
-        rule_params(Manifest::new("query-rules", "What does the `query` of a [[rule]] in aperture.toml find?")).param("commits", "how much history to know", 20_000u64).part_of("rules")
+        way_params(Manifest::new("query-rules", "What does the `query` of a rule find?").group("search")).param("commits", "how much history to know", 20_000u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let limit = cx.params.usize("limit");

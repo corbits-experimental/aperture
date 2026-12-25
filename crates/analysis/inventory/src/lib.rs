@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 pub struct Inventory;
 impl Analysis for Inventory {
-    fn manifest(&self) -> Manifest { Manifest::new("inventory", "What is in this project, by language?").param("path", "directory or glob", "") }
+    fn manifest(&self) -> Manifest { Manifest::new("inventory", "What is in this project, by language?").group("project").words("languages,size,lines of code,statistics").param("path", "directory or glob", "") }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let ok = cx.scope()?;
         let mut by: BTreeMap<&str, [u64; 6]> = BTreeMap::new();
@@ -29,7 +29,7 @@ impl Analysis for Inventory {
 pub struct Unused;
 impl Analysis for Unused {
     fn manifest(&self) -> Manifest {
-        Manifest::new("unused", "Which symbols does nothing in this project use?").param("exported", "also list exported symbols, which outsiders may use", false).param("path", "directory or glob", "").param("limit", "rows", 100u64)
+        Manifest::new("unused", "Which symbols does nothing in this project use?").group("quality").words("dead code,unreferenced,remove").param("exported", "also list exported symbols, which outsiders may use", false).param("path", "directory or glob", "").param("limit", "rows", 100u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (g, ok, exported) = (cx.graph()?, cx.scope()?, cx.params.bool("exported"));
@@ -48,7 +48,7 @@ impl Analysis for Unused {
 
 pub struct Markers;
 impl Analysis for Markers {
-    fn manifest(&self) -> Manifest { Manifest::new("markers", "Where are the TODO, FIXME, HACK and SAFETY comments?").param("marker", "one marker, or empty for TODO, FIXME, HACK, XXX and BUG", "").param("path", "directory or glob", "").param("limit", "rows", 200u64).part_of("problems") }
+    fn manifest(&self) -> Manifest { Manifest::new("markers", "Where are the TODO, FIXME, HACK and SAFETY comments?").group("quality").words("TODO,FIXME,HACK,tech debt").param("marker", "one marker, or empty for TODO, FIXME, HACK, XXX and BUG", "").param("path", "directory or glob", "").param("limit", "rows", 200u64).part_of("problems") }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (ok, want) = (cx.scope()?, cx.params.str("marker"));
         let mut items = Vec::new();
@@ -68,7 +68,7 @@ impl Analysis for Markers {
 /// Every other answer rests on what this one checks.
 pub struct Doctor;
 impl Analysis for Doctor {
-    fn manifest(&self) -> Manifest { Manifest::new("doctor", "How well is this project understood: what could not be read, which imports lead nowhere, how many uses are linked?").param("path", "directory or glob", "").param("limit", "rows", 50u64) }
+    fn manifest(&self) -> Manifest { Manifest::new("doctor", "How well is this project understood: what could not be read, which imports lead nowhere, how many uses are linked?").group("project").words("index quality,unresolved imports,precision,diagnostics").param("path", "directory or glob", "").param("limit", "rows", 50u64) }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (g, ok) = (cx.graph()?, cx.scope()?);
         let mut items = Vec::new();

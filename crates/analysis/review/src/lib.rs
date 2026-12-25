@@ -18,9 +18,11 @@ fn titled(cx: &AnalysisContext, c: &Change, r: Report) -> Report { if cx.nested 
 pub struct Review;
 impl Analysis for Review {
     fn manifest(&self) -> Manifest {
-        Manifest::new("review", "What should a reviewer know about this change: its risk, what it breaks and reaches, tests to run, and what it left out?").of_change().param("commits", "history to compare with", 1000u64).param("limit", "rows per section", 20u64)
+        Manifest::new("review", "What should a reviewer know about this change: its risk, what it breaks and reaches, tests to run, and what it left out?").group("change").words("pull request,PR,diff,regression,what changed").of_change().param("commits", "history to compare with", 1000u64).param("only", "one part of it, or a part of a part, such as affected-tests or new-copies", "").param("limit", "rows of each part", 200u64).param("limit", "rows per section", 20u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
+        let only = cx.params.str("only");
+        if !only.is_empty() { return cx.part(only); }
         let c = cx.change()?;
         let title = format!("Review of {}", c.title);
         if c.all.files.is_empty() { return Ok(Report::new(title, Shape::Sections { sections: vec![] }).note("Nothing changed.")); }
@@ -33,7 +35,7 @@ impl Analysis for Review {
 /// of changes; one that does decides for itself what belongs to them.
 pub struct Problems;
 impl Analysis for Problems {
-    fn manifest(&self) -> Manifest { Manifest::new("problems", "Which problems does this change bring?").of_change().param("limit", "rows", 200u64).part_of("review") }
+    fn manifest(&self) -> Manifest { Manifest::new("problems", "Which problems does this change bring?").group("change").words("lint,violations,regressions").of_change().param("limit", "rows", 200u64).part_of("review") }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let c = cx.change()?;
         let (items, _) = cx.merged(&[("limit", 100_000.into())], &|m, f| m.takes_change() || c.touches(&f.at));

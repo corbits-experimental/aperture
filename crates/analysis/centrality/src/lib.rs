@@ -28,7 +28,7 @@ pub fn pagerank_from(edges: &[(u32, u32, f64)], damping: f64, start: &[f64]) -> 
 pub struct Centrality;
 impl Analysis for Centrality {
     fn manifest(&self) -> Manifest {
-        Manifest::new("centrality", "Which symbols or files does the rest of the code rest on? (PageRank)")
+        Manifest::new("centrality", "Which symbols or files does the rest of the code rest on? (PageRank)").group("structure").words("PageRank,most important,core code")
             .param("level", "symbols or files", "symbols").param("path", "directory or glob", "").param("limit", "rows", 30u64).param("damping", "0 to 1", 0.85)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
@@ -62,7 +62,7 @@ impl Analysis for Centrality {
 pub struct Map;
 impl Analysis for Map {
     fn manifest(&self) -> Manifest {
-        Manifest::new("map", "The most important definitions of the project, or around some code, within a budget of tokens")
+        Manifest::new("map", "The most important definitions of the project, or around some code, within a budget of tokens").group("project").words("overview,first look,summary")
             .param("budget", "about how many tokens the answer may take", 2000u64).param("focus", "what you work on: files, directories, symbol names or ids, separated by commas", "").param("path", "directory or glob", "")
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
@@ -127,7 +127,7 @@ fn label(n: &Node<'_>) -> String {
 pub struct CallCount;
 impl Analysis for CallCount {
     fn manifest(&self) -> Manifest {
-        Manifest::new("call-count", "Which functions are called from the most places in the source? (static call sites)")
+        Manifest::new("call-count", "Which functions are called from the most places in the source? (static call sites)").group("structure").words("most called,fan-in")
             .param("direction", "in (called by) or out (calls)", "in").param("view", "ranking or histogram", "ranking").param("path", "directory or glob", "").param("limit", "rows", 30u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
@@ -155,7 +155,7 @@ impl Analysis for CallCount {
 pub struct Impact;
 impl Analysis for Impact {
     fn manifest(&self) -> Manifest {
-        Manifest::new("impact", "What could break if this symbol or file changes?").param("target", "symbol or file", "").takes(Takes::Symbol).about().param("depth", "steps to follow", 5u64).param("limit", "rows", 100u64)
+        Manifest::new("impact", "What could break if this symbol or file changes?").group("structure").words("blast radius,dependents,what breaks,who depends").param("target", "symbol or file", "").takes(Takes::Symbol).about().param("depth", "steps to follow", 5u64).param("limit", "rows", 100u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let g = cx.graph()?;

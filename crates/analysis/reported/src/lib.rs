@@ -11,7 +11,7 @@ pub struct Reported;
 impl Analysis for Reported {
     fn applies(&self, c: &toml_value::Config) -> bool { !c.reports.is_empty() }
     fn manifest(&self) -> Manifest {
-        Manifest::new("reported", "What did other tools find, by the SARIF files listed as `reports` in aperture.toml?").param("file", "another SARIF file of the project", "").param("path", "directory or glob", "").param("limit", "rows", 200u64).part_of("problems")
+        Manifest::new("reported", "What did other tools find, by the SARIF files listed as `reports` in aperture.toml?").group("search").words("SARIF,ESLint,CodeQL,semgrep,other tools").param("file", "another SARIF file of the project", "").param("path", "directory or glob", "").param("limit", "rows", 200u64).part_of("problems")
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (file, ok) = (cx.params.str("file"), cx.within(cx.params.str("path"))?);

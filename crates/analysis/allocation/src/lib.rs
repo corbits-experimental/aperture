@@ -58,7 +58,7 @@ impl SyntaxAnalysis for AllocationSites {
 pub struct Allocation;
 impl Analysis for Allocation {
     fn manifest(&self) -> Manifest {
-        Manifest::new("allocation", "Which functions allocate inside loops or are called from many places? (static estimate)")
+        Manifest::new("allocation", "Which functions allocate inside loops or are called from many places? (static estimate)").group("quality").words("memory,performance,clone,heap,loop")
             .param("path", "directory or glob", "").param("limit", "rows", 30u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {

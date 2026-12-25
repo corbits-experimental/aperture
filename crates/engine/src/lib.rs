@@ -43,6 +43,8 @@ pub struct Modules {
     pub indexers: Vec<Arc<dyn Indexer>>,
     /// What `[limits]` can set, as each module declares it.
     pub limits: Vec<&'static Limit>,
+    /// See [`AnalysisContext::open`](aperture_module_api::AnalysisContext::open).
+    pub open: Option<Opener>,
 }
 const NEAR: Limit = Limit::new("lookup_symbols", 256, "Symbols whose uses are looked up in the store one by one; for more the whole graph is loaded.");
 pub const LIMITS: &[&Limit] = &[&NEAR, &state::FILE, &state::HOLD, &state::WALK_ANYWAY, &types::DEEP, &resolve::ROUNDS, &resolve::GUESSES, &history::MOVES, &query::LINE];

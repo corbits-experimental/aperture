@@ -44,10 +44,26 @@ impl std::ops::Deref for Aperture {
 
 pub fn read_config(root: &Path) -> Result<Config> {
     match std::fs::read_to_string(root.join("aperture.toml")) {
-        Ok(s) => toml::from_str(&s).map_err(|e| Error::invalid(format!("aperture.toml: {e}"))),
+        Ok(s) => {
+            let mut c: Config = toml::from_str(&s).map_err(|e| Error::invalid(format!("aperture.toml: {e}")))?;
+            for f in std::mem::take(&mut c.check_files) {
+                let t = std::fs::read_to_string(root.join(&f)).map_err(|e| Error::invalid(format!("check_files: {f}: {e}")))?;
+                c.checks.push(aperture_analysis_checks::read(&t).map_err(|e| Error::invalid(format!("{f}: {e}")))?);
+                c.check_files.push(f);
+            }
+            Ok(c)
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
         Err(e) => Err(e.into()),
     }
+}
+/// What the configuration is written in: change any of it, and the project has
+/// to be opened again.
+pub fn config_text(root: &Path) -> Option<Vec<u8>> {
+    let mut all = std::fs::read(root.join("aperture.toml")).ok()?;
+    let more = std::str::from_utf8(&all).ok().and_then(|t| toml::from_str::<Config>(t).ok()).map_or(vec![], |c| c.check_files);
+    for f in more { all.push(0); all.extend(std::fs::read(root.join(f)).unwrap_or_default()); }
+    Some(all)
 }
 /// The nearest directory above `from` that looks like a project.
 pub fn find_root(from: &Path) -> PathBuf {
@@ -66,7 +82,7 @@ pub fn query_words() -> Vec<Arc<dyn aperture_query::vocabulary::Supplier>> {
 }
 
 pub use aperture_analysis_reported::read as read_sarif;
-fn ask() -> aperture_query::Ask { aperture_query::Ask { elsewhere: Some(Arc::new(elsewhere)), suppliers: query_words() } }
+fn ask() -> aperture_query::Ask { aperture_query::Ask { suppliers: query_words() } }
 
 /// Every built-in module. Embedders can add to or remove from the result.
 pub fn modules() -> Modules {
@@ -88,7 +104,8 @@ pub fn modules() -> Modules {
             Arc::new(centrality::Centrality), Arc::new(centrality::CallCount), Arc::new(centrality::Impact), Arc::new(aperture_analysis_complexity::Complexity), Arc::new(aperture_analysis_allocation::Allocation),
             Arc::new(centrality::Map), Arc::new(structure::Communities), Arc::new(structure::Architecture), Arc::new(structure::Bridges), Arc::new(structure::Smells),
             Arc::new(structure::DirectoryCycles), Arc::new(structure::HubFiles), Arc::new(structure::HubDirectories), Arc::new(structure::UnstableDependencies), Arc::new(structure::LargeDirectories),
-            Arc::new(aperture_analysis_pattern::Find), Arc::new(aperture_analysis_pattern::Rules), Arc::new(aperture_analysis_pattern::PatternRules), Arc::new(aperture_query::QueryRules { ask: ask() }), Arc::new(aperture_analysis_reported::Reported), Arc::new(similarity::Similar), Arc::new(similarity::Clones), Arc::new(history::Hotspots), Arc::new(history::CoChange), Arc::new(history::Ownership), Arc::new(history::Trend), Arc::new(risk::Risk), Arc::new(risk::Signals), Arc::new(history::FunctionHotspots), Arc::new(history::BugOrigins),
+            Arc::new(aperture_analysis_pattern::Find), Arc::new(aperture_analysis_checks::Rules), Arc::new(aperture_analysis_pattern::PatternRules), Arc::new(aperture_query::QueryRules { ask: ask() }), Arc::new(aperture_analysis_reported::Reported), Arc::new(similarity::Similar), Arc::new(similarity::Clones), Arc::new(history::Hotspots), Arc::new(history::CoChange), Arc::new(history::Ownership), Arc::new(history::Trend), Arc::new(risk::Risk), Arc::new(risk::Signals), Arc::new(history::FunctionHotspots), Arc::new(history::BugOrigins),
+            Arc::new(aperture_analysis_checks::ready("resource-leaks")), Arc::new(aperture_analysis_checks::ready("stale-abort-check")),
             // Reports list their parts in this order.
             Arc::new(review::Review), Arc::new(risk::ChangeRisk), Arc::new(review::ChangedSymbols), Arc::new(review::ApiChanges), Arc::new(review::Problems), Arc::new(review::ChangeReach), Arc::new(review::AffectedTests), Arc::new(review::UntestedChanges), Arc::new(history::LeftOut),
             Arc::new(review::ComplexityGrew), Arc::new(review::NewCopies), Arc::new(review::MergeConflicts),
@@ -102,6 +119,7 @@ pub fn modules() -> Modules {
         extensions: vec![],
         indexers: vec![],
         limits: limits(),
+        open: Some(elsewhere),
     }
 }
 /// What `[limits]` can set, collected from every crate that declares some.
@@ -119,8 +137,8 @@ pub fn limits() -> Vec<&'static Limit> {
     all
 }
 /// Open a project of these files in memory, to look something up in it.
-fn elsewhere(files: Vec<(String, Vec<u8>)>, config: &Config, work: aperture_query::ask::Work) -> Result<()> {
-    struct Once(std::sync::Mutex<Option<aperture_query::ask::Work>>);
+fn elsewhere(files: Vec<(String, Vec<u8>)>, config: &Config, work: aperture_module_api::Work) -> Result<()> {
+    struct Once(std::sync::Mutex<Option<aperture_module_api::Work>>);
     impl aperture_module_api::Analysis for Once {
         fn manifest(&self) -> aperture_module_api::Manifest { aperture_module_api::Manifest::new("elsewhere", "") }
         fn run(&self, cx: &aperture_module_api::AnalysisContext) -> Result<Report> {
@@ -132,8 +150,12 @@ fn elsewhere(files: Vec<(String, Vec<u8>)>, config: &Config, work: aperture_quer
     for (p, t) in files { let p = d.path().join(p); if let Some(up) = p.parent() { std::fs::create_dir_all(up)?; } std::fs::write(p, t)?; }
     let mut m = modules();
     m.analyses.push(Arc::new(Once(std::sync::Mutex::new(Some(work)))));
-    // The files that the project leaves out were left out then as well.
-    let ap = Aperture::with(d.path(), Config { limits: config.limits.clone(), ignore: config.ignore.clone(), tests: config.tests.clone(), ..Default::default() }, m, memory_stores(d.path()))?;
+    // All that decides how code is read and judged is as it is in the
+    // project. What other programs bring stays there.
+    let mut config = Config { store: Default::default(), plugins: vec![], indexers: vec![], reports: vec![], ..config.clone() };
+    let ours: Vec<String> = m.analyses.iter().map(|a| a.manifest().id).chain(config.compose.keys().cloned()).chain(config.checks.iter().map(|c| c.id.clone())).collect();
+    config.defaults.retain(|id, _| ours.contains(id));
+    let ap = Aperture::with(d.path(), config, m, memory_stores(d.path()))?;
     ap.refresh()?;
     ap.analyze("elsewhere", &Default::default()).map(|_| ())
 }
@@ -144,6 +166,10 @@ fn configure(m: &mut Modules, c: &Config) -> Result<()> {
         let taken = if x.of_files() { m.file_signals.iter().any(|y| y.info().id == s.id) } else { m.change_signals.iter().any(|y| y.info().id == s.id) };
         if taken { return Err(Error::invalid(format!("[[signal]] {}: a signal of this name exists", s.id))); }
         if x.of_files() { m.file_signals.push(x); } else { m.change_signals.push(x); }
+    }
+    for x in &c.checks {
+        if m.analyses.iter().any(|a| a.manifest().id == x.id) { return Err(Error::invalid(format!("check {}: an analysis of this name exists", x.id))); }
+        m.analyses.push(Arc::new(aperture_analysis_checks::Check::new(x.clone())?));
     }
     for (id, x) in &c.compose {
         if m.analyses.iter().any(|a| a.manifest().id == *id) { continue; }

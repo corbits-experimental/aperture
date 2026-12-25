@@ -108,7 +108,7 @@ const METRICS: [&str; 5] = ["complexity", "cognitive", "nesting", "parameters", 
 pub struct Complexity;
 impl Analysis for Complexity {
     fn manifest(&self) -> Manifest {
-        Manifest::new("complexity", "Which functions are hardest to test and follow, and how is complexity spread?")
+        Manifest::new("complexity", "Which functions are hardest to test and follow, and how is complexity spread?").group("quality").words("cognitive,cyclomatic,hard to read,refactor,long function")
             .param("metric", "complexity, cognitive, nesting, parameters or lines", "complexity")
             .param("view", "ranking, histogram or treemap", "ranking")
             .param("path", "directory or glob", "").param("limit", "rows", 30u64)

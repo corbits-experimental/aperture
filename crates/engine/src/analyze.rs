@@ -38,8 +38,7 @@ impl Engine {
     fn analyze_within(&self, id: &str, params: &Map<String, Value>, outer: &[&str], memo: &Memo) -> Result<Report> {
         if outer.contains(&id) { return Err(Error::invalid(format!("`{id}` contains itself: {} → {id}", outer.join(" → ")))); }
         let a = self.modules.analyses.iter().find(|a| a.manifest().id == id).ok_or_else(|| {
-            let known: Vec<String> = self.modules.analyses.iter().map(|a| a.manifest().id).collect();
-            Error::not_found(format!("analysis `{id}`; available: {}", known.join(", ")))
+            Error::not_found(catalogue::unknown(&self.analyses(), id))
         })?;
         let m = a.manifest();
         if m.needs_history && self.stores.vcs.as_ref().is_none_or(|v| !matches!(v.head(), Ok(Some(_)))) {
@@ -53,10 +52,13 @@ impl Engine {
         let mut params = Params::build(&m, &given)?;
         self.look_up(&m, &mut params)?;
         let graph = || Ok(memo.get("graph", || self.code_graph())?.as_ref().clone());
-        a.run(&AnalysisContext { id, nested: !outer.is_empty(), analyses: &self.modules.analyses, file_signals: &self.modules.file_signals, change_signals: &self.modules.change_signals, tests: &self.tests, memo,
+        let mut r = a.run(&AnalysisContext { id, nested: !outer.is_empty(), analyses: &self.modules.analyses, file_signals: &self.modules.file_signals, change_signals: &self.modules.change_signals, tests: &self.tests, memo,
             // One graph for the whole request, also if an edit arrives meanwhile.
             load_graph: &graph, load_kept: &|| Ok(self.kept(&graph()?)), files: &files, config: &self.config, vcs: self.stores.vcs.as_deref(), metrics: self.stores.metrics.as_deref(), params,
-            run: &|id, p| self.analyze_within(id, p.as_object().unwrap_or(&Map::new()), &stack, memo), changes: &|a, b| self.changes(a, b) })
+            run: &|id, p| self.analyze_within(id, p.as_object().unwrap_or(&Map::new()), &stack, memo), changes: &|a, b| self.changes(a, b), open: &|files, work| self.modules.open.ok_or_else(|| Error::invalid("other files cannot be opened here"))?(files, &self.config, work) })?;
+        // A part leaves the last word to its report.
+        if !outer.is_empty() { r.next = None; }
+        Ok(r)
     }
     /// The same, with what it is about given without a name.
     pub fn analyze_about(&self, id: &str, subject: &str, params: &Map<String, Value>) -> Result<Report> {

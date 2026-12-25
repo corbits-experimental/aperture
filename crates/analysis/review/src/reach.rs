@@ -22,7 +22,7 @@ fn reach(cx: &AnalysisContext) -> Result<Arc<Reach>> {
 
 pub struct ChangedSymbols;
 impl Analysis for ChangedSymbols {
-    fn manifest(&self) -> Manifest { Manifest::new("changed-symbols", "Which functions and types did this change touch, and how much depends on each?").of_change().param("limit", "rows", 200u64).part_of("review") }
+    fn manifest(&self) -> Manifest { Manifest::new("changed-symbols", "Which functions and types did this change touch, and how much depends on each?").group("change").words("diff,moved,renamed,touched").of_change().param("limit", "rows", 200u64).part_of("review") }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (c, g, limit) = (cx.change()?, cx.graph()?, cx.params.usize("limit"));
         let at: Vec<Option<usize>> = c.all.symbols.iter().map(|s| s.id.and_then(|i| g.idx(i))).collect();
@@ -38,7 +38,7 @@ impl Analysis for ChangedSymbols {
 /// Files that depend on the change without being part of it.
 pub struct ChangeReach;
 impl Analysis for ChangeReach {
-    fn manifest(&self) -> Manifest { Manifest::new("change-reach", "Which other files depend on what this change touches?").of_change().param("limit", "rows", 200u64).part_of("review") }
+    fn manifest(&self) -> Manifest { Manifest::new("change-reach", "Which other files depend on what this change touches?").group("change").words("blast radius,downstream").of_change().param("limit", "rows", 200u64).part_of("review") }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let r = reach(cx)?;
         let g = &r.g;
@@ -59,7 +59,7 @@ impl Analysis for ChangeReach {
 /// Test files, nearest first; then those that only import what changed.
 pub struct AffectedTests;
 impl Analysis for AffectedTests {
-    fn manifest(&self) -> Manifest { Manifest::new("affected-tests", "Which tests should run for this change?").of_change().param("limit", "rows", 200u64).part_of("review") }
+    fn manifest(&self) -> Manifest { Manifest::new("affected-tests", "Which tests should run for this change?").group("change").words("which tests to run,test selection").of_change().param("limit", "rows", 200u64).part_of("review") }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (r, t) = (reach(cx)?, cx.tests);
         let g = &r.g;
@@ -85,7 +85,7 @@ impl Analysis for AffectedTests {
 
 pub struct UntestedChanges;
 impl Analysis for UntestedChanges {
-    fn manifest(&self) -> Manifest { Manifest::new("untested-changes", "Which changed functions does no test reach?").of_change().param("limit", "rows", 200u64).part_of("review") }
+    fn manifest(&self) -> Manifest { Manifest::new("untested-changes", "Which changed functions does no test reach?").group("change").words("coverage gap,missing tests").of_change().param("limit", "rows", 200u64).part_of("review") }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (c, g, limit) = (cx.change()?, cx.graph()?, cx.params.usize("limit"));
         let title = "Changed without a test";
@@ -103,7 +103,7 @@ impl Analysis for UntestedChanges {
 
 pub struct Untested;
 impl Analysis for Untested {
-    fn manifest(&self) -> Manifest { Manifest::new("untested", "Which complicated or widely used functions does no test reach?").param("path", "directory or glob", "").param("limit", "rows", 40u64) }
+    fn manifest(&self) -> Manifest { Manifest::new("untested", "Which complicated or widely used functions does no test reach?").group("quality").words("coverage,missing tests").param("path", "directory or glob", "").param("limit", "rows", 40u64) }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (g, ok) = (cx.graph()?, cx.scope()?);
         if !g.nodes().any(|(_, n)| matches!(n.kind, NodeKind::Symbol | NodeKind::File) && cx.tests.symbol(&n)) { return Err(Error::not_found("tests in this project")); }

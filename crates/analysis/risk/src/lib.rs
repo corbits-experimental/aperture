@@ -70,7 +70,7 @@ fn formula(columns: &[Column]) -> String { columns.iter().filter(|c| c.weight > 
 pub struct Risk;
 impl Analysis for Risk {
     fn manifest(&self) -> Manifest {
-        Manifest::new("risk", "Which files are most likely to have bugs, by signals such as how much they changed lately and how large they are?").history().param("commits", "how far back to look", 1000u64).param("path", "directory or glob", "")
+        Manifest::new("risk", "Which files are most likely to have bugs, by signals such as how much they changed lately and how large they are?").group("bugs").words("defect prediction,bug prone,fragile files").history().param("commits", "how far back to look", 1000u64).param("path", "directory or glob", "")
             .param("tests", "include test files", false).param("limit", "rows", 30u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
@@ -83,9 +83,11 @@ impl Analysis for Risk {
         if !columns.iter().any(|c| c.weight > 0.0) { return Err(Error::invalid(missing.join(" "))); }
         let score = scores(&columns, files.len(), 0..files.len());
         let items = files.iter().enumerate().filter(|(i, _)| !score[*i].is_nan()).map(|(i, f)| RankItem { label: f.node.path().to_string(), value: thousandths(score[i]), at: location(&f.node), extra: columns.iter().map(|c| (c.info.id.clone(), number(c.values[i]))).collect() });
+        let top = files.iter().enumerate().filter(|(i, _)| !score[*i].is_nan()).max_by(|a, b| score[a.0].total_cmp(&score[b.0])).map(|(_, f)| f.node.path().to_string());
         let mut r = Report::ranking("Files by risk", "score", items, cx.params.usize("limit")).note("Where are bugs likely next? Files are ranked against each other, so do not compare scores between versions.").note(format!("score = mean rank among this project's changed files, 0 to 1, by: {}. Other columns are shown for context; `aperture analyze signals` explains them.", formula(&columns)))
             .note(format!("{} commits considered. A reason to look closer, not a verdict.", past.log.len()));
         r.notes.extend(missing);
+        if let Some(p) = top { r = r.next("function-hotspots", &[("path", &p)], "shows which functions of the first file keep changing"); }
         Ok(r)
     }
 }
@@ -93,7 +95,7 @@ impl Analysis for Risk {
 pub struct ChangeRisk;
 impl Analysis for ChangeRisk {
     fn manifest(&self) -> Manifest {
-        Manifest::new("change-risk", "How risky is this change compared with the project's earlier ones, and why? Or which past commits were the riskiest?").of_change().param("commits", "history to compare with", 1000u64)
+        Manifest::new("change-risk", "How risky is this change compared with the project's earlier ones, and why? Or which past commits were the riskiest?").group("change").words("risky commit").of_change().param("commits", "history to compare with", 1000u64)
             .param("view", "change, or commits to rank the past ones", "change").param("limit", "rows", 30u64).part_of("review")
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
@@ -138,7 +140,7 @@ impl Analysis for ChangeRisk {
 
 pub struct Signals;
 impl Analysis for Signals {
-    fn manifest(&self) -> Manifest { Manifest::new("signals", "What are the risk scores made of, and what else could they use?") }
+    fn manifest(&self) -> Manifest { Manifest::new("signals", "What are the risk scores made of, and what else could they use?").group("bugs").words("weights,what the score is made of") }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let mut rows = vec![];
         let mut add = |report: &str, infos: Vec<SignalInfo>| {

@@ -7,7 +7,8 @@
 
 use crate::plan::Op;
 use aperture_model::Limit;
-use crate::words::{Was, Words, nearest, proper};
+use crate::words::{Was, Words, proper};
+use aperture_model::nearest;
 
 /// Where something is written. Two trees are equal wherever they stand.
 #[derive(Clone, Copy, Debug, Default)]

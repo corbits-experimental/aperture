@@ -40,7 +40,7 @@ fn breaks(t: &Tests, g: &CodeGraph, c: &Change, limit: usize) -> Report {
 
 pub struct ApiChanges;
 impl Analysis for ApiChanges {
-    fn manifest(&self) -> Manifest { Manifest::new("api-changes", "Which exported symbols did this change remove, rename, move or give another signature?").of_change().param("limit", "rows", 200u64).part_of("review") }
+    fn manifest(&self) -> Manifest { Manifest::new("api-changes", "Which exported symbols did this change remove, rename, move or give another signature?").group("change").words("breaking change,removed export,signature,semver").of_change().param("limit", "rows", 200u64).part_of("review") }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (c, g) = (cx.change()?, cx.graph()?);
         Ok(titled(cx, &c, breaks(cx.tests, &g, &c, cx.params.usize("limit"))))

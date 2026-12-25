@@ -70,6 +70,7 @@ pub(crate) fn range(b: &Bucket) -> String {
 fn footer(r: &Report) -> Vec<String> {
     let mut v = r.notes.clone();
     if r.omitted > 0 { v.push(format!("{} more not shown.", r.omitted)); }
+    v.extend(r.next.iter().map(|n| n.to_string()));
     v
 }
 

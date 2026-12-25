@@ -10,7 +10,7 @@ use std::sync::Arc;
 pub struct Smells;
 impl Analysis for Smells {
     fn manifest(&self) -> Manifest {
-        Manifest::new("smells", "Where is the architecture strained: cycles between directories, hubs, dependencies on less stable code, and oversized directories?").param("path", "directory or glob", "").param("limit", "rows", 60u64)
+        Manifest::new("smells", "Where is the architecture strained: cycles between directories, hubs, dependencies on less stable code, and oversized directories?").group("structure").words("architecture smells,design problems").param("path", "directory or glob", "").param("limit", "rows", 60u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (items, notes) = cx.merged(&[("limit", 100_000.into())], &|_, _| true);
@@ -42,7 +42,7 @@ fn dirs_of(cx: &AnalysisContext, path: &str) -> Result<Arc<BTreeMap<String, Dir>
         Ok(dirs)
     })
 }
-fn smell(id: &str, q: &str) -> Manifest { Manifest::new(id, q).param("path", "directory or glob", "").param("limit", "rows", 60u64).part_of("smells") }
+fn smell(id: &str, q: &str) -> Manifest { Manifest::new(id, q).group("structure").param("path", "directory or glob", "").param("limit", "rows", 60u64).part_of("smells") }
 fn finding(rule: &str, severity: Severity, at: Location, name: &str, message: String) -> Finding { Finding::new(rule, severity, at, message, format!("{:016x}", stable_hash_parts(&[rule, name]))) }
 /// Limits come from the project itself, with floors for small ones.
 fn high(v: impl Iterator<Item = usize>, floor: usize) -> usize { let mut v: Vec<usize> = v.collect(); v.sort_unstable(); v.get(v.len() * 95 / 100).copied().unwrap_or(0).max(floor) }

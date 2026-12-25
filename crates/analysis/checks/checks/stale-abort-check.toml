@@ -1,0 +1,29 @@
+id = "stale-abort-check"
+question = "Where is an abort signal checked, then awaited past, and only then listened to?"
+group = "quality"
+words = ["abort", "signal", "race", "await", "stale check"]
+
+[[rule]]
+id = "stale-abort-check"
+severity = "note"
+message = "the signal may have been aborted during `$a`, and then this listener never runs: check `aborted` again"
+query = '''
+find `$S.addEventListener("abort", $$$)` u, `await $_` a
+where execution path from (`$S.aborted` or `$S.throwIfAborted()`) to a
+  and execution path from a to u avoiding (`$S.aborted` or `$S.throwIfAborted()` or `$_($S)`)
+  and execution path from u to exit avoiding (`$S.aborted` or `$S.throwIfAborted()`)
+'''
+[[rule.example]]
+file = "stale.ts"
+code = '''
+declare function load(): Promise<void>;
+export async function single(signal: AbortSignal, h: any) { if (signal.aborted) return; await load(); signal.addEventListener('abort', h); } // found
+export async function optional(signal: AbortSignal | undefined, h: any) { if (signal?.aborted) return; await load(); signal?.addEventListener("abort", h); } // found
+export async function property(o: { signal: AbortSignal }, h: any) { if (o.signal.aborted) return; await load(); o.signal.addEventListener("abort", h); } // found
+
+export async function neverChecked(signal: AbortSignal, h: any) { await load(); signal.addEventListener("abort", h); }
+export async function otherSignal(signal: AbortSignal, other: AbortSignal, h: any) { if (other.aborted) return; await load(); signal.addEventListener("abort", h); }
+export async function checkedAgain(signal: AbortSignal, h: any) { if (signal.aborted) return; await load(); if (signal.aborted) return; signal.addEventListener("abort", h); }
+export async function byHelper(signal: AbortSignal, h: any) { if (signal.aborted) return; await load(); throwIfAborted(signal); signal.addEventListener("abort", h); }
+function throwIfAborted(s: AbortSignal) { if (s.aborted) throw s.reason; }
+'''

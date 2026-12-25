@@ -7,7 +7,7 @@ use aperture_store_api::ChangeKind;
 use rayon::prelude::*;
 use std::collections::BTreeSet;
 
-fn check(id: &str, q: &str) -> Manifest { Manifest::new(id, q).of_change().param("limit", "rows", 200u64).part_of("problems") }
+fn check(id: &str, q: &str) -> Manifest { Manifest::new(id, q).group("change").of_change().param("limit", "rows", 200u64).part_of("problems") }
 
 pub struct ComplexityGrew;
 impl Analysis for ComplexityGrew {

@@ -102,7 +102,7 @@ pub fn modularity(links: &[(u32, u32, f64)], of: &[u32]) -> f64 {
 pub struct Communities;
 impl Analysis for Communities {
     fn manifest(&self) -> Manifest {
-        Manifest::new("communities", "Which files really belong together, whatever their directories say, and which files sit in the wrong place?")
+        Manifest::new("communities", "Which files really belong together, whatever their directories say, and which files sit in the wrong place?").group("structure").words("clusters,modules,Louvain,misplaced file")
             .param("path", "directory or glob", "").param("tests", "include test files", false).param("resolution", "above 1 gives more, smaller groups", 1.0).param("limit", "rows per section", 30u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
@@ -189,7 +189,7 @@ fn turned(adj: &Adjacency) -> Adjacency {
 pub struct Architecture;
 impl Analysis for Architecture {
     fn manifest(&self) -> Manifest {
-        Manifest::new("architecture", "How far does a change spread on average, how large is the cyclic core, and which files are core, shared, control or peripheral?")
+        Manifest::new("architecture", "How far does a change spread on average, how large is the cyclic core, and which files are core, shared, control or peripheral?").group("structure").words("propagation cost,core periphery")
             .param("path", "directory or glob", "").param("tests", "include test files", false).param("limit", "rows", 25u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
@@ -260,7 +260,7 @@ pub const LIMITS: &[&Limit] = &[&STARTS];
 pub struct Bridges;
 impl Analysis for Bridges {
     fn manifest(&self) -> Manifest {
-        Manifest::new("bridges", "Which files connect parts of the project that otherwise have little to do with each other? (betweenness)")
+        Manifest::new("bridges", "Which files connect parts of the project that otherwise have little to do with each other? (betweenness)").group("structure").words("betweenness,bottleneck,connector")
             .param("path", "directory or glob", "").param("tests", "include test files", false).param("limit", "rows", 25u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {

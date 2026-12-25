@@ -9,6 +9,7 @@ use std::sync::Arc;
 pub use tree_sitter;
 
 mod change;
+pub mod catalogue;
 mod compose;
 pub mod flow;
 mod signal;
@@ -232,6 +233,16 @@ pub struct Manifest {
     pub version: u32,
     /// The question it answers.
     pub question: String,
+    /// Which of the [`catalogue::GROUPS`] it stands in; one of its own if this
+    /// is another word, and `own` if empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
+    /// Other words that people look for it by.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<String>,
+    /// More about it, for whoever asks: the rules of a check, for example.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub details: String,
     #[serde(default)]
     pub params: Vec<Param>,
     /// The parameter that a value without a name is for, as in `analyze
@@ -254,7 +265,7 @@ pub struct Manifest {
 }
 impl Manifest {
     pub fn new(id: &str, question: &str) -> Self {
-        Manifest { id: id.into(), version: 1, question: question.into(), params: vec![], subject: String::new(), needs_history: false, reads: vec![], needs: Default::default(), part_of: vec![] }
+        Manifest { id: id.into(), version: 1, question: question.into(), group: String::new(), words: vec![], details: String::new(), params: vec![], subject: String::new(), needs_history: false, reads: vec![], needs: Default::default(), part_of: vec![] }
     }
     pub fn param(mut self, name: &str, help: &str, default: impl Into<Value>) -> Self {
         self.params.push(Param { name: name.into(), help: help.into(), default: default.into(), takes: Takes::Text });
@@ -275,6 +286,15 @@ impl Manifest {
     pub fn subject(&self) -> Option<&Param> {
         let named = |n: &str| self.params.iter().find(|p| p.name == n);
         if self.subject.is_empty() { named("path").or_else(|| named("from")) } else { named(&self.subject) }
+    }
+    pub fn group(mut self, g: &str) -> Self {
+        self.group = g.into();
+        self
+    }
+    /// Other words for it, with commas between them.
+    pub fn words(mut self, w: &str) -> Self {
+        self.words = w.split(',').map(String::from).collect();
+        self
     }
     pub fn part_of(mut self, report: &str) -> Self {
         self.part_of.push(report.into());
@@ -313,7 +333,17 @@ pub struct AnalysisContext<'a> {
     /// Symbols and files changed since a revision, up to another or to the
     /// working tree.
     pub changes: &'a (dyn Fn(&str, Option<&str>) -> Result<Changes> + Sync),
+    /// Opens other files as a project of their own, set up like this one, only
+    /// to do this work there: an older version, or the examples of a rule.
+    pub open: &'a (dyn Fn(OtherFiles, Work) -> Result<()> + Sync),
 }
+/// Paths in the project, and what is in them.
+pub type OtherFiles = Vec<(String, Vec<u8>)>;
+/// What to do in a project that is opened for it.
+pub type Work = Box<dyn FnOnce(&AnalysisContext) -> Result<()> + Send>;
+/// Opens these files with this configuration in memory. Whoever puts the
+/// modules together knows how.
+pub type Opener = fn(OtherFiles, &toml_value::Config, Work) -> Result<()>;
 #[derive(Clone, Debug, Default)]
 pub struct Changes { pub files: Vec<aperture_store_api::FileChange>, pub symbols: Vec<SymbolChange> }
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -491,6 +521,9 @@ pub trait Analysis: Send + Sync {
     /// Has the project configured what this needs? If not, reports leave it
     /// out.
     fn applies(&self, _config: &toml_value::Config) -> bool { true }
+    /// Rules that it brings, for whoever knows how to check one; see
+    /// [`AnalysisContext::rules`].
+    fn rules(&self) -> &[toml_value::Rule] { &[] }
 }
 
 pub trait Renderer: Send + Sync {
@@ -523,6 +556,11 @@ pub mod toml_value {
         pub plugins: Vec<Plugin>,
         #[serde(rename = "rule")]
         pub rules: Vec<Rule>,
+        /// Rules under one name, as an analysis.
+        #[serde(rename = "check")]
+        pub checks: Vec<Check>,
+        /// Files that each hold one more such check, to share between projects.
+        pub check_files: Vec<String>,
         #[serde(rename = "indexer")]
         pub indexers: Vec<IndexerConfig>,
         pub precise: Precise,
@@ -582,6 +620,33 @@ pub mod toml_value {
     #[derive(Clone, Debug, Default, Serialize, Deserialize)]
     #[serde(default, deny_unknown_fields)]
     pub struct TestFiles { pub paths: Vec<String>, pub except: Vec<String> }
+    /// Rules that answer one question together: `analyze ID`.
+    #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Check {
+        pub id: String,
+        pub question: String,
+        /// See [`super::Manifest::group`].
+        #[serde(default)]
+        pub group: String,
+        /// Other words for it, to be found by.
+        #[serde(default)]
+        pub words: Vec<String>,
+        /// Reports that include it, such as `problems`.
+        #[serde(default)]
+        pub part_of: Vec<String>,
+        #[serde(rename = "rule")]
+        pub rules: Vec<Rule>,
+    }
+    /// Code to try a rule on. What it must find ends in the comment `found`;
+    /// it must find nothing else.
+    #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Example {
+        /// Its name says the language, and has to be within the rule's `paths`.
+        pub file: String,
+        pub code: String,
+    }
     /// Code that should not appear, or should be looked at.
     #[derive(Clone, Debug, Default, Serialize, Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -614,6 +679,8 @@ pub mod toml_value {
         pub has: String,
         #[serde(default)]
         pub not_has: String,
+        #[serde(default, rename = "example", skip_serializing_if = "Vec::is_empty")]
+        pub examples: Vec<Example>,
     }
     impl Rule {
         /// How bad it is, if the rule is written as it should be.

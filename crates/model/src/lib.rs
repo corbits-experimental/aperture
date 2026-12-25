@@ -8,6 +8,7 @@ pub mod graph;
 pub mod id;
 pub mod limits;
 pub mod names;
+pub use names::nearest;
 pub mod report;
 pub mod sheet;
 

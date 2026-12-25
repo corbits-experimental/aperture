@@ -93,6 +93,27 @@ pub struct Report {
     pub omitted: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// The one question that this answer raises, if a fact in it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<Next>,
+}
+/// An analysis worth running after this one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Next {
+    pub analysis: String,
+    #[serde(default)]
+    pub params: serde_json::Map<String, Value>,
+    pub why: String,
+}
+impl std::fmt::Display for Next {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "next: aperture analyze {}", self.analysis)?;
+        for (k, v) in &self.params {
+            let v = v.as_str().map_or(v.to_string(), str::to_string);
+            if v.chars().all(|c| c.is_alphanumeric() || "-_./:@~^".contains(c)) { write!(f, " {k}={v}")? } else { write!(f, " '{k}={}'", v.replace('\'', "'\\''"))? }
+        }
+        write!(f, "   {}", self.why)
+    }
 }
 impl Location { pub fn of(path: impl Into<String>, line: u32) -> Self { Location { id: None, path: path.into(), line } } }
 /// The first of all items in this order, and how many others there are.
@@ -105,7 +126,11 @@ fn first<T>(items: impl IntoIterator<Item = T>, limit: usize, order: impl Fn(&T,
 }
 impl Report {
     pub fn new(title: impl Into<String>, shape: Shape) -> Self {
-        Report { title: title.into(), shape, omitted: 0, notes: vec![] }
+        Report { title: title.into(), shape, omitted: 0, notes: vec![], next: None }
+    }
+    pub fn next(mut self, analysis: &str, params: &[(&str, &str)], why: &str) -> Self {
+        self.next = Some(Next { analysis: analysis.into(), params: params.iter().map(|(k, v)| (k.to_string(), (*v).into())).collect(), why: why.into() });
+        self
     }
     pub fn note(mut self, n: impl Into<String>) -> Self {
         self.notes.push(n.into());

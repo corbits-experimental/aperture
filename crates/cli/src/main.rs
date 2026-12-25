@@ -99,8 +99,8 @@ enum Cmd {
     /// reaches, tests to run, and what it left out
     Review { /// Compare with the point where work left this revision, such as main; without it, uncommitted changes or the last commit
         from: Option<String>, /// Up to this revision instead of the files as they are now
-        to: Option<String>, /// Only this part: affected-tests or api-changes
-        #[arg(long, value_parser = ["affected-tests", "api-changes"])] only: Option<String>, /// Exit with 4 if there are warnings or errors
+        to: Option<String>, /// Only this part, or a part of a part, such as affected-tests, api-changes or new-copies
+        #[arg(long)] only: Option<String>, /// Exit with 4 if there are warnings or errors
         #[arg(long)] check: bool },
     /// The most important definitions, or those around some code
     Map { /// Files, directories or symbols you work on
@@ -108,8 +108,13 @@ enum Cmd {
         #[arg(short, long, default_value_t = 2000)] budget: u64, #[arg(short, long)] path: Option<String> },
     /// Record metrics for past commits, for `analyze trend`
     Backfill { #[arg(long, default_value_t = 1000)] commits: u64 },
-    /// Run an analysis; without a name, list them
-    Analyze { analysis: Option<String>, /// What it is about, such as a directory, then name=value
+    /// Run an analysis; without a name, list them. `analyze NAME --help` says
+    /// what one takes
+    #[command(disable_help_flag = true)]
+    Analyze { /// What this command or one analysis takes
+        #[arg(short, long)] help: bool,
+        /// Its name, or words that say what you look for
+        analysis: Option<String>, /// What it is about, such as a directory, then name=value
         params: Vec<String>, /// Exit with 4 if there are warnings or errors; notes do not count
         #[arg(long)] check: bool },
     /// Ask in Aperture's own query language (experimental); without a query,
@@ -189,8 +194,8 @@ fn run(cli: Cli) -> Result<u8, Error> {
         Cmd::Review { from, to, only, check: c } => {
             check = *c;
             let mut m = Map::new();
-            for (k, v) in [("from", json!(from)), ("to", json!(to)), ("limit", json!(cli.limit))] { if !v.is_null() { m.insert(k.into(), v); } }
-            ("analyze", json!({ "analysis": only.as_deref().unwrap_or("review"), "params": m }))
+            for (k, v) in [("from", json!(from)), ("to", json!(to)), ("only", json!(only)), ("limit", json!(cli.limit))] { if !v.is_null() { m.insert(k.into(), v); } }
+            ("analyze", json!({ "analysis": "review", "params": m }))
         }
         Cmd::Map { focus, budget, path } => ("analyze", json!({ "analysis": "map", "params": { "focus": focus.iter().map(|f| p(f)).collect::<Vec<_>>().join(","), "budget": budget, "path": path.clone().unwrap_or_default() } })),
         Cmd::Goto { at } => ("goto", json!({ "at": p(at) })),
@@ -210,8 +215,10 @@ fn run(cli: Cli) -> Result<u8, Error> {
         Cmd::Diff { from, to } => ("diff", json!({ "from": from, "to": to })),
         Cmd::Backfill { commits } => ("backfill", json!({ "commits": commits })),
         Cmd::Limits => ("limits", json!({})),
+        Cmd::Analyze { analysis: None, .. } if cli.format.is_none() && !cli.bare => ("catalogue", json!({})),
         Cmd::Analyze { analysis: None, .. } => ("analyses", json!({})),
-        Cmd::Analyze { analysis, params, check: c } => {
+        Cmd::Analyze { analysis, help: true, .. } => ("catalogue", json!({ "name": analysis })),
+        Cmd::Analyze { analysis, params, check: c, .. } => {
             check = *c;
             // What stands before the first `name=` has no name of its own.
             let named = |a: &str| a.split_once('=').is_some_and(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
@@ -245,6 +252,10 @@ fn run(cli: Cli) -> Result<u8, Error> {
     fn fails(r: &Report) -> bool { match &r.shape { Shape::Findings { items } => items.iter().any(|i| i.severity != Severity::Note), Shape::Sections { sections } => sections.iter().any(fails), _ => false } }
     let code = if check && serde_json::from_value::<Report>(r.data.clone()).is_ok_and(|r| fails(&r)) { 4 } else { 0 };
     let text = match cli.format.as_deref().unwrap_or(if matches!(cli.cmd, Cmd::Ask { .. }) { "compact" } else { "json" }) {
+        _ if op == "catalogue" => {
+            let t = r.data.as_str().unwrap_or("").to_string();
+            if matches!(cli.cmd, Cmd::Analyze { analysis: None, .. }) { t + "Run one with `aperture analyze NAME [SUBJECT] [name=value …]`; `aperture analyze NAME --help` says what it takes.\n" } else { t }
+        }
         "json" => serde_json::to_string_pretty(&if cli.bare { r.data } else { serde_json::to_value(&r).unwrap_or_default() }).unwrap_or_default() + "\n",
         "text" if op == "read" => r.data["text"].as_str().unwrap_or("").to_string() + "\n",
         f => {
@@ -257,7 +268,19 @@ fn run(cli: Cli) -> Result<u8, Error> {
     // A closed pipe (`| head`) is not an error.
     match std::io::stdout().write_all(text.as_bytes()) { Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => Err(e.into()), _ => Ok(code) }
 }
+/// What to do for whoever types only the name: questions, not 36 commands.
+const START: &str = "\
+What did my change do?                    aperture review [REVISION]
+How is one thing tied to others?          aperture deps FILE      aperture callers NAME      aperture refs NAME
+Which code is like this?                  aperture ask 'find functions f where …'      aperture pattern '$X.unwrap()'
+What ranks worst, what breaks a rule?     aperture analyze [NAME]      aperture analyze risk
+Where is it, and what is it?              aperture search WORDS      aperture map      aperture symbol NAME
+
+`aperture analyze` lists the analyses, `aperture analyze \"words\"` finds one, `aperture ask` explains the
+query language, and `aperture --help` lists every command.
+";
 fn main() -> std::process::ExitCode {
+    if std::env::args_os().len() == 1 { print!("{START}"); return 0.into(); }
     #[cfg(feature = "tracy")]
     {
         use tracing_subscriber::layer::SubscriberExt;

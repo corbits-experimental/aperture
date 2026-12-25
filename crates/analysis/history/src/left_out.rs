@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub struct LeftOut;
 impl Analysis for LeftOut {
-    fn manifest(&self) -> Manifest { Manifest::new("left-out", "Which files usually change together with these, but did not this time?").of_change().param("commits", "history to look at", 1000u64).param("limit", "rows", 200u64).part_of("review") }
+    fn manifest(&self) -> Manifest { Manifest::new("left-out", "Which files usually change together with these, but did not this time?").group("change").words("forgotten file,usually changed together").of_change().param("commits", "history to look at", 1000u64).param("limit", "rows", 200u64).part_of("review") }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (c, g) = (cx.change()?, cx.graph()?);
         let past = cx.past(&c.from, cx.params.usize("commits"))?;

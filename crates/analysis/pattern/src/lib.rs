@@ -87,7 +87,7 @@ fn short(s: &str, n: usize) -> String { if s.chars().count() <= n { s.into() } e
 pub struct Find;
 impl Analysis for Find {
     fn manifest(&self) -> Manifest {
-        Manifest::new("pattern", "Where is code like this example? $X is any one part, $$$X any number of parts, and a repeated name must repeat the code.")
+        Manifest::new("pattern", "Where is code like this example? $X is any one part, $$$X any number of parts, and a repeated name must repeat the code.").group("search").words("structural search,AST,by example")
             .param("pattern", "a complete expression, statement or definition, such as `$X.unwrap()`", "").about().param("language", "typescript, tsx, javascript, rust, python or go; empty for every language of the project in which it is code", "")
             .param("inside", "only within code like this", "").param("not_inside", "not within code like this", "").param("has", "only if it contains code like this", "").param("not_has", "only if it contains no code like this", "")
             .param("path", "directory or glob", "").param("limit", "rows", 100u64)
@@ -108,29 +108,10 @@ impl Analysis for Find {
     }
 }
 
-/// The rules of a project, however each is written: one part for each way.
-pub struct Rules;
-impl Analysis for Rules {
-    fn applies(&self, c: &toml_value::Config) -> bool { !c.rules.is_empty() }
-    fn manifest(&self) -> Manifest {
-        rule_params(Manifest::new("rules", "Where does code break this project's own rules, the [[rule]] entries in aperture.toml?")).part_of("problems")
-    }
-    fn run(&self, cx: &AnalysisContext) -> Result<Report> {
-        let only = cx.params.str("rule");
-        if !cx.config.rules.iter().any(|r| only.is_empty() || r.id == only) { return Err(Error::invalid(if only.is_empty() { "aperture.toml has no [[rule]]; each needs an id, a message, and a pattern with its language or a query".to_string() } else { format!("no rule `{only}` in aperture.toml") })); }
-        for r in &cx.config.rules { r.check()?; }
-        let (items, notes) = cx.merged(&[("limit", 100_000.into())], &|_, _| true);
-        let mut r = Report::findings("Project rules", items, cx.params.usize("limit"));
-        r.notes = notes;
-        Ok(r)
-    }
-}
-
 pub struct PatternRules;
 impl Analysis for PatternRules {
-    fn applies(&self, c: &toml_value::Config) -> bool { c.rules.iter().any(|r| r.query.is_empty()) }
     fn manifest(&self) -> Manifest {
-        rule_params(Manifest::new("pattern-rules", "Where does code match the `pattern` of a [[rule]] in aperture.toml?")).part_of("rules")
+        way_params(Manifest::new("pattern-rules", "Where does code match the `pattern` of a rule?").group("search"))
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let mut items = vec![];

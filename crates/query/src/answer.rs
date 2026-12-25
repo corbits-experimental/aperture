@@ -6,7 +6,8 @@ use crate::plan::{Plan, Set};
 use crate::relation::{Database, Link, Val};
 use crate::sets::Bits;
 use crate::syntax::{Problem, wrong};
-use crate::words::{Sort, nearest};
+use crate::words::Sort;
+use aperture_model::nearest;
 use aperture_model::{Error, Result};
 use serde_json::{Value, json};
 use std::cmp::Ordering;
@@ -23,7 +24,8 @@ pub trait World { fn db(&self) -> &Database<'_>; fn thing(&self, id: u32) -> Thi
 pub struct Table { pub columns: Vec<String>, pub rows: Vec<Vec<Value>>, /// How sure each row is.
     pub sure: Vec<Sure>, /// Rows left out by the limit.
     pub more: usize, pub steps: Vec<Step>, pub notes: Vec<String>, /// If asked for: what each row found.
-    pub found: Vec<Place> }
+    pub found: Vec<Place>, /// The revision whose things were left out.
+    pub since: Option<String> }
 /// The things of a row, by their names in the query, and the way that leads
 /// to them if it is a path.
 #[derive(Clone, Debug, Default)]
@@ -119,13 +121,13 @@ pub fn answer(q: &Checked, w: &dyn World, then: Option<&Keys>, limit: usize, pla
             things: q.items.iter().zip(r).map(|((n, _), i)| (n.clone(), w.thing(*i))).collect(),
             trail: match paths.as_mut() { Some(p) => p.to(*r.last().unwrap())?.into_iter().map(|(i, s)| (w.thing(i), s)).filter(|t| !t.0.label.is_empty()).collect(), None => vec![] },
         })).collect::<Result<_>>()? };
-        return Ok(Table { columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: v, sure, more, steps: got.steps, notes: w.notes(), found });
+        return Ok(Table { columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: v, sure, more, steps: got.steps, notes: w.notes(), found, since: None });
     } else { (groups(q, w, &rows, &mut paths)?, q.sort.iter().map(|s| s.1).collect()) };
     out.sort_by(|a, b| by(&a.2, &b.2, &sort));
     let more = out.len().saturating_sub(limit);
     out.truncate(limit);
     let sure = out.iter().map(|r| Sure::of(r.1)).collect();
-    Ok(Table { columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: out.into_iter().map(|r| r.0).collect(), sure, more, steps: got.steps, notes: w.notes(), found: vec![] })
+    Ok(Table { columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: out.into_iter().map(|r| r.0).collect(), sure, more, steps: got.steps, notes: w.notes(), found: vec![], since: None })
 }
 fn by(a: &[Value], b: &[Value], down: &[bool]) -> Ordering { a.iter().zip(b).zip(down).map(|((a, b), d)| if *d { compare(b, a) } else { compare(a, b) }).find(|o| o.is_ne()).unwrap_or(Ordering::Equal) }
 

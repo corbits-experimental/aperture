@@ -32,6 +32,7 @@ const REMEMBER: u64 = 20;
 
 pub fn run(p: &Plan, db: &Database) -> Result<Answer> {
     p.check()?;
+    let p = &Plan { define: p.define.iter().map(|(n, s)| (n.clone(), turned(s.clone()))).collect(), find: p.find.iter().map(|(n, s)| (n.clone(), turned(s.clone()))).collect(), keep: p.keep.clone().map(within) };
     // Each part of the condition is applied as soon as all it speaks of is
     // known, and turned to ask from there.
     let vars: Vec<String> = p.find.iter().map(|f| f.0.clone()).collect();
@@ -108,6 +109,36 @@ fn toward(c: Cond, x: &str) -> Cond {
         Cond::And(v) => Cond::And(v.into_iter().map(|c| toward(c, x)).collect()),
         Cond::Or(v) => Cond::Or(v.into_iter().map(|c| toward(c, x)).collect()),
         c => c,
+    }
+}
+
+/// The same set, with every condition inside it asked from the thing that it
+/// picks. `functions g where x in g` starts at `x` then, not at each function.
+fn turned(s: Set) -> Set {
+    let b = |s: Box<Set>| Box::new(turned(*s));
+    match s {
+        Set::Where { set, var, cond } => { let cond = toward(within(*cond), &var).into(); Set::Where { set: b(set), var, cond } }
+        Set::Both(x, y) => Set::Both(b(x), b(y)),
+        Set::Either(x, y) => Set::Either(b(x), b(y)),
+        Set::Except(x, y) => Set::Except(b(x), b(y)),
+        Set::Step { of, rel, back } => Set::Step { of: b(of), rel, back },
+        Set::Reach { of, rel, back, start, avoid } => Set::Reach { of: b(of), rel, back, start, avoid: avoid.map(b) },
+        Set::Linked { set, rel, back, within, least } => Set::Linked { set: b(set), rel, back, within: within.map(b), least },
+        Set::Cycle { set, rel } => Set::Cycle { set: b(set), rel },
+        s @ (Set::From { .. } | Set::Name(_) | Set::Var(_)) => s,
+    }
+}
+fn within(c: Cond) -> Cond {
+    let b = |s: Box<Set>| Box::new(turned(*s));
+    match c {
+        Cond::In(v, s) => Cond::In(v, b(s)),
+        Cond::Link { var, rel, back, to } => Cond::Link { var, rel, back, to: b(to) },
+        Cond::Some(s) => Cond::Some(b(s)),
+        Cond::Count(s, op, n) => Cond::Count(b(s), op, n),
+        Cond::Not(c) => Cond::Not(within(*c).into()),
+        Cond::And(v) => Cond::And(v.into_iter().map(within).collect()),
+        Cond::Or(v) => Cond::Or(v.into_iter().map(within).collect()),
+        c @ (Cond::Test { .. } | Cond::Compare(..)) => c,
     }
 }
 
