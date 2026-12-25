@@ -5,7 +5,8 @@ use crate::stored::Stored;
 use crate::models::{End, Flow, Model, Models, Of};
 use aperture_flow::{Back, ANY, Argument, FileFlow, Held, NONE, Position, analyze};
 use aperture_model::*;
-use aperture_module_api::FactsView;
+use aperture_module_api::{FactsView, is_generated};
+use aperture_syntax_kit::packed;
 use aperture_query::vocabulary::{Setting, callable, is_type, shorten};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -175,7 +176,9 @@ impl Files {
         self.see(s, file, f)
     }
     fn see(&self, s: &Setting, file: u32, f: Option<Arc<File>>) -> Option<Arc<File>> {
-        self.seen.borrow_mut().entry(file).or_insert_with(|| { for n in f.iter().flat_map(|f| &f.notes) { s.note(n.clone()); } f }).clone()
+        self.seen.borrow_mut().entry(file).or_insert_with(|| { for n in f.iter().flat_map(|f| &f.notes) { s.note(n.clone()); }
+            if f.is_none() && s.node(file).is_some_and(|n| is_generated(&n)) && s.source(file).is_some_and(|x| packed(&x, s.cx.files.limits())) { s.note("What a bundler put together counts as code from outside; `packed_line` under [limits] says what that is.".into()); }
+            f }).clone()
     }
     fn flow(&self, s: &Setting, file: u32, src: (String, bool)) -> Option<Text> { flow_of(&self.flows, s.cx.files, s.node(file)?.path(), src) }
     fn meet(&self, s: &Setting, file: u32, x: Option<Text>) -> Option<Arc<File>> {
@@ -241,6 +244,7 @@ pub(crate) const BASES: Limit = Limit::new("base_types", 8, "Base types, one aft
 fn constructors(g: &CodeGraph, class: usize, most: usize) -> Vec<usize> { let mut at = class; for _ in 0..most { let v = own_constructors(g, at); if !v.is_empty() { return v; } let Some(up) = g.out(at).filter(|(e, _)| e.kind == EdgeKind::Extends).find_map(|(e, _)| g.idx(e.dst())) else { break }; at = up; } vec![] }
 fn own_constructors(g: &CodeGraph, class: usize) -> Vec<usize> { g.out(class).filter(|(e, _)| e.kind == EdgeKind::Contains).filter_map(|(e, _)| g.idx(e.dst())).filter(|t| SymbolKind::parse(g.at(*t).sub()) == Some(SymbolKind::Constructor)).collect() }
 fn flow(view: &dyn FactsView, path: &str, src: &str) -> Option<FileFlow> {
+    if packed(src, view.limits()) { return None; }
     let words = view.vocabulary(path)?;
     let tree = view.parse(path, src)?;
     let reparse = |code: &str| view.opaque(path)?.1.iter().find_map(|(a, b)| { let s = format!("{a}{code}{b}"); let t = view.parse(path, &s).filter(|t| !t.root_node().has_error())?; Some((s, t, a.len())) });

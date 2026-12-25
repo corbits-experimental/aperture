@@ -17,10 +17,13 @@ impl Analysis for QueryRules {
         for (r, here) in cx.rules(|r| !r.query.is_empty())? {
             let severity = r.check()?;
             let err = |e: Error| Error::invalid(format!("rule {}: {e}", r.id));
-            let t = self.ask.answer(cx, &r.query, limit, cx.params.usize("commits"), true).map_err(err)?;
+            // Those left out below must not take the room of others.
+            let most = if r.certain { limit.max(100_000) } else { limit };
+            let t = self.ask.answer(cx, &r.query, most, cx.params.usize("commits"), true).map_err(err)?;
             if t.found.len() < t.rows.len() { return Err(err(Error::invalid("a rule points to places, so its query cannot `group by`"))); }
             if t.more > 0 && r.at_most.is_none() { notes.push(format!("Rule {} found {} more.", r.id, t.more)); }
             for (f, sure) in t.found.into_iter().zip(&t.sure) {
+                if r.certain && *sure == Sure::Possibly { continue; }
                 let Some((_, first)) = f.things.first() else { continue };
                 let at = place(first);
                 if !here(&at.path) { continue; }

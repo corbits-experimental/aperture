@@ -56,7 +56,13 @@ pub struct Along { pub word: &'static str, pub of: &'static [Type], pub rel: &'s
 /// it is that the path gets there. `guess` has the links that rest on a guess:
 /// a path without one is `likely`, though something on the way can prevent it.
 #[derive(Clone, Copy, Debug)]
-pub struct Steps { pub enter: &'static str, pub stands: &'static str, pub takes: &'static str, pub covers: &'static str, pub loose: &'static str, pub enter_loose: &'static str, pub guess: Option<&'static str> }
+pub struct Steps { pub enter: &'static str, pub stands: &'static str, pub takes: &'static str, pub covers: &'static str, pub loose: &'static str, pub enter_loose: &'static str, pub guess: Option<&'static str>, pub near: Option<Near> }
+/// Of a path that cannot go everywhere: `any` links a thing to whatever stands
+/// where a path from or to it can go, and `all` to every one there of a kind
+/// that would take the whole project to list. It saves work and changes no
+/// answer.
+#[derive(Clone, Copy, Debug)]
+pub struct Near { pub any: &'static str, pub all: &'static [(Type, &'static str)] }
 /// What a text in quotes names: the things whose facts in `rel` pass `with`
 /// and have the text in one of `cols`.
 pub struct Named { /// The column with the file that each is in, if a name can be told from

@@ -129,7 +129,7 @@ impl Net {
                 things > 1 || things == 1 && !self.apart && (c.len() > 1 || adj[c[0] as usize].contains(&c[0]))
             }).flatten().map(|p| all[*p as usize]).filter(|i| i & HUB == 0).collect()
         };
-        Found { yes: set.yes.and(&on(&sure)), may: set.may.and(&on(&any)) }
+        Found { yes: set.yes.and(&on(&sure)), may: set.may.and(&on(&any)), more: set.more, ..Default::default() }
     }
     /// How many of `to`, or of all, each of `these` leads to in one step or
     /// more: for certain, and possibly. `None` if that has to be walked.

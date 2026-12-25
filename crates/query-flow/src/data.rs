@@ -5,10 +5,10 @@
 use crate::files::{File, Files, To};
 use crate::given::Told;
 use crate::stored::{Id, Run, Stored};
-use aperture_flow::{Ask, NAMES, ANY, Held, How, NONE, Onward, Position};
+use aperture_flow::{Been, Ask, NAMES, ANY, Held, How, NONE, Onward, Position};
 use aperture_model::*;
 use aperture_query::relation::Database;
-use aperture_query::vocabulary::{About, Setting, Supplier, callable};
+use aperture_query::vocabulary::{About, Search, Setting, Supplier, callable};
 use aperture_query::words::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::RefCell;
@@ -16,7 +16,7 @@ use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 pub struct Data;
-const STEPS: Steps = Steps { enter: "data from", stands: "data at", takes: "data into", covers: "data covers", loose: "data anyhow", enter_loose: "data from", guess: Some("data guess") };
+const STEPS: Steps = Steps { enter: "data from", stands: "data at", takes: "data into", covers: "data covers", loose: "data anyhow", enter_loose: "data from", guess: Some("data guess"), near: None };
 impl Supplier for Data {
     fn words(&self) -> Words {
         Words { along: vec![Along { word: "data", of: &["code", "part", "call", "parameter", "function"], rel: "data", rests: true, steps: Some(STEPS) }], ..Default::default() }
@@ -24,9 +24,9 @@ impl Supplier for Data {
     fn relations<'a>(&self, s: &'a Setting<'a>, db: &mut Database<'a>) {
         let w = Rc::new(Walk::new(s, Rc::new(Files::new(s))));
         macro_rules! add { ($name:expr, $of:expr, |$i:ident, $w:ident| $e:expr) => {{ let $w = w.clone(); db.add(About::links($name, &[$of, "to"], move |$i| $e)); }}; }
-        add!("data from", "thing", |i, w| w.enter(i));
+        { let (w, by) = (w.clone(), w.clone()); db.add(About::links("data from", &["thing", "to"], move |i| w.enter(i)).limited(Rc::new(Unread(by)))); }
         // The surest ways first.
-        macro_rules! links { ($name:expr, |$i:ident, $w:ident| $e:expr) => {{ let ($w, by) = (w.clone(), w.clone()); db.add(About::links($name, &["step", "to"], move |$i| $e).ranked(move |i| by.guesses(i))); }}; }
+        macro_rules! links { ($name:expr, |$i:ident, $w:ident| $e:expr) => {{ let ($w, by) = (w.clone(), w.clone()); db.add(About::links($name, &["step", "to"], move |$i| $e).ranked(move |i| by.guesses(i)).limited(w.clone())); }}; }
         links!("data", |i, w| w.next(i).to_vec());
         links!("data anyhow", |i, w| w.next(i).iter().map(|x| (x.0, true)).collect());
         add!("data guess", "step", |i, w| w.guessed(i));
@@ -99,35 +99,48 @@ pub(crate) struct Book { /// Facts of a function that a call and the one before 
     inside: FxHashMap<(u32, u32, Held, u64), Rc<[Near]>>, kept: usize, /// What steps have in common, and its number: there are few of these.
     kinds: Vec<Kind>, kind_ids: FxHashMap<Kind, u32>, /// Where each step goes on: the search and the paths that are shown go
     /// the same ways.
-    next: FxHashMap<u32, Arc<[(u32, bool)]>>, spots: FxHashMap<(u32, u32), u32>, states: FxHashMap<u32, State>, /// Too many were found, and this was said.
-    full: bool, /// By place and object, the guesses it took to get there.
+    next: FxHashMap<u32, Arc<[(u32, bool)]>>, spots: FxHashMap<(u32, u32), u32>, states: FxHashMap<u32, State>, /// How many there were when this search began, and if it found too many.
+    before: usize, full: bool, /// Some code that a search starts from is not followed.
+    unread: bool, /// By place and object, the guesses it took to get there.
     ids: FxHashMap<State, u32>, /// Each step: its number, the guesses, and the next one that differs
     /// from it only by these.
     steps: Vec<(u32, (u8, u8), u32)>, calls: Vec<(u32, u32)>, call_ids: FxHashMap<(u32, u32), u32>, names: Vec<String>, name_ids: FxHashMap<String, u32> }
 /// More steps than this are not worth waiting for.
-pub(crate) const MOST: Limit = Limit::new("data_steps", 200_000, "Steps that one question about data paths looks at, the surest first; the answer says so if there are more.").within(1, 1_000_000_000);
+pub(crate) const MOST: Limit = Limit::new("data_steps", 200_000, "Steps that are looked at for the data paths from one start, the surest first; the answer says so if there are more.").within(1, 1_000_000_000);
+pub(crate) const ALL: Limit = Limit::new("data_steps_all", 2_000_000, "Steps that one question about data paths looks at, whatever it starts from; the answer says so if there are more.").within(1, 4_000_000_000);
 pub(crate) const KEPT: Limit = Limit::new("data_steps_kept", 4_000_000, "Steps inside files that one question about data paths remembers, each 12 bytes; others are worked out again.").within(0, 10_000_000_000);
 pub(crate) struct Walk<'a> { pub s: &'a Setting<'a>, pub files: Rc<Files>, pub book: RefCell<Book>, /// So far, while it is being found out.
     pub stored: RefCell<Arc<Stored>>, ready: OnceLock<()>, /// By position in `steps`; empty between uses.
     have: RefCell<Vec<u32>>,
     /// See `WEAK`, `BLIND`, `MOST` and `KEPT`.
-    weak: u8, blind: u8, most: usize, keep: usize, pub calls: u8, pub whole: Held }
+    weak: u8, blind: u8, most: usize, all: usize, keep: usize, pub calls: u8, pub whole: Held }
+impl Search for Walk<'_> {
+    fn begin(&self) { let mut b = self.book.borrow_mut(); (b.before, b.full) = (b.states.len(), false); }
+    fn gave_up(&self) -> bool { self.book.borrow().full }
+}
+/// Whether data is followed at all in the files that searches start from.
+struct Unread<'a>(Rc<Walk<'a>>);
+impl Search for Unread<'_> {
+    fn begin(&self) { self.0.book.borrow_mut().unread = false; }
+    fn gave_up(&self) -> bool { self.0.book.borrow().unread }
+}
 impl<'a> Walk<'a> {
-    fn new(s: &'a Setting<'a>, files: Rc<Files>) -> Self { let l = |l| s.cx.limit(l); Walk { s, files, book: Default::default(), stored: Default::default(), have: Default::default(), ready: OnceLock::new(), weak: l(&WEAK) as u8, blind: l(&BLIND) as u8, most: l(&MOST), keep: l(&KEPT), calls: l(&CALLS) as u8, whole: Held::whole(l(&NAMES)) } }
+    fn new(s: &'a Setting<'a>, files: Rc<Files>) -> Self { let l = |l| s.cx.limit(l); Walk { s, files, book: Default::default(), stored: Default::default(), have: Default::default(), ready: OnceLock::new(), weak: l(&WEAK) as u8, blind: l(&BLIND) as u8, most: l(&MOST), all: l(&ALL), keep: l(&KEPT), calls: l(&CALLS) as u8, whole: Held::whole(l(&NAMES)) } }
     /// The value at a place, before anything is done to it.
     pub fn start(&self, file: u32, place: u32) -> State { State::new(file, place, self.whole) }
     pub fn file(&self, f: u32) -> Option<Arc<File>> { self.files.get(self.s, f) }
     fn state(&self, i: u32) -> Option<State> { self.book.borrow_mut().states.get(&i).copied() }
     fn guesses(&self, i: u32) -> u32 { self.state(i).map_or(0, |x| x.weak as u32 + x.blind as u32) }
     fn spot(&self, file: u32, place: u32) -> u32 { *self.book.borrow_mut().spots.entry((file, place)).or_insert_with(|| self.s.make_step("value", None)) }
-    fn step(&self, f: &File, x: State) -> Option<u32> { let n = self.nth(f, x)?; Some(self.book.borrow().steps[n as usize].0) }
-    /// The same, as a position in `steps`.
-    fn nth(&self, f: &File, x: State) -> Option<u32> {
+    fn step(&self, f: &File, x: State) -> Option<u32> { let n = self.nth(f, x, true)?; Some(self.book.borrow().steps[n as usize].0) }
+    /// The same, as a position in `steps`. The first of a search is always
+    /// there.
+    fn nth(&self, f: &File, x: State, first: bool) -> Option<u32> {
         if x.weak > self.weak || x.blind > self.blind { return None; }
         let mut b = self.book.borrow_mut();
         let (alike, now) = (State { weak: 0, blind: 0, ..x }, (x.weak, x.blind));
-        let first = b.ids.get(&alike).copied();
-        let (mut at, mut last, mut fewer) = (first.unwrap_or(NONE), NONE, NONE);
+        let old = b.ids.get(&alike).copied();
+        let (mut at, mut last, mut fewer) = (old.unwrap_or(NONE), NONE, NONE);
         while at != NONE {
             let (_, g, next) = b.steps[at as usize];
             if g == now { return Some(at); }
@@ -136,7 +149,11 @@ impl<'a> Walk<'a> {
             (last, at) = (at, next);
         }
         if fewer != NONE { return Some(fewer); }
-        if b.states.len() >= self.most { if !std::mem::replace(&mut b.full, true) { self.s.note(format!("The search for data paths stopped after {} steps, the surest ones first, so others may be missing. Start from less code to go further, or raise `{}` under [limits].", self.most, MOST.name)); } return None; }
+        if !first && (b.states.len() - b.before >= self.most || b.states.len() >= self.all) {
+            let (n, l) = if b.states.len() >= self.all { (self.all, ALL) } else { (self.most, MOST) };
+            if !std::mem::replace(&mut b.full, true) { self.s.note(format!("A search for data paths stopped after {n} steps, the surest ones first, so others may be missing. Start from less code to go further, or raise `{}` under [limits].", l.name)); }
+            return None;
+        }
         let span = f.flow.place(x.place).span;
         let i = self.s.make_step("data step", (span.start != NONE).then(|| (x.file, span, f.src.clone())));
         let n = b.steps.len() as u32;
@@ -228,6 +245,7 @@ impl<'a> Walk<'a> {
 
     /// A path from a function starts with what it gives back.
     fn enter(&self, i: u32) -> Vec<(u32, bool)> {
+        if self.s.at(i).is_some_and(|(file, _)| self.file(file).is_none()) { self.book.borrow_mut().unread = true; }
         let start = |file: u32, f: &File, place: u32| self.step(f, self.start(file, place));
         if self.is_function(i) {
             let Some((file, f, k)) = self.function(i) else { return vec![] };
@@ -266,6 +284,8 @@ impl<'a> Walk<'a> {
 
     fn next(&self, i: u32) -> Arc<[(u32, bool)]> {
         if let Some(v) = self.book.borrow_mut().next.get(&i) { return v.clone(); }
+        // No step that is new would be taken any more.
+        if self.gave_up() { return Arc::new([]); }
         let Some(x) = self.state(i) else { return Arc::new([]) };
         self.ready.get_or_init(|| {
             // Every file has a say in it, also when it is known already.
@@ -283,14 +303,15 @@ impl<'a> Walk<'a> {
         let mut out: Vec<(u32, bool)> = vec![];
         // Where each is in `out`: one object can lead to thousands of places.
         let mut have = std::mem::take(&mut *self.have.borrow_mut());
-        self.onward(x, &mut |f, x, sure| if let Some(n) = self.nth(f, x) {
+        self.onward(x, &mut |f, x, sure| if let Some(n) = self.nth(f, x, false) {
             if have.len() <= n as usize { have.resize(n as usize + 1024, NONE); }
             let at = &mut have[n as usize];
             if *at == NONE { *at = out.len() as u32; out.push((n, sure)); } else { out[*at as usize].1 |= sure; }
         });
         let out: Arc<[_]> = { let b = self.book.borrow(); out.into_iter().map(|(n, sure)| { have[n as usize] = NONE; (b.steps[n as usize].0, sure) }).collect() };
         *self.have.borrow_mut() = have;
-        self.book.borrow_mut().next.insert(i, out.clone());
+        // Some may be missing for this search, but not for the next one.
+        if !self.gave_up() { self.book.borrow_mut().next.insert(i, out.clone()); }
         out
     }
     /// The steps from here that rest on a guess: what a call of unknown code
@@ -343,10 +364,7 @@ impl<'a> Walk<'a> {
     fn near(&self, x: State, f: &File) -> Rc<[Near]> {
         let key = (x.file, x.place, x.held, x.not);
         if let Some(v) = self.book.borrow().inside.get(&key) { return v.clone(); }
-        // What a call may run is a better guess than that it gives back what it
-        // gets, also where that is a function kept somewhere.
-        let better = |a, b| f.settled(a, b) || f.goes_into(a, b).is_some_and(|c| self.known().only((x.file, c)));
-        let v = f.flow.onward(x.place, x.held, x.not, &|p, h| f.stops_at(p, h), &better);
+        let v = self.look(x, f, &mut Been::default());
         let mut b = self.book.borrow_mut();
         let b = &mut *b;
         // Mostly it is the same one many times in a row.
@@ -359,6 +377,12 @@ impl<'a> Walk<'a> {
         }).collect();
         if b.kept + v.len() <= self.keep { b.kept += v.len() + 1; b.inside.insert(key, v.clone()); }
         v
+    }
+    fn look(&self, x: State, f: &File, been: &mut Been) -> Vec<Onward> {
+        // What a call may run is a better guess than that it gives back what it
+        // gets, also where that is a function kept somewhere.
+        let better = |a, b| f.settled(a, b) || f.goes_into(a, b).is_some_and(|c| self.known().only((x.file, c)));
+        f.flow.onward(x.place, x.held, x.not, &|p, h| f.stops_at(p, h), &better, been)
     }
     /// Every step from here.
     pub fn onward(&self, mut x: State, go: &mut dyn FnMut(&File, State, bool)) {
@@ -373,8 +397,12 @@ impl<'a> Walk<'a> {
             if let Some(not) = to.flow.fits(y.place, y.not) { go(to, State { not, ..y }, sure); }
         };
         let (way, from, stored) = (x.through, x.place, self.known());
-        let (mut todo, mut been) = (vec![(x, true)], FxHashSet::default());
-        while let Some((x, sure)) = todo.pop() { for o in self.inside(x, &f) {
+        let (mut todo, mut been) = (vec![], FxHashSet::default());
+        // Hundreds of joints can all lead to each other, as where many
+        // functions share one object: what one of them told is known by then.
+        let mut ways: FxHashMap<_, Been> = FxHashMap::default();
+        let mut next = Some((x, true, self.inside(x, &f).collect::<Vec<_>>()));
+        while let Some((x, sure, steps)) = next.take() { for o in steps {
             if o.how == How::Asked { continue; }
             // By the key that is given it surely runs one that is known.
             if o.how == How::Call && let Some(c) = f.goes_into(x.place, o.place) && stored.runs((x.file, c)).iter().any(|r| stored.want(r).is_some_and(|w| self.is_met(w, way) == Some(true))) { continue; }
@@ -401,7 +429,9 @@ impl<'a> Walk<'a> {
                 self.leave(&f, *k, State { place: from, ..y }, sure, *came, go);
             }
             if bare && (over || f.shares.contains_key(&o.place)) && been.insert((y, sure)) { self.elsewhere(&f, y, go); todo.push((y, sure)); }
-        } }
+        }
+            next = todo.pop().map(|(x, sure): (State, bool)| { (x, sure, self.look(x, &f, ways.entry((x.through, x.want, x.weak, x.blind, sure)).or_default())) });
+        }
         for a in f.arguments.get(&x.place).into_iter().flatten() {
             let a = &f.flow.arguments[*a as usize];
             let Some(c) = f.site(a.call).map(|c| c as usize) else { continue };

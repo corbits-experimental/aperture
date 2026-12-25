@@ -20,4 +20,4 @@ pub use execution::Execution;
 pub fn suppliers() -> Vec<Arc<dyn Supplier>> { vec![Arc::new(Data), Arc::new(Execution)] }
 
 /// What `[limits]` can set here.
-pub const LIMITS: &[&aperture_model::Limit] = &[&data::MOST, &data::KEPT, &data::WEAK, &data::BLIND, &data::CALLS, &stored::PLACES, &stored::ROUNDS, &stored::BACK, &files::BASES, &given::FAR, &given::EFFECTS, &given::USES, &given::CHAIN];
+pub const LIMITS: &[&aperture_model::Limit] = &[&data::MOST, &data::ALL, &data::KEPT, &data::WEAK, &data::BLIND, &data::CALLS, &stored::PLACES, &stored::ROUNDS, &stored::BACK, &files::BASES, &given::FAR, &given::EFFECTS, &given::USES, &given::CHAIN];

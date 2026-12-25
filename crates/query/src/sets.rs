@@ -91,15 +91,22 @@ impl FromIterator<u32> for Bits { fn from_iter<T: IntoIterator<Item = u32>>(t: T
 /// An answer: what certainly belongs to it, and what possibly does. `may`
 /// holds everything in `yes`; the difference is what is unknown.
 #[derive(Clone, Default, Debug, PartialEq)]
-pub struct Found { pub yes: Bits, pub may: Bits }
+pub struct Found { pub yes: Bits, pub may: Bits, /// A search for it stopped early: there may be more.
+    pub more: bool, /// As what a condition holds for: those for which such a search was
+    /// asked, so that it is not certain that it does not hold.
+    pub open: Bits }
 impl Found {
     /// Did this change anything?
     pub fn add(&mut self, i: u32, sure: bool) -> bool { let new = self.may.add(i); sure && self.yes.add(i) || new }
-    pub fn both(&self, o: &Found) -> Found { Found { yes: self.yes.and(&o.yes), may: self.may.and(&o.may) } }
-    pub fn either(&self, o: &Found) -> Found { Found { yes: self.yes.or(&o.yes), may: self.may.or(&o.may) } }
+    pub fn both(&self, o: &Found) -> Found { Found { yes: self.yes.and(&o.yes), may: self.may.and(&o.may), ..self.join(o) } }
+    pub fn either(&self, o: &Found) -> Found { Found { yes: self.yes.or(&o.yes), may: self.may.or(&o.may), ..self.join(o) } }
     /// Certainly gone from the result is only what `o` certainly holds, and
     /// certainly left is only what `o` cannot hold.
-    pub fn except(&self, o: &Found) -> Found { Found { yes: self.yes.minus(&o.may), may: self.may.minus(&o.yes) } }
-    pub fn bytes(&self) -> usize { self.yes.bytes() + self.may.bytes() }
+    pub fn except(&self, o: &Found) -> Found { Found { yes: if o.more { Bits::default() } else { self.yes.minus(&o.may) }, may: self.may.minus(&o.yes), more: self.more, open: Bits::default() } }
+    /// Of `these`, those for which a condition does not hold.
+    pub fn not(&self, these: &Bits) -> Found { Found { yes: these.minus(&self.may).minus(&self.open), may: these.minus(&self.yes), more: false, open: self.open.clone() } }
+    /// What two of them leave open.
+    fn join(&self, o: &Found) -> Found { Found { more: self.more || o.more, open: if o.open.is_empty() { self.open.clone() } else { self.open.or(&o.open) }, ..Default::default() } }
+    pub fn bytes(&self) -> usize { self.yes.bytes() + self.may.bytes() + self.open.bytes() }
     pub fn iter(&self) -> impl Iterator<Item = (u32, bool)> + '_ { self.may.iter().map(|i| (i, self.yes.has(i))) }
 }

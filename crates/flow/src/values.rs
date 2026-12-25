@@ -177,6 +177,9 @@ pub struct Ask { pub place: u32, pub name: u32, pub is: bool }
 pub struct Onward { pub place: u32, pub held: Held, pub how: How, pub certain: bool, /// Facts of the function there that cannot hold for it.
     pub not: u64, /// It may be in a later run of the function.
     pub apart: bool, pub ask: Option<Ask> }
+/// The joints that were gone through, and how.
+#[derive(Default)]
+pub struct Been(FxHashSet<(u32, Within, bool, u64, bool, Option<Ask>)>);
 /// A place that a value reaches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Arrival { pub place: u32, pub certain: bool }
@@ -532,11 +535,12 @@ impl FileFlow {
     /// that has code, and to joints that are a `stop`. Steps by a call that
     /// `skip` knows more about are left out.
     /// `not` has the facts that do not hold where the value comes from; it goes
-    /// nowhere that needs one of them.
-    pub fn onward(&self, place: u32, held: Held, not: u64, stop: &dyn Fn(u32, &Held) -> bool, skip: &dyn Fn(u32, u32) -> bool) -> Vec<Onward> {
+    /// nowhere that needs one of them. What was reached by way of a joint in
+    /// `been` is not told again.
+    pub fn onward(&self, place: u32, held: Held, not: u64, stop: &dyn Fn(u32, &Held) -> bool, skip: &dyn Fn(u32, u32) -> bool, been: &mut Been) -> Vec<Onward> {
         let v = &self.values;
         let mut out: Vec<Onward> = vec![];
-        let mut seen: FxHashSet<(u32, Within, bool, u64, bool, Option<Ask>)> = Default::default();
+        let seen = &mut been.0;
         let mut todo = vec![(place, held.0, true, not, false, None)];
         while let Some((p, w, sure, not, apart, ask)) = todo.pop() {
             for l in v.from(p) {

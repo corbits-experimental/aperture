@@ -790,6 +790,9 @@ pub mod toml_value {
         /// So many are fine; `budgets` tells when there are more.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub at_most: Option<u64>,
+        /// Leave out what is only possibly so, instead of marking it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pub certain: bool,
         #[serde(default, rename = "example", skip_serializing_if = "Vec::is_empty")]
         pub examples: Vec<Example>,
     }

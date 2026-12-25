@@ -215,7 +215,7 @@ impl Check<'_> {
                 (x.filter(&id, c?), t)
             }
             SetX::Path { along, from, to, avoid } => {
-                let (way, all, of) = self.path(*along, from, to, avoid.as_deref(), s.at)?;
+                let (way, all, of, _) = self.path(*along, from, to, avoid.as_deref(), s.at)?;
                 if self.way.is_none() && self.scope.is_empty() { self.way = Some(way); }
                 (all, of)
             }
@@ -225,8 +225,10 @@ impl Check<'_> {
         let works = self.w.along.iter().map(|a| format!("`{} path`", a.word)).collect::<Vec<_>>().join(", ");
         wrong(at, format!("{what} paths are not available yet{}{}", self.w.later.iter().find(|l| l.0 == what).map_or(String::new(), |l| format!(": {}", l.1)), if works.is_empty() { String::new() } else { format!("; there is {works}") }))
     }
-    /// How the path goes, the things in `to` that end one, and their types.
-    fn path(&mut self, along: Along, from: &S, to: &S, avoid: Option<&S>, at: At) -> P<(Way, Set, Vec<Type>)> {
+    /// How the path goes, the things in `to` that end one, their types, and
+    /// what must hold of its two ends for there to be one, if that is less work
+    /// to find out.
+    fn path(&mut self, along: Along, from: &S, to: &S, avoid: Option<&S>, at: At) -> P<(Way, Set, Vec<Type>, Option<Cond>)> {
         let Some(way) = self.w.along.iter().find(|a| a.word == along.word()) else { return Err(self.later(along.word(), at)) };
         let mut one = |s: &S| -> P<(Set, Vec<Type>)> { let (x, t) = self.set(s)?; self.fit(x, &t, way.of, s.at, &format!("{} {} path", if along.word().starts_with('e') { "an" } else { "a" }, along.word())).map_err(|e| match &s.x { SetX::Text(n) if way.of.contains(&"code") && e.instead.is_none() => e.or(format!("`{}`", if n.contains('(') { n.clone() } else { format!("{n}($$$)") })), _ => e }) };
         let (a, (b, of)) = (one(from)?.0, one(to)?);
@@ -234,13 +236,34 @@ impl Check<'_> {
         let reach = |of: Set, rel: &str, start: bool, avoid: Option<Set>| Set::Reach { of: of.into(), rel: rel.into(), back: false, start, avoid: avoid.map(Box::new) };
         let Some(s) = way.steps else {
             let all = reach(a.clone(), way.rel, way.rests, c.clone()).and(b);
-            return Ok((Way { rel: way.rel.into(), rests: way.rests, from: a, avoid: c, end: None, guess: None }, all, of));
+            return Ok((Way { rel: way.rel.into(), rests: way.rests, from: a, avoid: c, end: None, guess: None }, all, of, None));
         };
+        // With one end given, the rest is looked for only where a path can go.
+        let given = |x: &Set| match x { Set::Var(v) if !self.scope.iter().any(|x| x.id == *v && x.types.iter().any(|t| s.near.is_some_and(|n| n.all.iter().any(|(k, _)| k == t)))) => Some(v.clone()), _ => None };
+        let (va, vb) = (given(&a), given(&b));
+        let (mut a, mut b, mut c, mut both) = (a, b, c, None);
+        if let (Some(near), Some(v)) = (s.near, va.clone().or(vb.clone())) {
+            let link = |x: &str| Cond::Link { var: x.into(), rel: near.any.into(), back: true, to: Set::Var(v.clone()).into() };
+            if let (Some(a), Some(b)) = (&va, &vb) { if a != b { both = Some(Cond::Link { var: b.clone(), rel: near.any.into(), back: true, to: Set::Var(a.clone()).into() }); } }
+            let mut close = |x: Set| self.close(x, near, &v, &link);
+            if va.is_none() { a = close(a); }
+            if vb.is_none() { b = close(b); }
+            c = c.map(&mut close);
+        }
         // Of all steps, those that stand on what is avoided.
         let shut = c.map(|c| reach(a.clone().step(s.enter_loose), s.loose, true, None).with(1, s.stands, false, Some(c.step(s.covers))));
         let start = match &shut { Some(x) if way.rests => a.step(s.enter).except(x.clone()), _ => a.step(s.enter) };
         let all = b.with(1, s.takes, false, Some(reach(start.clone(), way.rel, way.rests, shut.clone()).step(s.stands)));
-        Ok((Way { rel: way.rel.into(), rests: way.rests, from: start, avoid: shut, end: Some((s.stands, s.takes)), guess: s.guess }, all, of))
+        Ok((Way { rel: way.rel.into(), rests: way.rests, from: start, avoid: shut, end: Some((s.stands, s.takes)), guess: s.guess }, all, of, both))
+    }
+    /// Those of a set that a path from or to `v` can come by.
+    fn close(&mut self, x: Set, near: crate::words::Near, v: &str, link: &dyn Fn(&str) -> Cond) -> Set {
+        if let Some((_, rel)) = near.all.iter().find(|(k, _)| self.w.kind(k).is_some_and(|k| k.set == x)) { return Set::Var(v.into()).step(rel); }
+        match x {
+            Set::Either(a, b) => self.close(*a, near, v, link).or(self.close(*b, near, v, link)),
+            Set::Var(_) => x,
+            x => { let id = self.fresh("(near"); x.filter(&id, link(&id)) }
+        }
     }
     /// Code in which each `$X` is the same as in what has a name here. `of` is
     /// the part that is taken from it.
@@ -298,12 +321,14 @@ impl Check<'_> {
             CondX::And(v) | CondX::Or(v) => {
                 // Each mistake here stands alone.
                 let mut out = vec![];
-                for x in v { match self.cond(x) { Ok(c) => out.push(c), Err(e) => self.bad.push(e) } }
+                for x in v { match self.cond(x) { Ok(Cond::And(v)) if matches!(c.x, CondX::And(_)) => out.extend(v), Ok(c) => out.push(c), Err(e) => self.bad.push(e) } }
                 if matches!(c.x, CondX::And(_)) { Cond::And(out) } else { Cond::Or(out) }
             }
             CondX::Not(c) => Cond::Not(self.cond(c)?.into()),
             CondX::Path { along, from, to, avoid } => {
-                Cond::Some(self.path(*along, from, to, avoid.as_ref(), c.at)?.1.into())
+                let (_, all, _, near) = self.path(*along, from, to, avoid.as_ref(), c.at)?;
+                let c = Cond::Some(all.into());
+                match near { Some(n) => Cond::And(vec![n, c]), None => c }
             }
             CondX::Is(s, How::Verb(w, many), o) => self.verb(s, w, *many, o, c.at)?,
             CondX::Is(s, how, o) => self.about(s, c.at, |m, v, t| m.is(v, t, how, o, c.at))?,

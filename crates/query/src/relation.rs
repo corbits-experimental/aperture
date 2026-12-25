@@ -44,6 +44,11 @@ pub trait Relation {
     /// the lowest rank. It never changes what there is to find, only what is
     /// found should the relation give up at some point.
     fn rank(&self, _thing: u32) -> u32 { 0 }
+    /// A search of its own begins: what one may cost starts anew.
+    fn begin(&self) {}
+    /// Did the relation give up at some point since? Then what was not found
+    /// may still be there.
+    fn gave_up(&self) -> bool { false }
 }
 
 /// The facts of one version of a project.

@@ -23,7 +23,7 @@ fn every_limit_is_declared_well() {
     for l in &all {
         assert!(l.least <= l.default && l.default <= l.most, "{}", l.name);
         assert!(l.name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') && l.about.ends_with('.'), "{}", l.name);
-        assert!(l.most <= u32::MAX as u64 || l.name == "data_steps_kept", "{}", l.name);
+        assert!(l.most <= u32::MAX as u64 || l.name.starts_with("data_steps"), "{}", l.name);
     }
 }
 

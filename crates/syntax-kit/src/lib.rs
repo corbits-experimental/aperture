@@ -121,14 +121,21 @@ pub fn leaves<'t>(n: Node<'t>, kinds: &[&str], out: &mut Vec<Node<'t>>) {
 struct Tok { start: u32, text: u64, norm: u64, comment: bool, name: bool }
 
 pub const SIGNATURE: Limit = Limit::new("signature_bytes", 400, "Length of a definition's signature; the rest of it is cut off.").within(20, 100_000).indexed();
-pub const LIMITS: &[&Limit] = &[&SIGNATURE, &types::LONG, &pattern::STEPS];
+pub const PACKED: Limit = Limit::new("packed_line", 1_000, "Length of a line from which it looks like the work of a bundler. A file that is mostly such lines is left out of reports, and data is not followed through it.").within(100, 1_000_000).indexed();
+/// Did a bundler write this?
+pub fn packed(src: &str, limits: &Limits) -> bool {
+    // A long text in a line of its own, such as a picture, is no code.
+    let code = |l: &str| l.bytes().filter(|b| b"(){};,".contains(b)).count() * 40 > l.len();
+    src.len() > 20_000 && 2 * src.split('\n').filter(|l| l.len() >= limits.size(&PACKED) && code(l)).map(str::len).sum::<usize>() > src.len()
+}
+pub const LIMITS: &[&Limit] = &[&SIGNATURE, &PACKED, &types::LONG, &pattern::STEPS];
 
 pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &Limits) -> FileFacts {
     // Looking up a parent costs time in proportion to depth, so generated
     // monsters are cut off instead of stalling the whole index.
     let (nesting, long) = (limits.of(&NESTING) as u32, limits.size(&SIGNATURE));
     let mut f = FileFacts { lang: rules.lang().into(), line_starts: line_starts(src), bytes: src.len() as u32, ..Default::default() };
-    f.generated = is_generated(path, src, &f.line_starts);
+    f.generated = is_generated(path, src) || packed(src, limits);
     let mut names: FxHashMap<String, u32> = FxHashMap::default();
     let mut locals: FxHashMap<String, Vec<Span>> = FxHashMap::default();
     let mut lifted: rustc_hash::FxHashSet<(String, Span)> = Default::default();
@@ -346,11 +353,10 @@ fn signature(s: &str, long: usize) -> String {
     }
     t
 }
-fn is_generated(path: &str, src: &str, lines: &[u32]) -> bool {
+fn is_generated(path: &str, src: &str) -> bool {
     let head: String = src.chars().take(600).collect();
     path.ends_with(".min.js") || path.ends_with(".pb.go") || path.contains(".generated.")
         || head.contains("@generated") || head.contains("DO NOT EDIT")
-        || (src.len() > 20_000 && src.len() / lines.len().max(1) > 400)
 }
 
 pub const MINHASHES: usize = 32;

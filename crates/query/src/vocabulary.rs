@@ -22,6 +22,7 @@ use aperture_core::unlinked::Unlinked;
 use aperture_model::*;
 use aperture_module_api::*;
 use rustc_hash::FxHashMap;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Brings words, and the relations that they speak of.
@@ -240,14 +241,18 @@ impl Relation for Asked<'_> {
     }
 }
 /// Facts about one given thing.
-pub struct About<'a> { name: &'static str, columns: &'static [&'static str], make: AboutMake<'a>, rank: Option<RankOf<'a>> }
+pub struct About<'a> { name: &'static str, columns: &'static [&'static str], make: AboutMake<'a>, rank: Option<RankOf<'a>>, search: Option<Rc<dyn Search + 'a>> }
+/// What keeps a search of many links within its limit, see
+/// [`Relation::begin`] and [`Relation::gave_up`].
+pub trait Search { fn begin(&self); fn gave_up(&self) -> bool; }
 type RankOf<'a> = Box<dyn Fn(u32) -> u32 + 'a>;
 enum AboutMake<'a> { Facts(Box<dyn Fn(u32) -> Result<Facts> + 'a>), Links(Box<dyn Fn(u32) -> Vec<(u32, bool)> + 'a>) }
-impl<'a> About<'a> { pub fn new(name: &'static str, columns: &'static [&'static str], make: impl Fn(u32) -> Result<Facts> + 'a) -> Self { About { name, columns, make: AboutMake::Facts(Box::new(make)), rank: None } }
+impl<'a> About<'a> { pub fn new(name: &'static str, columns: &'static [&'static str], make: impl Fn(u32) -> Result<Facts> + 'a) -> Self { About { name, columns, make: AboutMake::Facts(Box::new(make)), rank: None, search: None } }
     /// One that only links a thing to others.
-    pub fn links(name: &'static str, columns: &'static [&'static str], make: impl Fn(u32) -> Vec<(u32, bool)> + 'a) -> Self { About { name, columns, make: AboutMake::Links(Box::new(make)), rank: None } }
+    pub fn links(name: &'static str, columns: &'static [&'static str], make: impl Fn(u32) -> Vec<(u32, bool)> + 'a) -> Self { About { name, columns, make: AboutMake::Links(Box::new(make)), rank: None, search: None } }
     /// See [`Relation::rank`].
     pub fn ranked(self, rank: impl Fn(u32) -> u32 + 'a) -> Self { About { rank: Some(Box::new(rank)), ..self } }
+    pub fn limited(self, search: Rc<dyn Search + 'a>) -> Self { About { search: Some(search), ..self } }
 }
 impl Relation for About<'_> {
     fn name(&self) -> &str { self.name }
@@ -259,6 +264,8 @@ impl Relation for About<'_> {
         Ok(true)
     }
     fn rank(&self, thing: u32) -> u32 { self.rank.as_ref().map_or(0, |r| r(thing)) }
+    fn begin(&self) { if let Some(s) = &self.search { s.begin(); } }
+    fn gave_up(&self) -> bool { self.search.as_ref().is_some_and(|s| s.gave_up()) }
     fn rows(&self, known: &[Option<Val>], _: &[bool], take: Take) -> Result<()> {
         let Some(Val::Id(i)) = known[0] else { return Err(Error::invalid(format!("`{}` needs its {}", self.name, self.columns[0]))) };
         let all = match &self.make { AboutMake::Facts(f) => f(i)?, AboutMake::Links(f) => f(i).into_iter().map(|(j, s)| (vec![Val::Id(j)], s)).collect() };

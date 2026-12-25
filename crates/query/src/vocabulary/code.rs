@@ -43,8 +43,10 @@ impl Supplier for Syntax {
             let mut out: Facts = vec![];
             for (f, src, m) in matches(s, p)? {
                 let whole = s.places("code", f, &src, &m.iter().map(|m| m.span).collect::<Vec<_>>());
+                // All at once: each call of `places` counts the lines of the file.
+                let mut parts = s.places("code", f, &src, &m.iter().flat_map(|m| m.bindings.iter().map(|b| b.1)).collect::<Vec<_>>()).into_iter();
                 for (m, i) in m.iter().zip(whole) {
-                    let parts = s.places("code", f, &src, &m.bindings.iter().map(|b| b.1).collect::<Vec<_>>());
+                    let parts: Vec<u32> = parts.by_ref().take(m.bindings.len()).collect();
                     for (h, x) in &m.bindings {
                         let t = Val::text(&same(src.get(x.start as usize..x.end as usize).unwrap_or("")));
                         let mut say = |of: &str, i: u32| out.push((vec![Val::text(of), Val::text(h), Val::Id(i), t.clone()], true));

@@ -3,13 +3,14 @@
 use crate::files::{File, Files, label};
 use aperture_flow::NodeKind;
 use aperture_query::plan::{Set, Test};
-use aperture_query::relation::{Database, Val};
+use aperture_model::{Error, Result, Span};
+use aperture_query::relation::{Database, Relation, Take, Val};
 use aperture_query::vocabulary::{About, Asked, Facts, Setting, Supplier};
 use aperture_query::words::*;
 use std::rc::Rc;
 
 pub struct Execution;
-const STEPS: Steps = Steps { enter: "runs from", stands: "runs at", takes: "runs into", covers: "runs into", loose: "runs anyhow", enter_loose: "runs from anyhow", guess: None };
+const STEPS: Steps = Steps { enter: "runs from", stands: "runs at", takes: "runs into", covers: "runs into", loose: "runs anyhow", enter_loose: "runs from anyhow", guess: None, near: Some(Near { any: "beside", all: &[("entry", "entry beside"), ("exit", "exit beside")] }) };
 impl Supplier for Execution {
     fn words(&self) -> Words {
         let kind = |word: &'static str| Kind { word, gives: word, set: Set::from("doors", vec![(0, Test::Is(Val::text(word)))], 1) };
@@ -19,6 +20,8 @@ impl Supplier for Execution {
         let w = Rc::new(Order { s, files: Files::new(s) });
         let ids = |v: Vec<(u32, bool)>| -> Facts { v.into_iter().map(|(i, sure)| (vec![Val::Id(i)], sure)).collect() };
         let d = w.clone();
+        db.add(Beside(w.clone()));
+        for (name, sort) in [("entry beside", "entry"), ("exit beside", "exit")] { let w = w.clone(); db.add(About::links(name, &["thing", "door"], move |i| w.doors_in(i, sort).into_iter().map(|d| (d, true)).collect())); }
         db.add(Asked::new("doors", &["which", "door"], move |k| Ok(d.doors(k).into_iter().map(|i| (vec![Val::Id(i)], true)).collect())));
         macro_rules! add { ($name:expr, $of:expr, |$i:ident, $w:ident| $e:expr) => {{ let $w = w.clone(); db.add(About::new($name, &[$of, "to"], move |$i| Ok(ids($e)))); }}; }
         add!("runs from", "thing", |i, w| w.enter(i));
@@ -29,18 +32,38 @@ impl Supplier for Execution {
         add!("runs into", "thing", |i, w| w.takes(i));
     }
 }
+/// What stands in the same file, and so in no other function than those that a
+/// path from here can be in. Asked from either side.
+struct Beside<'a>(Rc<Order<'a>>);
+impl Relation for Beside<'_> {
+    fn name(&self) -> &str { "beside" }
+    fn columns(&self) -> &[&'static str] { &["thing", "to"] }
+    fn cost(&self, known: &[bool]) -> Option<f64> { known.iter().any(|k| *k).then_some(20.0) }
+    fn rows(&self, known: &[Option<Val>], _: &[bool], take: Take) -> Result<()> {
+        let (Some(Val::Id(i)), turned) = (if known[0].is_some() { (&known[0], false) } else { (&known[1], true) }) else { return Err(Error::invalid("`beside` needs a thing")) };
+        let s = self.0.s;
+        let Some((file, _)) = s.at(*i) else { return Err(Error::invalid("`beside` is of code")) };
+        for j in s.made_in(file).into_iter().map(|x| x.0) {
+            let r = if turned { [Val::Id(j), Val::Id(*i)] } else { [Val::Id(*i), Val::Id(j)] };
+            if known.iter().zip(&r).all(|(k, v)| k.as_ref().is_none_or(|k| k == v)) { take(&r, true); }
+        }
+        Ok(())
+    }
+}
 fn sure(v: Vec<(u32, bool)>) -> Vec<(u32, bool)> { v.into_iter().map(|x| (x.0, true)).collect() }
 struct Order<'a> { s: &'a Setting<'a>, files: Files }
 impl Order<'_> {
     fn doors(&self, which: &str) -> Vec<u32> {
-        let all = self.files.every(self.s);
         let sort = if which == "entry" { "entry" } else { "exit" };
-        all.iter().flat_map(|(file, f)| {
-            let path = &self.s.graph.at(*file as usize).path();
-            f.flow.functions.iter().enumerate().map(|(k, x)| {
-                let name = match f.node[k].and_then(|n| self.s.node(n)) { Some(n) => n.qname().to_string(), None if k == 0 => path.to_string(), None => "a function".into() };
-                self.s.make(sort, &format!("{file}:{k}"), &format!("{sort} of {name}{}", if k == 0 { String::new() } else { format!(" ({path}:{})", f.line(x.span.start)) }), None)
-            }).collect::<Vec<_>>()
+        self.files.every(self.s).iter().flat_map(|(file, f)| self.doors_of(*file, f, sort, Span { start: 0, end: u32::MAX })).collect()
+    }
+    /// Those of the functions that it is in, or that are in it.
+    fn doors_in(&self, i: u32, sort: &'static str) -> Vec<u32> { self.s.at(i).and_then(|(file, span)| Some(self.doors_of(file, &*self.files.get(self.s, file)?, sort, span))).unwrap_or_default() }
+    fn doors_of(&self, file: u32, f: &File, sort: &'static str, at: Span) -> Vec<u32> {
+        let path = &self.s.graph.at(file as usize).path();
+        f.flow.functions.iter().enumerate().filter(|(k, x)| *k == 0 || x.span.start <= at.end && at.start <= x.span.end).map(|(k, x)| {
+            let name = match f.node[k].and_then(|n| self.s.node(n)) { Some(n) => n.qname().to_string(), None if k == 0 => path.to_string(), None => "a function".into() };
+            self.s.make(sort, &format!("{file}:{k}"), &format!("{sort} of {name}{}", if k == 0 { String::new() } else { format!(" ({path}:{})", f.line(x.span.start)) }), None)
         }).collect()
     }
     /// `not` has the facts of the function that cannot hold on the way here:

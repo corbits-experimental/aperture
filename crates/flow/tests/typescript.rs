@@ -512,7 +512,7 @@ fn step_by_step_as_in_one_go() {
     for (from, at) in f.places() {
         let mut seen: std::collections::HashSet<(u32, Held)> = [(from, Held::whole(3))].into();
         let mut todo = vec![(from, Held::whole(3))];
-        while let Some((p, h)) = todo.pop() { for o in f.onward(p, h, 0, &|_, _| false, &|_, _| false) { if seen.insert((o.place, o.held)) { todo.push((o.place, o.held)); } } }
+        while let Some((p, h)) = todo.pop() { for o in f.onward(p, h, 0, &|_, _| false, &|_, _| false, &mut Default::default()) { if seen.insert((o.place, o.held)) { todo.push((o.place, o.held)); } } }
         let mut steps: Vec<u32> = seen.into_iter().map(|s| s.0).collect();
         steps.sort_unstable();
         steps.dedup();
@@ -532,7 +532,7 @@ fn what_is_put_into_what_came_in() {
         let s = src.rfind(from).unwrap() as u32;
         let p = f.places_at(aperture_model::Span { start: s, end: s + 1 })[0];
         let (mut seen, mut todo, mut out) = (std::collections::HashSet::new(), vec![(p, Held::whole(3))], vec![]);
-        while let Some((p, h)) = todo.pop() { for o in f.onward(p, h, 0, &|x, _| x == to, &|_, _| false) { if o.place == to { out.push(o.held.names().iter().map(|n| f.name(*n).to_string()).collect::<Vec<_>>()); } if seen.insert((o.place, o.held)) { todo.push((o.place, o.held)); } } }
+        while let Some((p, h)) = todo.pop() { for o in f.onward(p, h, 0, &|x, _| x == to, &|_, _| false, &mut Default::default()) { if o.place == to { out.push(o.held.names().iter().map(|n| f.name(*n).to_string()).collect::<Vec<_>>()); } if seen.insert((o.place, o.held)) { todo.push((o.place, o.held)); } } }
         out
     };
     let q = f.functions[1].parameters.iter().find(|p| p.place != NONE).unwrap().place;

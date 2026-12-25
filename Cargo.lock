@@ -600,6 +600,7 @@ dependencies = [
  "aperture-model",
  "aperture-module-api",
  "aperture-query",
+ "aperture-syntax-kit",
  "rayon",
  "rustc-hash",
  "serde_json",

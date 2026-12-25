@@ -175,7 +175,8 @@ struct Run<'a, 'd> {
     /// Bytes that the sets in `memo` take, and may take.
     held: usize, memory: usize,
 }
-type Sure = (bool, bool);
+/// Certainly so, possibly so, and whether a search that could tell gave up.
+type Sure = (bool, bool, bool);
 /// The links of each thing that was asked for them, in one direction.
 type Near = Rc<RefCell<FxHashMap<u32, Rc<[(u32, bool)]>>>>;
 struct Links<'r, 'd> { by: Link<'r, 'd>, near: Option<Near> }
@@ -206,7 +207,10 @@ impl<'a, 'd> Run<'a, 'd> {
         let (at, mine) = (Instant::now(), self.steps.len());
         if tell { self.steps.push(Step { depth: self.depth, label: s.label(), yes: 0, may: 0, time: Duration::ZERO }); }
         self.depth += 1;
-        let f = Rc::new(self.make(s)?);
+        let mut f = self.make(s)?;
+        // Of things that a condition picks, some may be missing.
+        if !std::mem::take(&mut f.open).is_empty() { f.more = true; }
+        let f = Rc::new(f);
         self.depth -= 1;
         if tell { let x = &mut self.steps[mine]; (x.yes, x.may, x.time) = (f.yes.len(), f.may.len(), at.elapsed()); }
         self.held += f.bytes() + 100;
@@ -227,7 +231,10 @@ impl<'a, 'd> Run<'a, 'd> {
         let mut out = Found::default();
         let links = self.links(rel, back)?;
         let mut seen = Seen::default();
+        let by = self.db.get(rel)?;
+        by.begin();
         for (i, sure) in of.iter() { self.look()?; links.spread(i, &mut seen, &mut |j, s| { out.add(j, s && sure); })?; }
+        out.more = of.more || by.gave_up();
         Ok(out)
     }
     /// Links from here cost about this much each; `None` if impossible.
@@ -244,10 +251,10 @@ impl<'a, 'd> Run<'a, 'd> {
         let (here, there) = (self.price(rel, back)?, self.price(rel, !back)?);
         if there.is_some_and(|t| here.is_none_or(|h| t * (to.may.len() as f64) < h * these.len() as f64)) {
             let f = self.step(to, rel, !back)?;
-            return Ok(Found { yes: f.yes.and(these), may: f.may.and(these) });
+            return Ok(Found { yes: f.yes.and(these), may: f.may.and(these), more: false, open: if to.more { these.clone() } else { Bits::default() } });
         }
-        let mut out = Found::default();
-        if let Some(net) = self.db.get(rel)?.net()? { return Ok(net.linked(these, back, to)); }
+        let mut out = Found { open: if to.more { these.clone() } else { Bits::default() }, ..Default::default() };
+        if let Some(net) = self.db.get(rel)?.net()? { return Ok(Found { open: out.open, ..net.linked(these, back, to) }); }
         let links = self.links(rel, back)?;
         for i in these.iter() { self.look()?; links.of(i, &mut |j, s| if to.may.has(j) { out.add(i, s && to.yes.has(j)); })?; }
         Ok(out)
@@ -266,9 +273,9 @@ impl<'a, 'd> Run<'a, 'd> {
                 self.db.lookup(rel, &known, &want, &mut |r, s| if let (Some(t), Some(i)) = (Test::all(tests, r), r[*take].id()) { out.add(i, s && t); })?;
                 out
             }
-            Set::Both(a, b) => { let a = self.set(a)?; if a.may.is_empty() { Found::default() } else { a.both(&*self.set(b)?) } }
+            Set::Both(a, b) => { let a = self.set(a)?; if a.may.is_empty() { Found { more: a.more, ..Default::default() } } else { a.both(&*self.set(b)?) } }
             Set::Either(a, b) => self.set(a)?.either(&*self.set(b)?),
-            Set::Except(a, b) => { let a = self.set(a)?; if a.may.is_empty() { Found::default() } else { a.except(&*self.set(b)?) } }
+            Set::Except(a, b) => { let a = self.set(a)?; if a.may.is_empty() { Found { more: a.more, ..Default::default() } } else { a.except(&*self.set(b)?) } }
             Set::Step { of, rel, back } => { let of = self.set(of)?; self.step(&of, rel, *back)? }
             Set::Reach { of, rel, back, start, avoid } => {
                 let of = self.set(of)?;
@@ -276,6 +283,7 @@ impl<'a, 'd> Run<'a, 'd> {
                 let mut out = if *start { (*of).clone() } else { Found::default() };
                 // What becomes certain later must be walked again.
                 let by = self.db.get(rel)?;
+                by.begin();
                 let mut todo = Line::default();
                 for (i, sure) in of.iter() { todo.add(by.rank(i), (i, sure)); }
                 let (links, mut seen) = (self.links(rel, *back)?, Seen::default());
@@ -286,15 +294,16 @@ impl<'a, 'd> Run<'a, 'd> {
                         if !avoid.as_ref().is_some_and(|a| a.yes.has(j)) && out.add(j, s) { todo.add(by.rank(j), (j, s)); }
                     })?;
                 }
+                out.more = of.more || by.gave_up();
                 out
             }
             Set::Linked { set, rel, back, within, least } => {
                 if *least == 0 { return Err(Error::invalid("at least 0 is always true")); }
                 let set = self.set(set)?;
-                if set.may.is_empty() { return Ok(Found::default()); }
+                if set.may.is_empty() { return Ok(Found { more: set.more, ..Default::default() }); }
                 let within = within.as_ref().map(|w| self.set(w)).transpose()?;
                 if *least == 1 && let Some(w) = &within { return Ok(set.both(&self.linked(&set.may, rel, *back, w)?)); }
-                let mut out = Found::default();
+                let mut out = Found { more: set.more || within.as_ref().is_some_and(|w| w.more), ..Default::default() };
                 let links = self.links(rel, *back)?;
                 for (i, sure) in set.iter() {
                     self.look()?;
@@ -322,7 +331,7 @@ impl<'a, 'd> Run<'a, 'd> {
                     for (a, b, s) in &edges { if *s || !sure { adj[at[a] as usize].push(at[b]); } }
                     strongly_connected(&adj).iter().filter(|c| c.len() > 1 || adj[c[0] as usize].contains(&c[0])).flatten().map(|i| ids[*i as usize]).collect()
                 };
-                Found { yes: set.yes.and(&on(true)), may: set.may.and(&on(false)) }
+                Found { yes: set.yes.and(&on(true)), may: set.may.and(&on(false)), more: set.more, ..Default::default() }
             }
             Set::Where { set, var, cond } => { let of = self.set(set)?; let f = self.filter(&of.may, var, cond)?; of.both(&f) }
         })
@@ -336,15 +345,17 @@ impl<'a, 'd> Run<'a, 'd> {
         let (mut asked, mut found) = self.own.remove(&(c as *const Cond)).unwrap_or_default();
         let new = these.minus(&asked);
         if !new.is_empty() {
-            for (i, sure) in self.sift(&new, x, c)?.iter() { found.add(i, sure); }
+            let f = self.sift(&new, x, c)?;
+            for (i, sure) in f.iter() { found.add(i, sure); }
+            for i in f.open.iter() { found.open.add(i); }
             for i in new.iter() { asked.add(i); }
         }
-        let out = Found { yes: these.and(&found.yes), may: these.and(&found.may) };
+        let out = Found { yes: these.and(&found.yes), may: these.and(&found.may), more: false, open: these.and(&found.open) };
         self.own.insert(c, (asked, found));
         Ok(out)
     }
     fn sift(&mut self, these: &Bits, x: &'a str, c: &'a Cond) -> Result<Found> {
-        let whole = |these: &Bits, (yes, may): Sure| Found { yes: if yes { these.clone() } else { Bits::default() }, may: if may { these.clone() } else { Bits::default() } };
+        let whole = |these: &Bits, (yes, may, open): Sure| Found { more: false, open: if open { these.clone() } else { Bits::default() }, yes: if yes { these.clone() } else { Bits::default() }, may: if may { these.clone() } else { Bits::default() } };
         if these.is_empty() { return Ok(Found::default()); }
         let tell = self.env.is_empty() && !matches!(c, Cond::And(_));
         let (at, mine) = (Instant::now(), self.steps.len());
@@ -359,20 +370,20 @@ impl<'a, 'd> Run<'a, 'd> {
                 // The first one decides on all of them, so that nothing as
                 // wide as the project is copied for a row.
                 let mut v = v.into_iter();
-                let Some(first) = v.next() else { return Ok(whole(these, (true, true))) };
+                let Some(first) = v.next() else { return Ok(whole(these, (true, true, false))) };
                 let mut out = self.filter(these, x, first)?;
-                for c in v { if out.may.is_empty() { break; } let f = self.filter(&out.may, x, c)?; out = Found { yes: out.yes.and(&f.yes), may: f.may }; }
+                for c in v { if out.may.is_empty() { break; } let f = self.filter(&out.may, x, c)?; out = Found { may: f.may.clone(), ..out.both(&f) }; }
                 out
             }
             Cond::Or(v) => { let mut out = Found::default(); for c in v { out = out.either(&self.filter(these, x, c)?); } out }
-            Cond::Not(c) => { let f = self.filter(these, x, c)?; Found { yes: these.minus(&f.may), may: these.minus(&f.yes) } }
+            Cond::Not(c) => { let f = self.filter(these, x, c)?; f.not(these) }
             // To reach oneself is to be on a cycle: one walk for all of them,
             // not one for each.
             Cond::In(a, s) if a == x && round(s, x).is_some_and(|r| self.db.get(r).and_then(|r| r.net()).is_ok_and(|n| n.is_some())) => {
                 let net = self.db.get(round(s, x).expect("just seen"))?.net()?.expect("just seen");
-                net.cycle(&Found { yes: these.clone(), may: these.clone() })
+                net.cycle(&Found { yes: these.clone(), may: these.clone(), ..Default::default() })
             }
-            Cond::In(a, s) if a == x && !self.free(s).iter().any(|v| v == x) => { let s = self.set(s)?; Found { yes: these.and(&s.yes), may: these.and(&s.may) } }
+            Cond::In(a, s) if a == x && !self.free(s).iter().any(|v| v == x) => { let s = self.set(s)?; Found { yes: these.and(&s.yes), may: these.and(&s.may), more: false, open: if s.more { these.clone() } else { Bits::default() } } }
             Cond::Link { var, rel, back, to } if var == x && !self.free(to).iter().any(|v| v == x) => { let to = self.set(to)?; self.linked(these, rel, *back, &to)? }
             Cond::Test { var, from, test } if var == x => self.tested(these, from, test)?,
             Cond::Compare(a, op, b) if a.0 == x && b.0 != x => {
@@ -380,7 +391,7 @@ impl<'a, 'd> Run<'a, 'd> {
                 for (v, sure) in self.values(&b.1, self.is(&b.0))? {
                     let t = if *op == Op::Eq { Test::Is(v) } else { Test::Than(*op, v) };
                     let f = self.tested(these, &a.1, &t)?;
-                    out = out.either(&Found { yes: if sure { f.yes } else { Bits::default() }, may: f.may });
+                    out = out.either(&Found { yes: if sure { f.yes } else { Bits::default() }, may: f.may, ..Default::default() });
                 }
                 out
             }
@@ -401,6 +412,7 @@ impl<'a, 'd> Run<'a, 'd> {
                     let t = self.holds(c)?;
                     self.env.pop();
                     if t.1 { out.add(i, t.0); }
+                    if t.2 { out.open.add(i); }
                 }
                 out
             }
@@ -449,25 +461,26 @@ impl<'a, 'd> Run<'a, 'd> {
     /// Is it certainly so, and is it possibly?
     fn holds(&mut self, c: &'a Cond) -> Result<Sure> {
         Ok(match c {
-            Cond::In(v, s) => { let i = self.is(v); let s = self.set(s)?; (s.yes.has(i), s.may.has(i)) }
-            Cond::Link { var, rel, back, to } => { let these: Bits = [self.is(var)].into_iter().collect(); let to = self.set(to)?; let f = self.linked(&these, rel, *back, &to)?; (!f.yes.is_empty(), !f.may.is_empty()) }
-            Cond::Some(s) => { let s = self.set(s)?; (!s.yes.is_empty(), !s.may.is_empty()) }
+            Cond::In(v, s) => { let i = self.is(v); let s = self.set(s)?; (s.yes.has(i), s.may.has(i), s.more) }
+            Cond::Link { var, rel, back, to } => { let these: Bits = [self.is(var)].into_iter().collect(); let to = self.set(to)?; let f = self.linked(&these, rel, *back, &to)?; (!f.yes.is_empty(), !f.may.is_empty(), !f.open.is_empty()) }
+            Cond::Some(s) => { let s = self.set(s)?; (!s.yes.is_empty(), !s.may.is_empty(), s.more) }
             Cond::Count(s, op, n) => {
                 let s = self.set(s)?;
-                between(*op, s.yes.len() as i64, s.may.len() as i64, *n)
+                let t = between(*op, s.yes.len() as i64, if s.more { i64::MAX } else { s.may.len() as i64 }, *n);
+                (t.0, t.1, false)
             }
-            Cond::Test { var, from, test } => { let v = self.values(from, self.is(var))?; (v.iter().any(|(v, s)| *s && test.told(v) == Some(true)), v.iter().any(|(v, _)| test.told(v) != Some(false))) }
+            Cond::Test { var, from, test } => { let v = self.values(from, self.is(var))?; (v.iter().any(|(v, s)| *s && test.told(v) == Some(true)), v.iter().any(|(v, _)| test.told(v) != Some(false)), false) }
             Cond::Compare(a, op, b) => {
                 let (x, y) = (self.values(&a.1, self.is(&a.0))?, self.values(&b.1, self.is(&b.0))?);
                 let some = |sure: bool| x.iter().any(|(a, s)| y.iter().any(|(b, t)| if sure { *s && *t && op.told(a, b) == Some(true) } else { op.told(a, b) != Some(false) }));
-                (some(true), some(false))
+                (some(true), some(false), false)
             }
             Cond::Not(_) | Cond::And(_) | Cond::Or(_) => unreachable!("`filter` takes these apart"),
         })
     }
 }
 /// Compares a number known only to lie between two others.
-pub fn between(op: Op, low: i64, high: i64, n: i64) -> Sure {
+pub fn between(op: Op, low: i64, high: i64, n: i64) -> (bool, bool) {
     match op {
         Op::Ge => (low >= n, high >= n), Op::Gt => (low > n, high > n), Op::Lt => (high < n, low < n), Op::Le => (high <= n, low <= n),
         Op::Eq => (low == n && high == n, low <= n && n <= high), Op::Ne => (high < n || low > n, !(low == n && high == n)),
@@ -532,6 +545,7 @@ struct Walk { hubs: Seen, /// Each step with the one before it, and if the link 
     at: FxHashMap<u32, (usize, usize)> }
 impl<'a, 'd> Routes<'a, 'd> {
     pub fn new(db: &'a Database<'d>, way: &'a Way, from: &Bits, avoid: &'a Bits) -> Self {
+        if let Ok(r) = db.get(&way.rel) { r.begin(); }
         // What a path starts from can come again if it is not one already.
         let rank = |i| db.get(&way.rel).map_or(0, |r| r.rank(i));
         let walk = || { let mut todo = Line::default(); for (k, i) in from.iter().enumerate() { todo.add((rank(i), 0, 0), k); } todo };

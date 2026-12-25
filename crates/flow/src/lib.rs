@@ -26,7 +26,7 @@ use std::ops::Range;
 pub use fate::{Fate, Fates, Guard, Sure, Taken, fates};
 pub use given::{For, Given, Takes, Written, matched};
 pub use facts::{Const, Fact, Holds};
-pub use values::{Back, ANY, Ask, Arrival, Held, How, Onward, Place, ValueRoute, ValueStep};
+pub use values::{Back, ANY, Ask, Arrival, Been, Held, How, Onward, Place, ValueRoute, ValueStep};
 
 /// Stands for "none" where a position is expected.
 pub const NONE: u32 = u32::MAX;
