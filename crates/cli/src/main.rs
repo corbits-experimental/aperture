@@ -109,7 +109,7 @@ enum Cmd {
     Backfill { #[arg(long, default_value_t = 1000)] commits: u64 },
     /// Run an analysis; without a name, list them
     Analyze { analysis: Option<String>, /// name=value
-        params: Vec<String>, /// Exit with 4 if there are findings
+        params: Vec<String>, /// Exit with 4 if there are warnings or errors; notes do not count
         #[arg(long)] check: bool },
     /// Ask in Aperture's own query language (experimental); without a query,
     /// explain it. `-` reads the query from standard input

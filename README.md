@@ -38,4 +38,4 @@ Rust, TypeScript, JavaScript, Python and Go are understood. Every reference says
 
 **To extend it:** a plugin is any program that reads and writes JSON: [an analysis](examples/plugins/todo_count.py), [a check in every review](examples/plugins/risky_words.py) or [a risk signal](examples/plugins/late_commits.py). `[compose.…]` in `aperture.toml` chooses which checks, sections and signals a project uses; see [Everything is made of parts](docs/architecture.md#everything-is-made-of-parts). `aperture.toml` declares layers, plugins and storage, and a running server takes up changes to it; [Aperture's own](aperture.toml) is an example.
 
-More: [architecture](docs/architecture.md), [plan and status](docs/build-plan.md).
+More: [architecture](docs/architecture.md), [plan and status](docs/build-plan.md), [proposed design for the wish list](docs/design-wishlist.md).

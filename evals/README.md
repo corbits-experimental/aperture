@@ -18,3 +18,12 @@ Answers are compared exactly.
 
 Queries that agents wrote and Aperture refused are in
 `crates/query/tests/wishes.txt`.
+
+# Other measures
+
+- `language/`: 75 questions in plain words, and the queries that answer them.
+  `bench.py` asks a model behind an OpenAI-style server, tells it what Aperture
+  answered and lets it try again; `--answers FILE` grades queries written
+  elsewhere. Tune on `dev.txt` only; of `held.txt` look at the totals.
+- `speed.py PROJECT BINARY…`: instructions, time and peak memory of builds on
+  the same questions. `!!` marks an answer that differs from the first build's.

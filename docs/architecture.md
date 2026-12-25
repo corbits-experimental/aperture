@@ -265,6 +265,7 @@ memory_mb = 1000     # 50 to 10,000,000
 - **What each file says** is kept twice: whole in redb, read when an answer needs it, and as a flat outline in a mapped temporary file, which is all that linking files to each other reads. Parsing hands its results on and keeps nothing.
 - **An update** works in batches that fit the setting. What does not fit is put aside in files and merged.
 - **A question** keeps what it worked out for the things around it, up to a fifth of the setting, and forgets and works it out again beyond that.
+- **An open server** keeps the links between functions for the next question, about 75 MB for 5M lines, until the index changes or nothing was asked for `idle_seconds`.
 
 Less memory gives the same index and the same answers, only later. A test compares a whole index at 50 MB and at 4,000 MB, and 32 whole-project questions gave the same at 50 MB as at 1,000 **[tested]**.
 
@@ -294,8 +295,9 @@ Measured on a shared machine with other work running, so these are upper bounds.
 | Edit of one file to answer (open server) | under 100 ms | 43 ms (0.9M), 100 ms (3M); **133 ms (5M) and 119–136 ms (65k files), missed** |
 | Answer with nothing changed (open server) | p95 under 30 ms | 25 ms at every size |
 | Memory of an open server, after edits | | 63 MB (0.9M), 280 MB (3M), 250 MB (5M), 430 MB (65k files) |
-| Whole-project question in the query language, 5M lines | | 32 questions: most under 1.5 s, at worst 2.3 s and 0.5 GB |
-| The same, 6.5M lines | | most under 3 s, at worst 7–9 s; at most 0.6 GB |
+| Whole-project question in the query language, 5M lines (new process) | | 32 questions: most under 1 s, at worst 1.8 s and 0.35 GB |
+| The same, 6.5M lines | | most under 3 s, at worst 4.1 s; at most 0.5 GB |
+| The same question again (open server), 5M lines | | 0.12–0.4 s; 1.6 s for a count over the callers of every function |
 | Analysis of 6.5M lines (new process) | | 0.3–2.5 s; `map` 3.7 s, `doctor` 2.7 s; at most 0.3 GB |
 
 An answer from an open server takes about 24 ms whatever the size. Nearly all of it is waiting for macOS to deliver the file event that proves nothing was missed; finding the outline itself takes 0.1 ms. The earlier target of 10 ms cannot be met on macOS without risking an answer that is out of date. A small project is walked instead, in about 4 ms. The index takes 96 MB on disk for 0.9M lines, 692 MB for 5M and 892 MB for 6.5M.
@@ -628,6 +630,27 @@ JSON is the default, with a versioned schema in a common envelope: `schema, snap
 So a `scoped` answer can be trusted in the first three. Python is weaker: much of what it calls is only known when it runs. Import a SCIP index where completeness matters.
 
 **How right are the data paths?** On 150 small programs with 551 places, mostly near misses on purpose: of the places that data really reaches, 120 of 130 are found, and in the half never looked at 106 of 129. Of the near misses, 56 of 146 are wrongly reported, and in the unseen half 70 of 146. Paths marked `yes` were wrong in 3 of 22 cases, `likely` in 50 of 156, `possibly` in 73 of 174. This is a list of places to look, not a scanner to block a release on.
+
+**How right is dynamic dispatch?** Which methods can run at a call through an interface, compared with what the compiler says, for methods of the project's own types.
+
+| Project | Found | Right |
+|---|---|---|
+| Go | 100% | 99.4% |
+| Go, held out | 99.5% | 94.8% |
+| TypeScript | 85.5% | 81.8% |
+| TypeScript, held out | 78.2% | 78.9% |
+
+These links are always `possibly`. Of 2,836 functions on which "certainly unused" could be checked, 156 were wrong before this work and none after it.
+
+**How easy is the query language?** 75 questions in plain words, answered by a model that sees only the language page. The 45 development questions were used to improve the messages; the 30 others were only counted. A model is told what the tool answered and may try again.
+
+| Model | Development, first try | After our messages | Held out, first try | After our messages |
+|---|---|---|---|---|
+| 9B (Qwen3.5, 4 bits), before | 20% | 38% | 50% | 57% |
+| 9B, now | 33% | 60% | 57% | 70% |
+| Haiku, now | 84% | not measured | 80% | not measured |
+
+Six of the development questions are also examples on the page. The measure is in [evals/language](../evals/language).
 
 **Incremental equals fresh.** Random edits, and switches of up to 400 commits in a 5M-line repository, give the same graph as a new index.
 

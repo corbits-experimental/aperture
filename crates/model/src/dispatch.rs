@@ -6,7 +6,9 @@
 //! calls it possible, not certain.
 
 use crate::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rayon::prelude::*;
+use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
+use std::hash::{Hash, Hasher};
 
 /// Pairs in order, looked up by the first.
 #[derive(Default)]
@@ -104,23 +106,24 @@ impl Dispatch {
         let folder = |i: usize| g.at(i).path().rsplit_once('/').map_or("", |p| p.0);
         let inside = |i: usize| g.out(i).filter(|(e, _)| e.kind == EdgeKind::Contains).map(|x| x.1);
         let member = |m: &usize| { let k = kind(g, *m); k.is_callable() && k != SymbolKind::Constructor || matches!(k, SymbolKind::Property | SymbolKind::Field) };
-        let types: Vec<usize> = g.symbols().filter(|(_, n)| SymbolKind::parse(n.sub()).is_some_and(|k| k.is_type())).map(|(i, _)| i).collect();
+        // One look at every symbol, on all cores; what follows goes in order.
+        let some: Vec<(usize, SymbolKind)> = g.par_nodes().filter(|(_, n)| n.kind == NodeKind::Symbol).filter_map(|(i, n)| SymbolKind::parse(n.sub()).filter(|k| k.is_type() || matches!(k, SymbolKind::Impl | SymbolKind::Method | SymbolKind::Property)).map(|k| (i, k))).collect();
+        let types: Vec<usize> = some.iter().filter(|x| x.1.is_type()).map(|x| x.0).collect();
         let mut t = Types { g, own: types.iter().map(|t| (*t, inside(*t).filter(member).collect())).collect(), ups: Default::default() };
         let by_name: FxHashMap<(&str, &str), usize> = types.iter().map(|t| ((folder(*t), g.at(*t).name()), *t)).collect();
         // Implementation blocks by file, to find the one a link stands in.
         let mut blocks: FxHashMap<&str, Vec<(u32, u32, usize)>> = FxHashMap::default();
         let mut held = vec![];
-        for (m, n) in g.symbols() {
-            match SymbolKind::parse(n.sub()) {
-                Some(SymbolKind::Impl) => blocks.entry(n.path()).or_default().push((n.start, n.end, m)),
-                Some(SymbolKind::Method) => {
-                    // A method can be in another file than its type.
-                    if let Some((of, _)) = n.qname().rsplit_once('.') && let Some(v) = by_name.get(&(folder(m), of)).and_then(|x| t.own.get_mut(x)) && !v.contains(&m) { v.push(m); }
-                    let owner = g.inc(m).find(|(e, _)| e.kind == EdgeKind::Contains).map(|x| x.1).filter(|o| g.at(*o).kind == NodeKind::Symbol);
-                    if let Some(o) = owner && !kind(g, o).is_type() && kind(g, o) != SymbolKind::Impl && !by_name.contains_key(&(folder(m), g.at(o).qname())) { held.push((m as u32, o as u32)); }
-                }
-                _ => {}
-            }
+        for (m, _) in some.iter().filter(|x| x.1 == SymbolKind::Impl) { let n = g.at(*m); blocks.entry(n.path()).or_default().push((n.start, n.end, *m)); }
+        let methods: Vec<(usize, Option<usize>, Option<usize>)> = some.par_iter().filter(|x| x.1 == SymbolKind::Method).map(|(m, _)| {
+            // A method can be in another file than its type.
+            let of = g.at(*m).qname().rsplit_once('.').and_then(|(of, _)| by_name.get(&(folder(*m), of)).copied());
+            let owner = g.inc(*m).find(|(e, _)| e.kind == EdgeKind::Contains).map(|x| x.1).filter(|o| g.at(*o).kind == NodeKind::Symbol);
+            (*m, of, owner.filter(|o| !kind(g, *o).is_type() && kind(g, *o) != SymbolKind::Impl && !by_name.contains_key(&(folder(*m), g.at(*o).qname()))))
+        }).collect();
+        for (m, of, owner) in methods {
+            if let Some(v) = of.and_then(|x| t.own.get_mut(&x)) && !v.contains(&m) { v.push(m); }
+            if let Some(o) = owner { held.push((m as u32, o as u32)); }
         }
         // Each type with those right under it, and the methods that count.
         let mut under: FxHashMap<usize, Vec<(usize, Option<Vec<usize>>)>> = FxHashMap::default();
@@ -147,38 +150,51 @@ impl Dispatch {
         // for: `{ stop, run: start }` runs `stop` and `start`.
         let mut object: FxHashMap<usize, Vec<(&str, usize)>> = FxHashMap::default();
         for (o, h) in &held { let n = g.at(*o as usize); object.entry(*h as usize).or_default().push((n.name(), *o as usize)); }
-        for (p, n) in g.symbols().filter(|(_, n)| n.sub() == "property" && names.contains(&(n.lang(), n.name()))) {
+        let properties: Vec<usize> = some.par_iter().filter(|x| x.1 == SymbolKind::Property).map(|x| x.0).filter(|p| { let n = g.at(*p); names.contains(&(n.lang(), n.name())) }).collect();
+        for p in &properties {
+            let (p, n) = (*p, g.at(*p));
             let Some(h) = g.inc(p).find(|(e, _)| e.kind == EdgeKind::Contains).map(|x| x.1).filter(|h| g.at(*h).kind == NodeKind::Symbol && !kind(g, *h).is_type()) else { continue };
             if let Some((_, f)) = g.out(h).chain(g.out(p)).find(|(e, f)| e.kind == EdgeKind::References && e.path() == n.path() && e.end == n.end && e.start >= n.start && kind(g, *f).is_callable()) { object.entry(h).or_default().push((n.name(), f)); }
         }
         // What it holds besides.
-        for (p, n) in g.symbols().filter(|(_, n)| n.sub() == "property" && names.contains(&(n.lang(), n.name()))) {
+        for p in &properties {
+            let (p, n) = (*p, g.at(*p));
             if let Some(v) = g.inc(p).find(|(e, _)| e.kind == EdgeKind::Contains).and_then(|x| object.get_mut(&x.1)) && !v.iter().any(|x| x.0 == n.name()) { v.push((n.name(), p)); }
         }
         let mut with: FxHashMap<(&str, &str), Vec<usize>> = FxHashMap::default();
+        let mut of = vec![];
         for x in types.iter().filter(|x| !contract(kind(g, **x)) && (go(**x) || kind(g, **x) != SymbolKind::TypeAlias)) {
-            for m in t.all(*x) { let k = (g.at(*x).lang(), g.at(m).name()); if names.contains(&k) { with.entry(k).or_default().push(*x); } }
+            of.push(*x);
         }
+        let has: Vec<Vec<(&str, &str)>> = of.par_iter().map(|x| t.all(*x).into_iter().map(|m| (g.at(*x).lang(), g.at(m).name())).filter(|k| names.contains(k)).collect()).collect();
+        for (x, has) in of.iter().zip(has) { for k in has { with.entry(k).or_default().push(*x); } }
         for (h, v) in &object { for (n, _) in v { let k = (g.at(*h).lang(), *n); if names.contains(&k) { with.entry(k).or_default().push(*h); } } }
+        with.par_iter_mut().for_each(|(_, v)| { v.sort_unstable(); v.dedup(); });
+        // Names are compared very often and seldom the same: a number tells
+        // most of them apart. 0 says that it is not known.
+        let mut keys = vec![0u32; g.len()];
+        for m in t.own.values().flatten() { let mut h = FxHasher::default(); g.at(*m).name().hash(&mut h); keys[*m] = (h.finish() >> 32) as u32 | 1; }
+        let same = |a: usize, b: usize| (keys[a] == keys[b] || keys[a] == 0 || keys[b] == 0) && g.at(a).name() == g.at(b).name();
         let fits = |asked: usize, has: usize| {
             let (a, b) = (g.at(asked), g.at(has));
             match (role(asked), role(has)) { (Role::Function, Role::Data | Role::Getter) | (Role::Data, Role::Function) => return false, (Role::Function, Role::Function) => {}, _ => return true }
             match (arity(a.signature(), a.name()), arity(b.signature(), b.name())) { (Some(x), Some(y)) => if a.lang() == "go" { x == y } else { y <= x || b.signature().contains("...") || a.signature().contains("...") }, _ => true }
         };
-        let mut objects: Vec<(usize, usize)> = vec![];
-        for (i, want) in &asked {
+        type Fit = (Vec<(usize, usize)>, Vec<(usize, Option<Vec<usize>>)>);
+        let found: Vec<(usize, Fit)> = asked.par_iter().map(|(i, want)| {
+            let (mut objects, mut like): Fit = Default::default();
             let lang = g.at(*i).lang();
             let needed: Vec<usize> = want.iter().copied().filter(|m| !optional(*m)).collect();
             // Where nothing is required, what has one of them will do.
             if needed.is_empty() {
                 let some: FxHashSet<usize> = want.iter().flat_map(|m| with.get(&(lang, g.at(*m).name())).into_iter().flatten()).copied().collect();
                 for k in some { if let Some(v) = object.get(&k) { let hit: Vec<_> = want.iter().filter_map(|m| Some((*m, v.iter().find(|x| x.0 == g.at(*m).name())?.1))).collect(); if hit.iter().all(|(m, o)| fits(*m, *o)) { objects.extend(hit); } } }
-                continue;
+                return (*i, (objects, like));
             }
             let mut all: Vec<&[usize]> = needed.iter().map(|m| with.get(&(lang, g.at(*m).name())).map_or(&[][..], |v| v)).collect();
             all.sort_by_key(|v| v.len());
-            let Some((few, rest)) = all.split_first() else { continue };
-            for k in few.iter().filter(|k| rest.iter().all(|v| v.contains(k))) {
+            let Some((few, rest)) = all.split_first() else { return (*i, (objects, like)) };
+            for k in few.iter().filter(|k| rest.iter().all(|v| v.binary_search(k).is_ok())) {
                 if let Some(v) = object.get(k) {
                     let of = |m: usize| v.iter().find(|x| x.0 == g.at(m).name()).map(|x| x.1);
                     if needed.iter().all(|m| of(*m).is_some_and(|o| fits(*m, o))) { objects.extend(want.iter().filter_map(|m| Some((*m, of(*m)?)))); }
@@ -186,27 +202,32 @@ impl Dispatch {
                 }
                 if !go(*i) && under.contains_key(i) { continue; }
                 let has = t.all(*k);
-                if needed.iter().all(|m| has.iter().any(|h| g.at(*h).name() == g.at(*m).name() && fits(*m, *h))) { under.entry(*i).or_default().push((*k, Some(has))); }
+                if needed.iter().all(|m| has.iter().any(|h| same(*h, *m) && fits(*m, *h))) { like.push((*k, Some(has))); }
             }
-        }
+            (*i, (objects, like))
+        }).collect();
+        let mut objects: Vec<(usize, usize)> = vec![];
+        for (i, (o, like)) in found { objects.extend(o); if !like.is_empty() { under.entry(i).or_default().extend(like); } }
         let mut below: Vec<(u32, u32)> = objects.iter().filter(|(m, o)| m != o && kind(g, *o).is_callable()).map(|(m, o)| (*m as u32, *o as u32)).collect();
-        let mut link = |m: usize, o: usize| if o != m && kind(g, o).is_callable() && g.at(o).name() == g.at(m).name() { below.push((m as u32, o as u32)) };
-        for top in under.keys() {
+        let linked = |m: usize, o: usize| o != m && same(o, m) && kind(g, o).is_callable();
+        below.par_extend(under.par_iter().flat_map_iter(|(top, _)| {
+            let mut below: Vec<(u32, u32)> = vec![];
             let mine = t.own.get(top).cloned().unwrap_or_default();
-            if mine.is_empty() { continue; }
+            if mine.is_empty() { return below; }
             let (mut todo, mut seen) = (vec![*top], FxHashSet::from_iter([*top]));
             while let Some(k) = todo.pop() {
                 for (low, methods) in under.get(&k).into_iter().flatten() {
                     // What a class inherits can also be what the interface runs.
                     let has = match methods { Some(m) => m.clone(), None if contract(kind(g, *top)) => t.all(*low), None => t.own.get(low).cloned().unwrap_or_default() };
-                    for m in &mine { for o in &has { link(*m, *o); } }
+                    for m in &mine { below.extend(has.iter().filter(|o| linked(*m, **o)).map(|o| (*m as u32, *o as u32))); }
                     if seen.insert(*low) { todo.push(*low); }
                 }
             }
-        }
+            below
+        }));
         // `const w: Wire = { send() {} }`: the type stands with the holder.
         for (o, holder) in &held {
-            for (_, ty) in g.out(*holder as usize).filter(|(e, _)| e.kind == EdgeKind::HasType) { for m in t.all(ty) { link(m, *o as usize); } }
+            for (_, ty) in g.out(*holder as usize).filter(|(e, _)| e.kind == EdgeKind::HasType) { below.extend(t.all(ty).into_iter().filter(|m| linked(*m, *o as usize)).map(|m| (m as u32, *o))); }
         }
         let turned = |v: &[(u32, u32)]| v.iter().map(|(a, b)| (*b, *a)).collect();
         Dispatch { above: Pairs::new(turned(&below)), below: Pairs::new(below), holds: Pairs::new(turned(&held)), held: Pairs::new(held) }

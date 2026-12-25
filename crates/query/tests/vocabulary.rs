@@ -100,3 +100,13 @@ fn an_assignment_is_found_where_it_declares_too() {
         assert_eq!(v, ["a", "b", "c", "x", "x", "y", "y", "z"]);
     });
 }
+/// None of these classes says that it is a `Closer`, but each one fits, so
+/// each may be what runs. Only the first that was found used to count.
+#[test]
+fn every_class_that_fits_may_be_what_runs() {
+    project(&[("a.ts", "export interface Closer { close(): void }\nexport class A { close() { return; } }\nexport class B { close() { return; } }\nexport class C { close() { return; } }\nexport function end(c: Closer) { c.close(); }\nexport function main() { end(new A()); end(new B()); end(new C()); }\n")], |cx| {
+        let mut v = asked(cx, vec![], "find functions f where nothing calls f show f.qname").unwrap();
+        v.sort();
+        assert_eq!(v, ["A.close possibly", "B.close possibly", "C.close possibly", "main yes"]);
+    });
+}

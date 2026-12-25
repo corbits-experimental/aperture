@@ -158,14 +158,16 @@ fn omissible(n: Node) -> bool {
     matches!(n.kind(), "type_arguments" | "type_parameters" | "type_parameter_list" | "type_annotation" | "type_predicate_annotation" | "asserts_annotation" | "accessibility_modifier" | "visibility_modifier" | "function_modifiers" | "where_clause" | "optional_chain")
         || n.parent().is_some_and(|p| ["return_type", "result"].iter().chain(matches!(p.kind(), "let_declaration" | "var_spec" | "assignment" | "const_item" | "static_item").then_some(&"type")).any(|f| p.child_by_field_name(f).is_some_and(|x| x.id() == n.id())))
 }
+/// The kind of code that a pattern is, in words.
+fn read(p: &Pattern) -> String { let k = p.kind.replace('_', " "); format!("{} {k}", if k.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" }) }
 /// Why a pattern that makes sense found nothing: `files` have all of its
 /// words, and `example` is a place in one of them.
 pub fn nothing(p: &Pattern, files: usize, example: Option<&str>) -> String {
     let words = p.words.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(", ");
     match example {
-        _ if p.words.is_empty() => format!("The pattern is valid and was read as a {}; no code has that shape.", p.kind),
+        _ if p.words.is_empty() => format!("The pattern is valid and was read as {}; no code has that shape.", read(p)),
         None => format!("The pattern is valid, but no file that was searched contains {}{words}.", if p.words.len() > 1 { "all of " } else { "" }),
-        Some(e) => format!("The pattern is valid and was read as a {}. {files} file{} {words}, such as {e}, but no code there has this shape: write `$X` or `$$$` for parts that may differ.", p.kind, if files == 1 { " contains" } else { "s contain" }),
+        Some(e) => format!("The pattern is valid and was read as {}. {files} file{} {words}, such as {e}, but no code there has this shape: write `$X` or `$$$` for parts that may differ.", read(p), if files == 1 { " contains" } else { "s contain" }),
     }
 }
 
