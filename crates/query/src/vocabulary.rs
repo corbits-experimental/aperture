@@ -10,13 +10,15 @@ mod coverage;
 mod graph;
 pub mod history;
 mod live;
-mod lost;
 
+pub use aperture_core::around::{Around, callable, is_type};
 pub use live::{Linked, Told};
 
 use crate::answer::{Thing, World};
 use crate::relation::{Database, Relation, Take, Val};
 use crate::words::{Type, Words};
+use aperture_core::Abilities;
+use aperture_core::unlinked::Unlinked;
 use aperture_model::*;
 use aperture_module_api::*;
 use rustc_hash::FxHashMap;
@@ -69,12 +71,12 @@ pub struct Setting<'a> { pub cx: &'a AnalysisContext<'a>, pub graph: Arc<CodeGra
     /// Is this the project as it is now, with its past?
     pub history: bool, old: bool,
     /// What whoever reads the answer should know.
-    notes: Mutex<std::collections::BTreeSet<String>>, book: Mutex<Book>, ends: Mutex<FxHashMap<u32, Arc<[(u32, u32)]>>>, texts: Mutex<FxHashMap<u32, Option<Arc<str>>>>, lost: OnceLock<Arc<lost::Lost>> }
+    notes: Mutex<std::collections::BTreeSet<String>>, book: Mutex<Book>, ends: Mutex<FxHashMap<u32, Arc<[(u32, u32)]>>>, texts: Mutex<FxHashMap<u32, Option<Arc<str>>>>, unlinked: OnceLock<Arc<Unlinked>> }
 impl<'a> Setting<'a> {
-    pub fn new(cx: &'a AnalysisContext<'a>, commits: usize, now: i64, history: bool) -> Result<Self> { let graph = cx.graph()?; Ok(Setting { cx, around: cx.kept("around", || Ok(Around::new(&graph)))?, graph, commits, now, history: history && cx.vcs.is_some(), old: !history, notes: Default::default(), book: Default::default(), ends: Default::default(), texts: Default::default(), lost: OnceLock::new() }) }
+    pub fn new(cx: &'a AnalysisContext<'a>, commits: usize, now: i64, history: bool) -> Result<Self> { let graph = cx.graph()?; Ok(Setting { cx, around: cx.around()?, graph, commits, now, history: history && cx.vcs.is_some(), old: !history, notes: Default::default(), book: Default::default(), ends: Default::default(), texts: Default::default(), unlinked: OnceLock::new() }) }
     /// Uses that lead nowhere for certain.
-    pub(crate) fn lost(&self) -> &lost::Lost {
-        self.lost.get_or_init(|| { let make = || lost::Lost::new(self); self.cx.kept("lost", || Ok(make())).unwrap_or_else(|_| Arc::new(make())) })
+    pub(crate) fn unlinked(&self) -> &Unlinked {
+        self.unlinked.get_or_init(|| self.cx.unlinked().unwrap_or_else(|_| Arc::new(Unlinked::new(&self.graph, self.cx.files, &self.around))))
     }
     pub fn note(&self, n: String) { self.notes.lock().unwrap().insert(n); }
     pub fn database(&'a self, all: &[Arc<dyn Supplier>]) -> Database<'a> { let mut db = Database::default(); db.limits = self.cx.config.limits.clone(); db.progress = self.cx.progress.clone(); for s in all { s.relations(self, &mut db); } db }
@@ -260,23 +262,6 @@ impl Relation for About<'_> {
 
 pub fn id(i: usize) -> Val { Val::Id(i as u32) }
 pub fn yes(b: bool) -> Val { Val::Int(b as i64) }
-pub fn callable(n: &Node<'_>) -> bool { n.kind == NodeKind::Symbol && SymbolKind::parse(&n.sub()).is_some_and(|k| k.is_callable()) }
-pub fn is_type(n: &Node<'_>) -> bool { n.kind == NodeKind::Symbol && SymbolKind::parse(&n.sub()).is_some_and(|k| k.is_type()) }
 /// Every directory above a path, the nearest first.
 pub fn above(path: &str) -> impl Iterator<Item = &str> { path.char_indices().rev().filter(|c| c.1 == '/').map(|(i, _)| &path[..i]).chain((!path.is_empty()).then_some(".")) }
 
-/// The functions and types of each file, and what encloses a place.
-pub struct Around { of: FxHashMap<String, (u32, Vec<(u32, u32, u32, bool)>)> }
-impl Around {
-    fn new(g: &CodeGraph) -> Self {
-        let mut of: FxHashMap<String, (u32, Vec<(u32, u32, u32, bool)>)> = FxHashMap::default();
-        for (i, n) in g.files() { of.insert(n.path().to_string(), (i as u32, vec![])); }
-        for (i, n) in g.nodes() { if (callable(&n) || is_type(&n)) && let Some(f) = of.get_mut(n.path()) { f.1.push((n.start, n.end, i as u32, callable(&n))); } }
-        Around { of }
-    }
-    pub fn file(&self, path: &str) -> Option<u32> { Some(self.of.get(path)?.0) }
-    /// The function that encloses it most closely, or else the file.
-    pub fn of(&self, path: &str, s: Span) -> Option<u32> { let (f, v) = self.of.get(path)?; Some(v.iter().filter(|f| f.3 && f.0 <= s.start && s.end <= f.1).min_by_key(|f| f.1 - f.0).map_or(*f, |f| f.2)) }
-    /// Every function and type around it, or with `under` every one in it.
-    fn all(&self, path: &str, s: Span, under: bool) -> Vec<u32> { self.of.get(path).into_iter().flat_map(|x| &x.1).filter(|f| (if under { s.start <= f.0 && f.1 <= s.end } else { f.0 <= s.start && s.end <= f.1 }) && f.1 - f.0 != s.end - s.start).map(|f| f.2).collect() }
-}

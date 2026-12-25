@@ -244,7 +244,7 @@ impl Supplier for Links {
                 Some((who(from)?, i as u32, sure))
             })).collect::<Vec<_>>())
         };
-        let or_lost = move |mut d: Draft, pick, kinds: &[RefKind]| { d.join(s.lost().links(g, pick, kinds)); d };
+        let or_lost = move |mut d: Draft, pick, kinds: &[RefKind]| { let x = s.unlinked().links(g, pick, kinds); d.join(Draft { hubs: x.names, into: x.into, out: x.out, ..Default::default() }); d };
         let who_makes = move || or_lost(calls(is_type, false), is_type, &[RefKind::Call]);
         // To make a thing is to run its constructor.
         let built = move |d: &mut Draft, only: bool| {
@@ -268,7 +268,7 @@ impl Supplier for Links {
                 runs.hubs += 1;
             }
             runs.links.extend(v.values().filter_map(|(f, h)| Some((by(h)?, f as u32, false))));
-            runs.links.extend(s.lost().open(s).into_iter().map(|(t, m)| (t, m, false)));
+            runs.links.extend(s.unlinked().open(g, s.cx.files, &s.around).into_iter().map(|(t, m)| (t, m, false)));
             d.join(runs);
             Ok(())
         };
@@ -286,7 +286,7 @@ impl Supplier for Links {
         // What another file offers on; that alone does not use it.
         db.add(Told::new("reexported", &["symbol", "yes"], g.len(), move |i, _, take| {
             if !g.is(i as usize) || g.at(i as usize).kind != NodeKind::Symbol { return None; }
-            take(&[Val::Id(i), yes(g.inc(i as usize).any(|(e, _)| e.detail() == "import" && s.around.file(e.path()).is_some_and(|f| s.lost().passes_on(f, &e))))]);
+            take(&[Val::Id(i), yes(g.inc(i as usize).any(|(e, _)| e.detail() == "import" && s.around.file(e.path()).is_some_and(|f| s.unlinked().passes_on(f, &e))))]);
             Some(())
         }));
         db.add(Linked::new("calls", ["caller", "function"], who_calls).kept(s));

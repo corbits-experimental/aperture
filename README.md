@@ -21,6 +21,7 @@ There is no setup step: the first command builds the index in `.aperture/`, and 
 | Follow code | `goto`, `refs`, `callers`, `callees`, `deps` |
 | Review a change | `review`, `review main`, `review --only affected-tests`, `review --only api-changes` |
 | Judge structure | `analyze layering`, `cycles`, `communities`, `smells`, `bridges`, `coupling`, `centrality`, `impact`, `complexity`, `untested`, `clones`, … |
+| Find parameters that every caller gives the same | `analyze constant-parameters` |
 | Ask the TypeScript compiler (`aperture trust` first) | `lang typescript any src/server`, `lang typescript type src/a.ts:3:14`, `analyze floating-promises` |
 | Hold to your own rules | `[[rule]]` in `aperture.toml`, with a `pattern` or a `query`, then `analyze rules --check` |
 | Take in what other tools found | `reports = ["build/semgrep.sarif"]` in `aperture.toml` puts it into `review` |

@@ -253,6 +253,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "aperture-analysis-parameters"
+version = "0.1.0"
+dependencies = [
+ "aperture-core",
+ "aperture-flow",
+ "aperture-model",
+ "aperture-module-api",
+ "rayon",
+]
+
+[[package]]
 name = "aperture-analysis-pattern"
 version = "0.1.0"
 dependencies = [
@@ -473,6 +484,7 @@ dependencies = [
  "aperture-analysis-inventory",
  "aperture-analysis-layering",
  "aperture-analysis-measures",
+ "aperture-analysis-parameters",
  "aperture-analysis-pattern",
  "aperture-analysis-reported",
  "aperture-analysis-review",

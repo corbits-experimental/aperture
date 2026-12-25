@@ -71,17 +71,10 @@ struct Walk<'a, 't> { w: &'a Words, src: &'a str, above: Vec<Node<'t>>, names: F
 fn span(n: Node) -> Span { Span { start: n.start_byte() as u32, end: n.end_byte() as u32 } }
 impl<'a, 't> Walk<'a, 't> {
     fn text(&self, n: Node) -> &'a str { &self.src[n.byte_range()] }
-    fn live(&self, n: Node<'t>) -> Vec<Node<'t>> { let mut c = n.walk(); n.named_children(&mut c).filter(|k| self.w.form(*k) != Form::Skip).collect() }
-    fn part(&self, n: Node<'t>, p: Part) -> Option<Node<'t>> {
-        match p {
-            Part::Field(f) => n.child_by_field_name(f),
-            Part::Nth(i) => self.live(n).get(i).copied(),
-            Part::Kind(k) => self.live(n).into_iter().find(|x| x.kind() == k),
-            Part::Missing => None,
-        }
-    }
+    fn live(&self, n: Node<'t>) -> Vec<Node<'t>> { self.w.live(n) }
+    fn part(&self, n: Node<'t>, p: Part) -> Option<Node<'t>> { self.w.part(n, p) }
     fn is(&self, n: Node<'t>, p: Part, child: Node<'t>) -> bool { self.part(n, p).is_some_and(|x| x.id() == child.id()) }
-    fn core(&self, mut n: Node<'t>) -> Node<'t> { while self.w.form(n) == Form::Pass { let k = self.live(n); if k.len() != 1 { break; } n = k[0]; } n }
+    fn core(&self, n: Node<'t>) -> Node<'t> { self.w.core(n) }
     /// Does the code never go on after this?
     fn leaves(&self, n: Node<'t>) -> bool {
         match self.w.form(n) {

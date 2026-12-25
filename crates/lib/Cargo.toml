@@ -51,6 +51,7 @@ aperture-analysis-layering.workspace = true
 aperture-analysis-measures.workspace = true
 aperture-analysis-compiler.workspace = true
 aperture-analysis-behaviour.workspace = true
+aperture-analysis-parameters.workspace = true
 aperture-analysis-centrality.workspace = true
 aperture-analysis-structure.workspace = true
 aperture-analysis-pattern.workspace = true

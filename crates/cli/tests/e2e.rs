@@ -410,7 +410,7 @@ fn the_surface_has_a_budget() {
     let analyses = p.json(&["-f", "json", "analyze"]);
     let own = analyses.as_array().unwrap().iter().filter(|m| m["part_of"].as_array().is_none_or(|v| v.is_empty())).count();
     // `floating-promises`: only the compiler can tell what is a promise.
-    assert_eq!((commands, own), (36, 34));
+    assert_eq!((commands, own), (36, 35));
 }
 
 /// What ties two directories, the rule that a connection prints, and what a
@@ -688,6 +688,25 @@ fn typescript_answers_about_types() {
     assert!(c != 0 && e.contains("aperture trust"), "{e}");
     fails(&["type", "at=../x.ts:1:1"], "../x.ts");
     assert_ne!(p.raw(&["lang", "typescript", "any", "path=a.ts"]).0, 0, "ran an untrusted compiler");
+}
+
+/// Only a function whose callers are all known is judged.
+#[test]
+fn a_parameter_that_never_varies() {
+    let p = P::new(&[
+        ("a.ts", "function g(a: string, opts?: number) { return a + opts; }\ng('x'); g('y');\n\
+            const h = (a: number, deep: boolean): number => deep ? h(a - 1, deep) : a;\nh(1, true); h(2, true);\n\
+            class D { constructor(a: number) {} }\nclass E extends D { constructor() { super(1); } }\nnew D(2); new D(2);\n\
+            function spread(a: number, b: number) { return b; }\nspread(...[1, 2]); spread(1, 2);\n\
+            function handed(a: number) { return a; }\nhanded(1); handed(1); [2].map(handed);\n"),
+        ("m.py", "class A:\n    def go(self, x, y=1):\n        return x\n    def run(self):\n        self.go(1, 2)\n        A.go(self, 1, y=2)\n"),
+        ("Cargo.toml", "[package]\nname = 'r'\nversion = '0.1.0'\n"),
+        ("src/lib.rs", "use std::sync::Arc;\nstruct S;\nimpl S {\n    fn m(self: &Arc<Self>, n: u32, k: u32) -> u32 { n + k }\n}\nfn f(s: Arc<S>) { s.m(1, 2); S::m(&s, 3, 2); }\nfn n(a: u32, b: u32) -> u32 { a + b }\nfn e(a: u32) { n(a, 2); assert_eq!(n(4, 2), 6); }\nfn outer(what: u32) -> u32 { extern \"C\" { fn there(a: u32) -> u32; } unsafe { there(1) + there(1) + what } }\n"),
+    ]);
+    let r = p.json(&["analyze", "constant-parameters", "exported=true"]);
+    let mut said: Vec<String> = strs(&r["items"], "message");
+    said.sort();
+    assert_eq!(said, ["A.go `x` is always `1` (2 calls)", "A.go `y` is always `2` (2 calls)", "S.m `k` is always `2` (2 calls)", "g nobody gives `opts` (2 calls)", "h `deep` is always `true` (2 calls)", "n `b` is always `2` (2 calls)"], "{r}");
 }
 
 /// The index may live outside the project, which then stays as it was. The

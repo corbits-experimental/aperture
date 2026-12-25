@@ -12,6 +12,7 @@
 mod build;
 mod facts;
 mod fate;
+mod given;
 mod order;
 mod solve;
 mod values;
@@ -23,6 +24,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
 
 pub use fate::{Fate, Fates, Guard, Sure, Taken, fates};
+pub use given::{For, Given, Takes, Written, matched};
 pub use facts::{Const, Fact, Holds};
 pub use values::{Back, ANY, Ask, Arrival, Held, How, Onward, Place, ValueRoute, ValueStep};
 

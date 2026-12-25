@@ -14,7 +14,7 @@ use crate::order::{Graph, times};
 use crate::solve::{Solver, Use};
 use crate::facts::{Asked, Const, Holds, Variable};
 use crate::values::{ANY, KEY, loose, Back, HIDDEN, How, Link, NEVER, Values};
-use crate::words::Words;
+use crate::words::{Words, kids};
 use crate::*;
 use aperture_module_api::flow::{Cases, Expands, Form, Fresh, Hoist, Named, Part};
 use rustc_hash::FxHashMap;
@@ -202,27 +202,11 @@ impl<'a> Build<'a> {
     fn span(&self, n: Syn) -> Span { Span { start: (n.start_byte() as i64 + self.shift) as u32, end: (n.end_byte() as i64 + self.shift) as u32 } }
     fn text(&self, n: Syn) -> &'a str { self.src.get(self.span(n).start as usize..self.span(n).end as usize).unwrap_or("") }
     fn form(&self, n: Syn) -> Form { self.w.form(n) }
-    fn kids<'t>(&self, n: Syn<'t>) -> Vec<Syn<'t>> {
-        if n.child_count() == 0 { return vec![]; }
-        let mut c = n.walk();
-        n.named_children(&mut c).filter(|k| !k.is_extra() || k.is_error()).collect()
-    }
+    fn kids<'t>(&self, n: Syn<'t>) -> Vec<Syn<'t>> { kids(n) }
     /// The children that run.
-    fn live<'t>(&self, n: Syn<'t>) -> Vec<Syn<'t>> { let mut k = self.kids(n); k.retain(|k| self.form(*k) != Form::Skip); k }
-    fn part<'t>(&self, n: Syn<'t>, p: Part) -> Option<Syn<'t>> {
-        match p {
-            Part::Field(f) => n.child_by_field_name(f).and_then(|k| if k.is_named() { Some(k) } else { self.parts(n, p).into_iter().next() }),
-            Part::Nth(i) => self.kids(n).into_iter().nth(i),
-            Part::Kind(k) => self.kids(n).into_iter().find(|x| x.kind() == k),
-            Part::Missing => None,
-        }
-    }
-    fn parts<'t>(&self, n: Syn<'t>, p: Part) -> Vec<Syn<'t>> {
-        match p {
-            Part::Field(f) => { let mut c = n.walk(); n.children_by_field_name(f, &mut c).filter(|k| k.is_named()).collect() }
-            _ => self.part(n, p).into_iter().collect(),
-        }
-    }
+    fn live<'t>(&self, n: Syn<'t>) -> Vec<Syn<'t>> { self.w.live(n) }
+    fn part<'t>(&self, n: Syn<'t>, p: Part) -> Option<Syn<'t>> { self.w.part(n, p) }
+    fn parts<'t>(&self, n: Syn<'t>, p: Part) -> Vec<Syn<'t>> { self.w.parts(n, p) }
     fn word(&self, n: Syn, words: &[&str]) -> bool {
         let mut c = n.walk();
         n.children(&mut c).any(|k| !k.is_named() && words.contains(&k.kind()))
@@ -233,10 +217,7 @@ impl<'a> Build<'a> {
         n.children(&mut c).find(|k| !k.is_named()).map_or("", |k| k.kind())
     }
     /// Without the parentheses, casts and semicolons around it.
-    fn core<'t>(&self, mut n: Syn<'t>) -> Syn<'t> {
-        while self.form(n) == Form::Pass { match self.live(n).as_slice() { [k] => n = *k, _ => break } }
-        n
-    }
+    fn core<'t>(&self, n: Syn<'t>) -> Syn<'t> { self.w.core(n) }
     fn label(&self, n: Syn) -> Option<&'a str> { self.kids(n).into_iter().find(|k| self.w.label(*k)).map(|k| self.text(k)) }
 
     // ---- Values ----

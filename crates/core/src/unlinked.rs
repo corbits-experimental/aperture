@@ -2,29 +2,30 @@
 //! from build output that is not there. Dropping them would make it look
 //! certain that nobody calls a function, so each may mean any of that name.
 
-use super::*;
-use crate::net::Draft;
+use crate::around::{Around, callable};
+use aperture_model::*;
+use aperture_module_api::*;
 use rayon::prelude::*;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// A use from a thing of a name, which may be that of a member or of anything
 /// else; `kind` is none if it was only imported by that name.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Use { from: u32, name: u32, member: bool, other: bool, kind: Option<u8> }
-pub struct Lost { uses: Vec<Use>, /// Names, and the symbols that have them.
+pub struct Unlinked { uses: Vec<Use>, /// Names, and the symbols that have them.
     named: Vec<(u32, u32)>, names: u32,
     /// What each file only names to export it again.
     offers: FxHashMap<u32, Vec<Span>>,
     /// Types and implementation blocks with a supertype from outside.
     foreign: Vec<u32> }
 
-impl Lost {
-    pub(super) fn new(s: &Setting) -> Lost {
-        let g = &s.graph;
+fn member(g: &CodeGraph, i: u32) -> bool { SymbolKind::parse(g.at(i as usize).sub()).is_some_and(|k| k.is_member()) }
+
+impl Unlinked {
+    pub fn new(g: &CodeGraph, view: &dyn FactsView, around: &Around) -> Unlinked {
         let mut names: FxHashMap<(&str, &str), u32> = FxHashMap::default();
         let mut named: Vec<(u32, u32)> = g.symbols().map(|(i, n)| { let next = names.len() as u32; (*names.entry((n.lang(), n.name())).or_insert(next), i as u32) }).collect();
         let files: Vec<(u32, &str, &str)> = g.files().map(|(i, n)| (i as u32, n.path(), n.lang())).collect();
-        let (view, around) = (s.cx.files, &s.around);
         type Told = (Vec<Use>, Option<(u32, Vec<Span>)>, Vec<u32>);
         let told: Vec<Told> = files.par_iter().with_max_len(16).filter_map(|(i, path, lang)| {
             let f = view.facts(path)?;
@@ -64,21 +65,20 @@ impl Lost {
         named.retain(|n| used[n.0 as usize]);
         foreign.sort_unstable();
         foreign.dedup();
-        Lost { uses, named, names: count, offers, foreign }
+        Unlinked { uses, named, names: count, offers, foreign }
     }
     /// Methods that code outside of the project may call, each with the type
     /// or the file that offers it: those of a type with a foreign supertype,
     /// those that a framework or the language itself runs by name.
-    pub fn open(&self, s: &Setting) -> Vec<(u32, u32)> {
-        let g = &s.graph;
+    pub fn open(&self, g: &CodeGraph, view: &dyn FactsView, around: &Around) -> Vec<(u32, u32)> {
         let methods = |t: usize| g.out(t).filter(|(e, m)| e.kind == EdgeKind::Contains && callable(&g.at(*m))).map(|x| x.1);
         let mut out: Vec<(u32, u32)> = self.foreign.iter().flat_map(|t| methods(*t as usize).filter(|m| g.at(*t as usize).sub() == "impl" || g.at(*m).exported).map(move |m| (*t, m as u32))).collect();
         let fits = |names: &[&str], n: &str| names.iter().any(|x| x.split_once('*').map_or(*x == n, |(a, b)| n.len() > a.len() + b.len() && n.starts_with(a) && n.ends_with(b)));
         out.par_extend((0..g.len()).into_par_iter().filter(|i| g.is(*i)).filter_map(|i| {
             let n = g.at(i);
             if !callable(&n) { return None; }
-            let named = SymbolKind::parse(n.sub()) == Some(SymbolKind::Method) && s.cx.files.vocabulary(n.path()).is_some_and(|v| fits(v.implicit, n.name()));
-            (named || n.attrs().contains("\"framework\"")).then(|| Some((s.around.file(n.path())?, i as u32)))?
+            let named = SymbolKind::parse(n.sub()) == Some(SymbolKind::Method) && view.vocabulary(n.path()).is_some_and(|v| fits(v.implicit, n.name()));
+            (named || n.attrs().contains("\"framework\"")).then(|| Some((around.file(n.path())?, i as u32)))?
         }));
         out
     }
@@ -86,10 +86,18 @@ impl Lost {
     pub fn passes_on(&self, file: u32, e: &Edge<'_>) -> bool { self.offers.get(&file).is_some_and(|v| v.iter().any(|m| m.start <= e.start && e.end <= m.end)) }
     /// The uses of these kinds, or of any if there are none, that may mean
     /// one of the picked symbols.
-    pub fn links(&self, g: &CodeGraph, pick: fn(&Node<'_>) -> bool, kinds: &[RefKind]) -> Draft {
-        let out = self.named.par_iter().filter_map(|(name, i)| { let n = g.at(*i as usize); pick(&n).then(|| (name * 2 + SymbolKind::parse(n.sub()).is_some_and(|k| k.is_member()) as u32, *i)) }).collect();
+    pub fn links(&self, g: &CodeGraph, pick: fn(&Node<'_>) -> bool, kinds: &[RefKind]) -> ByName {
+        let out = self.named.par_iter().filter_map(|(name, i)| { let n = g.at(*i as usize); pick(&n).then(|| (name * 2 + member(g, *i) as u32, *i)) }).collect();
         let into = self.uses.iter().filter(|u| kinds.is_empty() || u.kind.is_none_or(|k| kinds.iter().any(|x| *x as u8 == k)))
             .flat_map(|u| [u.other.then_some((u.from, u.name * 2)), u.member.then_some((u.from, u.name * 2 + 1))]).flatten().collect();
-        Draft { hubs: self.names * 2, into, out, ..Default::default() }
+        ByName { names: self.names * 2, into, out }
+    }
+    /// Symbols that some use may mean which was not linked to anything.
+    pub fn doubted(&self, g: &CodeGraph) -> FxHashSet<u32> {
+        let used: FxHashSet<(u32, bool)> = self.uses.iter().flat_map(|u| [u.other.then_some((u.name, false)), u.member.then_some((u.name, true))]).flatten().collect();
+        self.named.iter().filter(|(name, i)| used.contains(&(*name, member(g, *i)))).map(|x| x.1).collect()
     }
 }
+/// Who uses a name, and which symbols have it: any of the first may mean any
+/// of the second.
+pub struct ByName { pub names: u32, pub into: Vec<(u32, u32)>, pub out: Vec<(u32, u32)> }

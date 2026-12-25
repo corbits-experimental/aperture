@@ -91,7 +91,7 @@ pub static FLOW: Flow = Flow {
     asks: &["==", "!=", "<", "<=", ">", ">="],
     base: "",
     checks: &[("contains", false), ("is_match", false), ("contains_key", false)],
-    this: &[],
+    this: &["self"],
     names_left: None,
     decorated: None,
     counts: &[],
