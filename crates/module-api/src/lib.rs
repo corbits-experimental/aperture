@@ -466,6 +466,8 @@ pub trait FactsView: Sync {
     fn vocabulary(&self, _path: &str) -> Option<&'static Vocabulary> { None }
     /// See [`LanguageModule::naming`]; of a language by its name.
     fn naming(&self, _language: &str) -> Naming { Naming::default() }
+    /// All that can be read, whether the project has any of it or not.
+    fn languages(&self) -> Vec<&'static str> { vec![] }
     /// See [`LanguageModule::packages`]; those of all languages.
     fn packages(&self) -> Vec<Package> { vec![] }
     fn limits(&self) -> &Limits;
@@ -495,9 +497,11 @@ impl AnalysisContext<'_> {
     /// The same for another path; an empty one means the whole project.
     pub fn scope_of(&self, p: &str) -> Result<impl Fn(&Node<'_>) -> bool + use<>> {
         let (ok, p) = (self.within(p)?, p.trim_start_matches("./").to_string());
-        Ok(move |n: &Node<'_>| ok(n.path()) && (n.path() == p || !n.attrs().contains("\"generated\":true")))
+        Ok(move |n: &Node<'_>| ok(n.path()) && (n.path() == p || !is_generated(n)))
     }
 }
+/// Did a tool write the file that it is, or is in?
+pub fn is_generated(n: &Node<'_>) -> bool { n.attrs().contains("\"generated\":true") }
 /// Tests paths against a glob or a directory; empty means everywhere.
 pub fn within(p: &str) -> Result<impl Fn(&str) -> bool + use<>> {
     let p = p.trim_end_matches('/').trim_start_matches("./").to_string();

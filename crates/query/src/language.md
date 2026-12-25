@@ -61,7 +61,7 @@ REV is a branch, tag, commit or date in quotes: `f changed since "main"`, `since
 - `changed` includes what was added. Neither an import nor a re-export is a use; `reexported` tells the latter.
 - `f.body` is a function's code without comments and layout, for comparing: `group by f.name, f.body having count >= 3`.
 - Commits are those of all branches that led here. A merge (`is_merge`) touches nothing itself. A file keeps its history when it is renamed.
-- `is_test` goes by the usual names (`.test.`, `_test`, a directory `tests`…) and what `[tests]` in `aperture.toml` adds.
+- `is_test` goes by the usual names (`.test.`, `_test`, a directory `tests`…) and what `[tests]` in `aperture.toml` adds. `generated` is code that a tool wrote; reports leave it out, and a rule can say `not f.generated`.
 - `f.directory` is the one that directly holds the file; `f in "src"` also takes all below it.
 - `x in tries` means in the part that is guarded, not in `catch`.
 

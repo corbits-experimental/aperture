@@ -22,6 +22,7 @@ impl FactsView for Facts<'_> {
     fn opaque(&self, path: &str) -> Option<(&'static str, &'static [(&'static str, &'static str)])> { self.0.language(path)?.opaque() }
     fn vocabulary(&self, path: &str) -> Option<&'static aperture_module_api::Vocabulary> { Some(self.0.language(path)?.vocabulary()) }
     fn naming(&self, language: &str) -> Naming { self.0.modules.languages.iter().find(|l| l.id() == language).map_or(Naming::default(), |l| l.naming()) }
+    fn languages(&self) -> Vec<&'static str> { self.0.modules.languages.iter().map(|l| l.id()).collect() }
     fn packages(&self) -> Vec<Package> {
         let paths = self.0.paths();
         let view = Files { engine: self.0, paths: &paths };

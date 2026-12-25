@@ -144,6 +144,13 @@ pub struct Shown<'a> { pub setting: &'a Setting<'a>, pub db: Database<'a>, /// F
 impl World for Shown<'_> {
     fn db(&self) -> &Database<'_> { &self.db }
     fn notes(&self) -> Vec<String> { self.setting.notes.lock().unwrap().iter().cloned().collect() }
+    fn known(&self, property: &str) -> Vec<&'static str> {
+        match property {
+            "kind" => SymbolKind::ALL.iter().map(|k| k.as_str()).chain(["file", "directory", "comment"]).collect(),
+            "language" => self.setting.cx.files.languages(),
+            _ => vec![],
+        }
+    }
     fn thing(&self, i: u32) -> Thing {
         let s = self.setting;
         if let Some(n) = s.node(i) {

@@ -19,7 +19,10 @@ pub struct Thing { pub label: String, pub place: String, pub key: String }
 /// One version of a project.
 pub trait World { fn db(&self) -> &Database<'_>; fn thing(&self, id: u32) -> Thing;
     /// What to say along with the answer.
-    fn notes(&self) -> Vec<String> { vec![] } }
+    fn notes(&self) -> Vec<String> { vec![] }
+    /// What a property can be in any project. That this one has none of it is
+    /// an answer and no mistake, so that a rule can go from one to another.
+    fn known(&self, _property: &str) -> Vec<&'static str> { vec![] } }
 
 pub struct Table { pub columns: Vec<String>, pub rows: Vec<Vec<Value>>, /// How sure each row is.
     pub sure: Vec<Sure>, /// Rows left out by the limit.
@@ -53,6 +56,7 @@ pub fn named(q: &Checked, w: &dyn World) -> Result<Vec<Problem>> {
         all.sort_unstable();
         all.dedup();
         if let Some(of) = &n.of {
+            if w.known(of).contains(&name.as_str()) { continue; }
             all.retain(|v| !v.is_empty());
             let p = wrong(n.at, format!("no `{of}` is \"{name}\"{}", if all.len() <= 12 { format!("; there is {}", all.join(", ")) } else { String::new() }));
             out.push(match nearest(name, all.iter().map(String::as_str)) { Some(n) => p.or(format!("\"{n}\"")), None => p });

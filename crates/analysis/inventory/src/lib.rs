@@ -30,11 +30,12 @@ impl Analysis for Inventory {
 pub struct Unused;
 impl Analysis for Unused {
     fn manifest(&self) -> Manifest {
-        Manifest::new("unused", "Which symbols does nothing in this project use?").group("quality").words("dead code,unreferenced,remove").param("exported", "also list what a package offers, or may offer, to other projects", false).param("path", "directory or glob", "").param("limit", "rows", 100u64)
+        Manifest::new("unused", "Which symbols does nothing in this project use?").group("quality").words("dead code,unreferenced,remove").param("exported", "also list what a package offers, or may offer, to other projects", false).param("unsure", "also list what a use may mean that could not be linked", false).param("path", "directory or glob", "").param("limit", "rows", 100u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (g, ok, exported) = (cx.graph()?, cx.scope()?, cx.params.bool("exported"));
         let (offered, mut unknown) = (cx.surface()?, 0);
+        let (doubted, unsure, mut maybe) = (cx.unlinked()?.doubted(&g), cx.params.bool("unsure"), 0);
         let mut items = Vec::new();
         for (i, n) in g.symbols() {
             let k = SymbolKind::parse(n.sub()).unwrap_or(SymbolKind::Other);
@@ -45,9 +46,12 @@ impl Analysis for Unused {
             if used { continue; }
             // Shown to other files is not yet offered to other projects.
             if n.exported && !exported { match offered.is_public(&g, cx.files, i) { Some(false) => {} Some(true) => continue, None => { unknown += 1; continue } } }
-            items.push(Finding::new("unused-symbol", Severity::Note, location(&n), format!("{} {} has no known uses", n.sub(), n.qname()), n.id.to_string()));
+            let doubt = doubted.contains(&(i as u32));
+            if doubt && !unsure { maybe += 1; continue; }
+            items.push(Finding { guessed: doubt, ..Finding::new("unused-symbol", Severity::Note, location(&n), format!("{} {} has no known uses{}", n.sub(), n.qname(), if doubt { ", but its name is used where it could not be linked" } else { "" }), n.id.to_string()) });
         }
         let r = Report::findings("Unused symbols", items, cx.params.usize("limit")).note("Candidates only: reflection, macros, templates and framework conventions are invisible to static references.");
+        let r = if maybe > 0 { r.note(format!("{maybe} more are left out: something of their name is used, and could not be linked; `unsure=true` lists them.")) } else { r };
         Ok(if unknown > 0 { r.note(format!("{unknown} more are exported, and no package says whether it offers them to other projects; `exported=true` lists them.")) } else { r })
     }
 }

@@ -1,0 +1,31 @@
+# Our own `unused`, written as a project would write it. A test compares the
+# two, so that a rule can always do what the built-in report does.
+#
+#     check_files = ["checks/dead-code.toml"]     # in aperture.toml
+
+id = "dead-code"
+question = "What does nothing in this project use?"
+group = "quality"
+
+[[rule]]
+id = "never-used"
+severity = "note"
+message = "nothing here uses this"
+query = '''
+find symbols s where nothing uses s and not s.public and not s.generated
+  and not (s.kind = "method" or s.kind = "constructor" or s.kind = "field" or s.kind = "property" or s.kind = "enum_member"
+    or s.kind = "impl" or s.kind = "module" or s.kind = "other")
+  and not (s.name = "main" or s.name = "init" or s.name = "_" or s.name = "default" or s.name like "__*__"
+    or s.name like "test*" or s.name like "Test*" or s.name like "Benchmark*")
+'''
+[[rule.example]]
+file = "a.ts"
+code = '''
+function lonely() { return 1; } // found
+function used() { return 2; }
+interface Shape { x: number } // found
+const kept = used();
+console.log(kept);
+class Cart { total() { return 1; } }
+new Cart();
+'''

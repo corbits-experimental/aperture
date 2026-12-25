@@ -227,12 +227,14 @@ They are notes, and off in `review` until they reach 90% precision on three open
 
 Today one can ask who shares a constant: ``find functions f where `"E_TOO_BIG"` in f``. A ranking of functions that share several rare constants is tried outside the product first. It ships only if at least half of its first 20 pairs, in each of five projects, should be merged. No static method is known to do this reliably.
 
+**Tried, and not shipped.** Pairs of functions were ranked by the constants they share that at most four functions have, weighted by how rare each is. In none of three projects did half of the first 20 pairs deserve a merge, so the other two were not needed. What came first was code that belongs together but does different work: a parser and its printer, the same rules in Go, Rust and TypeScript, components with the same class names.
+
 ## What only the compiler knows
 
 - **Whole folders (26) · M.** `lang typescript any src/server` and `overloads src` take a file, directory or glob and load each `tsconfig` once. A folder then costs about one type check, not one for each file. In an untrusted project the command says what to do; today it prints an empty list.
 - **Promises nobody handles (19) · S after 26.** `analyze floating-promises`, with the definition of the typescript-eslint rule of that name and tested against it. A project that already runs the linter can list its SARIF file instead.
 - **Parameters that always get the same value (21) · M after 8.** `analyze constant-parameters`. It judges only functions whose callers are all known, and counts the others with the reason. It is always a note.
-- **Casts that are not needed (22) · later.** Until then, the SARIF file of the typescript-eslint rule can be listed under `reports`. It covers only casts to a type that is already there, so it finds fewer than the reporter's script did. The script's own method, removing casts and asking the compiler again, follows if the difference is large.
+- **Casts that are not needed (22) · later.** Until then, the SARIF file of the typescript-eslint rule can be listed under `reports`. It covers only casts to a type that is already there, so it finds fewer than the reporter's script did. The script's own method, removing casts and asking the compiler again, follows if the difference is large. **Tried, and not shipped.** On two projects it removed 24 of 144 casts and 60 of 161 without a new error, against 3 and 15 from the linter. But more than half of those hide an `any` or `unknown`, as in `JSON.parse(x) as Config`, where removing the cast loses the check. Without them 11 and 16 are left. The linter's rule finds most of what is worth it, for a fraction of the time.
 
 ## Everyday use
 

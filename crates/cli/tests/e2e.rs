@@ -690,6 +690,29 @@ fn typescript_answers_about_types() {
     assert_ne!(p.raw(&["lang", "typescript", "any", "path=a.ts"]).0, 0, "ran an untrusted compiler");
 }
 
+/// What our own report can say, a rule of a project can say as well.
+#[test]
+fn a_rule_can_do_what_unused_does() {
+    let p = P::new(&[
+        ("aperture.toml", "check_files = ['dead-code.toml']\n"), ("dead-code.toml", include_str!("../../../examples/checks/dead-code.toml")),
+        ("a.ts", "function lonely() { return 1; }\nfunction used() { return 2; }\nfunction maybe() {}\nconst kept = used();\nconsole.log(kept);\ninterface Shape { x: number }\nclass Cart { total() { return 1; } }\nnew Cart();\n"),
+        ("b.ts", "import * as far from './not-there';\nfar.maybe();\nfunction again(): void { again(); }\n"),
+        ("gen.ts", "// @generated\nfunction made() {}\n"),
+        ("m.py", "def _alone():\n    return 1\ndef _called():\n    return 2\n_called()\nif __name__ == '__main__':\n    pass\n"),
+        ("go.mod", "module x.y/z\n"), ("a.go", "package z\nconst lone = 1\nfunc init() {}\nfunc idle() {}\ntype t struct{}\nfunc (t) M() {}\n"),
+        ("Cargo.toml", "[package]\nname = 'r'\nversion = '0.1.0'\n"), ("src/lib.rs", "struct Idle;\nfn idle() {}\nfn busy() {}\npub fn api() { busy() }\n"),
+    ]);
+    let places = |id: &str, sure: bool| -> Vec<String> {
+        let r = p.json(&["analyze", id]);
+        let mut v: Vec<String> = r["items"].as_array().unwrap().iter().filter(|i| !sure || i["guessed"] != true).map(|i| format!("{}:{}", i["at"]["path"].as_str().unwrap(), i["at"]["line"])).collect();
+        v.sort();
+        v
+    };
+    let ours = places("unused", false);
+    assert_eq!(ours, places("dead-code", true));
+    assert!(ours.contains(&"a.ts:1".into()) && ours.contains(&"src/lib.rs:2".into()) && !ours.contains(&"a.ts:3".into()) && !ours.contains(&"gen.ts:2".into()), "{ours:?}");
+}
+
 /// Only a function whose callers are all known is judged.
 #[test]
 fn a_parameter_that_never_varies() {
