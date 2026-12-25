@@ -1,0 +1,18 @@
+[package]
+name = "aperture-query"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+aperture-store-api.workspace = true
+aperture-module-api.workspace = true
+aperture-syntax-kit.workspace = true
+rustc-hash.workspace = true
+rayon.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+aperture-lib = { workspace = true, features = ["default"] }
+tempfile.workspace = true

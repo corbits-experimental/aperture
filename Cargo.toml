@@ -1,0 +1,80 @@
+[workspace]
+exclude = ["sidecars"]
+resolver = "3"
+members = ["crates/model","crates/store-api","crates/module-api","crates/syntax-kit","crates/sidecar","crates/engine","crates/lib","crates/service","crates/mcp","crates/cli","crates/testkit","crates/render","crates/plugin-host","crates/watch","crates/query","crates/query-flow","crates/store/*","crates/vcs/*","crates/view/*","crates/lang/*","crates/analysis/*","xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+
+[workspace.dependencies]
+aperture-model = { path = "crates/model" }
+aperture-store-api = { path = "crates/store-api" }
+aperture-module-api = { path = "crates/module-api" }
+aperture-sidecar = { path = "crates/sidecar" }
+aperture-syntax-kit = { path = "crates/syntax-kit" }
+aperture-engine = { path = "crates/engine" }
+aperture-lib = { path = "crates/lib", default-features = false }
+aperture-service = { path = "crates/service" }
+aperture-mcp = { path = "crates/mcp" }
+aperture-testkit = { path = "crates/testkit" }
+aperture-render = { path = "crates/render" }
+aperture-plugin-host = { path = "crates/plugin-host" }
+aperture-watch = { path = "crates/watch" }
+aperture-query = { path = "crates/query" }
+aperture-query-flow = { path = "crates/query-flow" }
+aperture-store-memory = { path = "crates/store/memory" }
+aperture-store-mapped = { path = "crates/store/mapped" }
+aperture-store-ladybug = { path = "crates/store/ladybug" }
+aperture-store-tantivy = { path = "crates/store/tantivy" }
+aperture-store-redb = { path = "crates/store/redb" }
+aperture-store-files = { path = "crates/store/files" }
+aperture-store-tsink = { path = "crates/store/tsink" }
+aperture-store-duckdb = { path = "crates/store/duckdb" }
+aperture-store-arcadedb = { path = "crates/store/arcadedb" }
+aperture-vcs-git = { path = "crates/vcs/git" }
+aperture-view-stack-graphs = { path = "crates/view/stack-graphs" }
+aperture-view-indexers = { path = "crates/view/indexers" }
+aperture-view-scip = { path = "crates/view/scip" }
+aperture-lang-typescript = { path = "crates/lang/typescript" }
+aperture-lang-typescript-compiler = { path = "crates/lang/typescript-compiler" }
+aperture-lang-rust = { path = "crates/lang/rust" }
+aperture-lang-python = { path = "crates/lang/python" }
+aperture-lang-go = { path = "crates/lang/go" }
+aperture-analysis-complexity = { path = "crates/analysis/complexity" }
+aperture-analysis-allocation = { path = "crates/analysis/allocation" }
+aperture-analysis-dependencies = { path = "crates/analysis/dependencies" }
+aperture-analysis-layering = { path = "crates/analysis/layering" }
+aperture-analysis-centrality = { path = "crates/analysis/centrality" }
+aperture-analysis-structure = { path = "crates/analysis/structure" }
+aperture-analysis-pattern = { path = "crates/analysis/pattern" }
+aperture-analysis-similarity = { path = "crates/analysis/similarity" }
+aperture-analysis-risk = { path = "crates/analysis/risk" }
+aperture-analysis-review = { path = "crates/analysis/review" }
+aperture-analysis-compose = { path = "crates/analysis/compose" }
+aperture-analysis-history = { path = "crates/analysis/history" }
+aperture-analysis-reported = { path = "crates/analysis/reported" }
+aperture-analysis-inventory = { path = "crates/analysis/inventory" }
+aperture-analysis-flow = { path = "crates/analysis/flow" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+thiserror = "2"
+rustc-hash = "2"
+rayon = "1"
+bytemuck = { version = "1", features = ["derive"] }
+memmap2 = "0.9"
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+regex = "1"
+toml = "1"
+globset = "0.4"
+tree-sitter = "=0.27.3"
+tempfile = "3"
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+
+[profile.dev]
+debug = 1
+[profile.dev.package."*"]
+opt-level = 2
+[profile.release]
+debug = 1

@@ -1,0 +1,41 @@
+# Aperture
+
+Code intelligence for agents and people: a Rust library, a command line tool and an MCP server over one index.
+
+```bash
+cargo install --path crates/cli
+```
+
+```bash
+aperture outline src/lib.rs
+```
+
+There is no setup step: the first command builds the index in `.aperture/`, and later ones update it. Output is JSON, or `text`, `markdown`, `csv`, `mermaid`, `dot`, `svg` or `sarif` with `-f`; `ask` answers in `compact`, plain rows for agents.
+
+| To | Use |
+|---|---|
+| Read code | `outline`, `symbols`, `symbol`, `read`, `comments` |
+| Get to know a project | `map`, `map src/engine` (within a budget of tokens), `analyze architecture` |
+| Find code | `grep`, `search`, `similar`, `pattern` (code with placeholders: `pattern '$X.unwrap()'`) |
+| Ask anything else (experimental) | `ask 'find functions f where f.exported and not tests calls+ f'`; `ask` alone prints the language on one page |
+| Follow code | `goto`, `refs`, `callers`, `callees`, `deps` |
+| Review a change | `review`, `review main`, `review --only affected-tests`, `review --only api-changes` |
+| Judge structure | `analyze layering`, `cycles`, `communities`, `smells`, `bridges`, `coupling`, `centrality`, `impact`, `complexity`, `untested`, `clones`, … |
+| Hold to your own rules | `[[rule]]` in `aperture.toml`, with a `pattern` or a `query`, then `analyze rules --check` |
+| Take in what other tools found | `reports = ["build/semgrep.sarif"]` in `aperture.toml` puts it into `review` |
+| See what was not understood | `analyze doctor` |
+| Learn from Git | `history`, `diff`, `blame`, `backfill`, `analyze risk`, `hotspots`, `function-hotspots`, `bug-origins`, `co-change`, `trend` |
+| Leave notes for next time | `annotate`, `annotations` |
+| Add precision | `precise` (runs rust-analyzer, scip-typescript, scip-python or scip-go if installed), `import index.scip` |
+
+Rust, TypeScript, JavaScript, Python and Go are understood. Every reference says how certain it is: `exact` (from a compiler), `scoped` (names followed through scopes and imports) or `heuristic` (a guess from the name).
+
+**For agents:** `claude mcp add aperture -- aperture mcp`, or run `aperture mcp` from any MCP client. Several sessions can share one project. In a project you trust (`aperture trust`), the server also runs precise indexers in the background when the code has been quiet for a while.
+
+**Large projects:** 5M lines are indexed in about 15 s, and each later question takes a fraction of a second to a few seconds. The graph is a mapped file, so it may be larger than memory. `memory_mb` under `[limits]` in `aperture.toml` says how much the work may take (1,000 unless set); less gives the same answers, later. See [Memory](docs/architecture.md#memory) for what that does and does not promise.
+
+**As a library:** see [crates/lib](crates/lib/src/lib.rs). Without default features it needs no C++ database.
+
+**To extend it:** a plugin is any program that reads and writes JSON: [an analysis](examples/plugins/todo_count.py), [a check in every review](examples/plugins/risky_words.py) or [a risk signal](examples/plugins/late_commits.py). `[compose.…]` in `aperture.toml` chooses which checks, sections and signals a project uses; see [Everything is made of parts](docs/architecture.md#everything-is-made-of-parts). `aperture.toml` declares layers, plugins and storage, and a running server takes up changes to it; [Aperture's own](aperture.toml) is an example.
+
+More: [architecture](docs/architecture.md), [plan and status](docs/build-plan.md).

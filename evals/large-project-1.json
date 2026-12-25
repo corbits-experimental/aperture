@@ -1,0 +1,526 @@
+{
+ "name": "large-project-1",
+ "description": "20 questions about corbits-builder, answers worked out without Aperture. `loose` marks a question for which more than one answer is right; the exact comparison accepts only the first.",
+ "cases": [
+  {
+   "id": "large-project-1-01",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhere is the function `createDictationCoordinator` defined? Answer with `path:line`. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "apps/server/src/dictation.ts:115"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-02",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich files import `apps/server/src/projects/removal.ts` directly? Answer with paths. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "apps/server/src/coordinator/removal-command.ts",
+      "apps/server/src/plugins/screens.ts",
+      "apps/server/src/projects/projects.ts",
+      "apps/server/src/projects/removal.test.ts"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-03",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich functions outside test files directly call `addCredential` from `apps/server/src/credentials/vault.ts`? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "connect",
+      "mountVaultCredentials",
+      "putSecret",
+      "startChatGptLogin",
+      "startHuggingFaceLogin",
+      "startOpenRouterLogin"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-04",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich functions in `apps/server` and `packages`, outside test files, are longer than 200 lines? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "createBuilderAgent",
+      "createDictationCoordinator",
+      "launch",
+      "openCore"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-05",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich functions and methods in `apps/server` take more than 5 parameters? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "buildRunStart",
+      "chatGptModel",
+      "closeSettledOutcome",
+      "delegateWakingTurn",
+      "failRun",
+      "finishWork",
+      "projectArchive",
+      "readBoundedResponse",
+      "recordAndNote",
+      "resolveWorkflowCall",
+      "saveSettingsRecord",
+      "stepView"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-06",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich exported functions in `packages` (defined outside test files) does nothing in the project use? Importing or re-exporting one is not a use; a use in its own file or in a test is. Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "duplicate",
+      "includePlan",
+      "isContainerIsolation",
+      "isNonAppPath"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-07",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich exported functions in `packages` (defined outside test files) are used, but only in test files? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "bindIntents",
+      "createSandboxIsolation",
+      "describeRepositoryImport",
+      "stepIds"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-08",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nFind the calls of the global `fetch` inside the body of a loop, outside test files. Answer with `path:line`. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "packages/isolation/src/safe-fetch.ts:107",
+      "plugins/digitalocean/skills/digitalocean-deploy/ready.ts:151",
+      "plugins/server/skills/deploy/ready.ts:151"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-09",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nFind the calls of `JSON.parse` in `apps/server/src`, outside test files, that are not inside the guarded block of a `try` in the same function. Answer with `path:line`. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "apps/server/src/core/runtime.ts:184",
+      "apps/server/src/diagnostics/build-info.ts:34",
+      "apps/server/src/plugins/catalog.ts:775",
+      "apps/server/src/projects/transfer.ts:329"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-10",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich functions in `packages`, outside test files, call themselves directly? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "applyFieldDescriptions",
+      "collect",
+      "inline",
+      "realPath",
+      "resolved",
+      "walk"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-11",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich pairs of directories below `apps/server/src` import each other: a file directly in one imports a file directly in the other, and the reverse? Leave out test files; type imports count. Answer with `dir+dir`, last part of each path, alphabetical. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "auth+projects",
+      "coordinator+projects",
+      "core+credentials",
+      "core+projects",
+      "credentials+settings",
+      "plugins+projects"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-12",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich functions outside test files end up calling `signLocalSession`, directly or through other functions? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "attachSession",
+      "clearLocalSessionCookie",
+      "createLocalSessionCookie",
+      "hasValidLocalSession",
+      "mountAuth",
+      "readValidLocalSession",
+      "shouldRenewLocalSession",
+      "startServer",
+      "verifyLocalSession"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-13",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhat is the shortest chain of calls from `startCoordinator` to `readLoginEnvironment`? Answer with one item, `a>b>c`. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "startCoordinator>sandbox>loginEnvironment>readLoginEnvironment"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-14",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich exported functions in `packages`, outside test files, existed at tag `v0.4.0` in the same file and have different parameters or a different written return type now? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "appFiles",
+      "bundleFiles",
+      "publishScreenshot",
+      "sandboxCommand"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-15",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich exported functions of `apps/server` and `packages` at tag `v0.4.0` (outside test files) are gone: no function of that name is left anywhere? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "appBundle",
+      "isErrorCode",
+      "resolveExistingParentInside"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-16",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich exported functions in `packages/isolation/src`, outside test files, are new in their file since tag `v0.4.0`? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "atInside",
+      "checkSandboxRunner",
+      "isErrnoCode",
+      "isLexicallyInside",
+      "prepareSandboxRunner",
+      "readApp",
+      "safeMkdirInside",
+      "safeReadInside",
+      "safeRemoveInside",
+      "safeWriteInside",
+      "sandboxRunner",
+      "targetRunnerFiles",
+      "writeBundle"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-17",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nHow many commits, merges left out, did each person make that touched `packages/isolation` since 2026-12-01? Answer with `author name=count`. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "Sawyer Cutler=6",
+      "Sawyer=19",
+      "etodanik=25"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-18",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich three files (that still exist) were touched by the most commits since 2026-12-01 whose message starts with `fix` or `Fix`, merges left out, and by how many? Answer with `path=count`. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "apps/server/src/projects/project-routes-helpers.ts=16",
+      "apps/server/src/projects/session.ts=19",
+      "apps/web/src/styles.css=16"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-19",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich top-level functions exist in three or more files, outside test files, with the same name and the same body? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "calleeNameOf",
+      "escapeRegExp",
+      "failed",
+      "isRecord",
+      "now",
+      "resolveKey",
+      "segment",
+      "unwrapChain"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-1-20",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich functions call the `refuse` that is defined in `apps/server/src/core/secrets.ts`? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "resolve",
+      "seal"
+     ]
+    }
+   ]
+  }
+ ]
+}

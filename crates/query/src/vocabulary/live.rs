@@ -1,0 +1,120 @@
+//! Relations that read what they tell from where it is, so that they take
+//! next to no memory however large the project.
+
+use crate::net::{Draft, Net};
+use crate::relation::{Relation, Take, Val, wants};
+use aperture_model::{Error, Result};
+use rayon::prelude::*;
+use rustc_hash::FxHasher;
+use std::hash::{Hash, Hasher};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+/// A relation between two things, worked out once, when first asked.
+pub struct Linked<'a> { name: &'static str, columns: [&'static str; 2], make: Box<dyn Fn() -> Result<Draft> + 'a>, net: OnceLock<std::result::Result<Net, String>> }
+impl<'a> Linked<'a> {
+    pub fn new(name: &'static str, columns: [&'static str; 2], make: impl Fn() -> Result<Draft> + 'a) -> Self { Linked { name, columns, make: Box::new(make), net: OnceLock::new() } }
+    fn get(&self) -> Result<&Net> { self.net.get_or_init(|| (self.make)().map(Draft::done).map_err(|e| e.to_string())).as_ref().map_err(|e| Error::invalid(e.trim_start_matches("invalid: ").to_string())) }
+}
+impl Relation for Linked<'_> {
+    fn name(&self) -> &str { self.name }
+    fn columns(&self) -> &[&'static str] { &self.columns }
+    fn cost(&self, known: &[bool]) -> Option<f64> { Some(self.get().map_or(0.0, |n| n.cost(known))) }
+    fn rows(&self, known: &[Option<Val>], _: &[bool], take: Take) -> Result<()> {
+        let net = self.get()?;
+        let mut give = |a: u32, b: u32, sure: bool| { let r = [Val::Id(a), Val::Id(b)]; if known.iter().zip(&r).all(|(k, v)| k.as_ref().is_none_or(|k| k == v)) { take(&r, sure); } };
+        match (&known[0], &known[1]) {
+            (Some(k), _) => if let Some(a) = k.id() { net.each(a, false, &mut |b, s| give(a, b, s)) },
+            (_, Some(k)) => if let Some(b) = k.id() { net.each(b, true, &mut |a, s| give(a, b, s)) },
+            _ => for a in 0..net.things() { net.each(a, false, &mut |b, s| give(a, b, s)); },
+        }
+        Ok(())
+    }
+    fn net(&self) -> Result<Option<&Net>> { self.get().map(Some) }
+}
+
+/// What is asked of one thing.
+pub struct Want<'k> { known: &'k [Option<Val>], want: &'k [bool] }
+impl Want<'_> {
+    pub fn wants(&self, c: usize) -> bool { wants(self.want, c) }
+    /// This text for this column; none if another one is asked for, which
+    /// ends the row before any of it is copied.
+    pub fn text(&self, c: usize, t: &str) -> Option<Val> {
+        match &self.known[c] { Some(Val::Text(k)) => (**k == *t).then(|| Val::Text(k.clone())), Some(_) => None, None => Some(if self.wants(c) { Val::text(t) } else { Val::Int(0) }) }
+    }
+}
+type Tell<'a> = Box<dyn Fn(u32, &Want, &mut dyn FnMut(&[Val])) -> Option<()> + Sync + 'a>;
+/// Facts told by each thing, the first column, whenever they are asked for.
+pub struct Told<'a> { name: &'static str, columns: &'static [&'static str], count: u32, /// Things beyond those numbered up to `count`.
+    more: Box<dyn Fn() -> Vec<u32> + 'a>, extra: OnceLock<Vec<u32>>, tell: Tell<'a>,
+    /// For each column that is asked for often: things by what they
+    /// say, as a number, and how many different ones there are.
+    by: Vec<OnceLock<(Vec<(u32, u32)>, f64)>>, asked: Vec<AtomicU32> }
+/// After so many questions about what a column says, it is put in order.
+const OFTEN: u32 = 12;
+/// Things that are asked together.
+const PART: u32 = 8_192;
+fn number(v: &Val) -> u32 { let mut h = FxHasher::default(); v.hash(&mut h); (h.finish() >> 32) as u32 }
+/// The rows of one thing that fit.
+fn ask(tell: &Tell, i: u32, known: &[Option<Val>], want: &[bool], take: &mut dyn FnMut(&[Val])) {
+    tell(i, &Want { known, want }, &mut |r| if known.iter().zip(r).all(|(k, v)| k.as_ref().is_none_or(|k| k == v)) { take(r); });
+}
+impl<'a> Told<'a> {
+    /// `tell` gives the rows of a thing that is below `count`; it may stop
+    /// with `None` as soon as one cannot be what is asked for.
+    pub fn new(name: &'static str, columns: &'static [&'static str], count: usize, tell: impl Fn(u32, &Want, &mut dyn FnMut(&[Val])) -> Option<()> + Sync + 'a) -> Self {
+        Told { name, columns, count: count as u32, more: Box::new(Vec::new), extra: OnceLock::new(), tell: Box::new(tell), by: columns.iter().map(|_| OnceLock::new()).collect(), asked: columns.iter().map(|_| AtomicU32::new(0)).collect() }
+    }
+    pub fn more(self, more: impl Fn() -> Vec<u32> + 'a) -> Self { Told { more: Box::new(more), ..self } }
+    fn extra(&self) -> &[u32] { self.extra.get_or_init(|| (self.more)()) }
+    /// Every row that fits, a few parts of all things at a time.
+    fn all(&self, known: &[Option<Val>], want: &[bool], take: &mut dyn FnMut(&[Val])) {
+        let (n, extra, count, tell) = (self.columns.len(), self.extra(), self.count, &self.tell);
+        let end = count + extra.len() as u32;
+        let parts: Vec<u32> = (0..end.div_ceil(PART)).collect();
+        for some in parts.chunks(64) {
+            let found: Vec<Vec<Val>> = some.par_iter().map(|p| {
+                let mut out = vec![];
+                for i in p * PART..((p + 1) * PART).min(end) { ask(tell, if i < count { i } else { extra[(i - count) as usize] }, known, want, &mut |r| out.extend_from_slice(r)); }
+                out
+            }).collect();
+            for r in found.iter().flat_map(|f| f.chunks_exact(n)) { take(r); }
+        }
+    }
+    /// The things that say so in this column, and maybe a few others.
+    fn saying(&self, c: usize, v: &Val) -> &[(u32, u32)] {
+        let (by, n) = (&self.order(c).0, number(v));
+        let from = by.partition_point(|x| x.0 < n);
+        &by[from..from + by[from..].partition_point(|x| x.0 == n)]
+    }
+    fn order(&self, c: usize) -> &(Vec<(u32, u32)>, f64) {
+        self.by[c].get_or_init(|| {
+            let mut all = vec![];
+            let want: Vec<bool> = (0..self.columns.len()).map(|x| x == 0 || x == c).collect();
+            self.all(&vec![None; self.columns.len()], &want, &mut |r| all.push((number(&r[c]), r[0].id().expect("a thing"))));
+            all.par_sort_unstable();
+            all.dedup();
+            let different = all.chunk_by(|a, b| a.0 == b.0).count();
+            (all, different as f64)
+        })
+    }
+}
+impl Relation for Told<'_> {
+    fn name(&self) -> &str { self.name }
+    fn columns(&self) -> &[&'static str] { self.columns }
+    fn cost(&self, known: &[bool]) -> Option<f64> {
+        let n = self.count as f64;
+        if known[0] { return Some(1.0); }
+        // Who weighs it again and again asks for one row after another.
+        let often = |c: &usize| self.by[*c].get().is_some() || self.asked[*c].fetch_add(1, Relaxed) > OFTEN;
+        Some((1..known.len()).filter(|c| known[*c]).filter(often).map(|c| n / self.order(c).1.max(1.0)).fold(n, f64::min))
+    }
+    fn rows(&self, known: &[Option<Val>], want: &[bool], take: Take) -> Result<()> {
+        let mut take = |r: &[Val]| take(r, true);
+        if let Some(k) = &known[0] { if let Some(i) = k.id() && (i < self.count || self.extra().contains(&i)) { ask(&self.tell, i, known, want, &mut take); } return Ok(()); }
+        // To look at everything once is as good as putting it in order first.
+        let ready = (1..known.len()).filter_map(|c| { let k = known[c].as_ref()?; (self.asked[c].fetch_add(1, Relaxed) > OFTEN || self.by[c].get().is_some()).then(|| self.saying(c, k)) }).min_by_key(|v| v.len());
+        match ready { Some(v) => for (_, i) in v { ask(&self.tell, *i, known, want, &mut take); }, None => self.all(known, want, &mut take) }
+        Ok(())
+    }
+}

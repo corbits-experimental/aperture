@@ -1,0 +1,70 @@
+# Text
+strings.TrimSpace($S): $S -> result
+strings.Trim($S, $_): $S -> result
+strings.TrimPrefix($S, $_): $S -> result
+strings.TrimSuffix($S, $_): $S -> result
+strings.TrimLeft($S, $_): $S -> result
+strings.TrimRight($S, $_): $S -> result
+strings.ToLower($S): $S -> result
+strings.ToUpper($S): $S -> result
+strings.Split($S, $_): $S -> result[]
+strings.Fields($S): $S -> result[]
+strings.Join($L, $S): $L[] -> result, $S -> result
+strings.Replace($S, $_, $T, $_): $S -> result, $T -> result
+strings.ReplaceAll($S, $_, $T): $S -> result, $T -> result
+strings.Repeat($S, $_): $S -> result
+strings.Contains($_, $_): none
+strings.HasPrefix($_, $_): none
+strings.HasSuffix($_, $_): none
+strings.Index($_, $_): none
+strings.EqualFold($_, $_): none
+strconv.Itoa($X): $X -> result
+strconv.Quote($X): $X -> result
+strings.Cut($S, $_): $S -> result[]
+strings.SplitN($S, $_, $_): $S -> result[]
+strings.Title($S): $S -> result
+strings.Map($_, $S): $S -> result
+strings.NewReader($S): $S -> result
+$B.WriteString($X): $X -> $B
+$B.WriteByte($X): $X -> $B
+$B.WriteRune($X): $X -> $B
+$B.String(): $B -> result
+$B.Reset(): none -> $B
+# Values
+fmt.Sprintf($F, $$$X): $F -> result, $X[**] -> result
+fmt.Sprint($$$X): $X[**] -> result
+fmt.Sprintln($$$X): $X[**] -> result
+fmt.Errorf($F, $$$X): $F -> result, $X[**] -> result
+errors.Is($_, $_): none
+encoding/json.Marshal($X): $X -> result[]
+encoding/json.MarshalIndent($X, $_, $_): $X -> result[]
+encoding/json.Unmarshal($D, $X): $D -> $X
+fmt.Fprintf($W, $F, $$$X): $F -> $W, $X[**] -> $W
+io.ReadAll($R): $R -> result[]
+io.Copy($W, $R): $R -> $W
+sort.Strings($_): none
+sort.Ints($_): none
+sort.Slice($_, $_): none
+sort.SliceStable($_, $_): none
+slices.Contains($_, $_): none
+slices.Clone($L): $L -> result
+slices.Sort($_): none
+maps.Clone($M): $M -> result
+copy($T, $L): $L -> $T
+append($L, $$$X): $L -> result, $X -> result[]
+delete($M, $K): none -> $M[$K]
+clear($M): none -> $M
+len($_): none
+cap($_): none
+string($X): $X -> result
+path/filepath.Join($$$X): $X -> result
+path/filepath.Ext($X): $X[?] -> result
+path/filepath.Base($X): $X[?] -> result
+path/filepath.Dir($X): $X[?] -> result
+path/filepath.Clean($X): $X -> result
+path.Join($$$X): $X -> result
+# Nothing comes back
+fmt.Println($$$_): none
+fmt.Printf($$$_): none
+log.Println($$$_): none
+log.Printf($$$_): none

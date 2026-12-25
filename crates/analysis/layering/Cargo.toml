@@ -1,0 +1,16 @@
+[package]
+name = "aperture-analysis-layering"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+aperture-module-api.workspace = true
+aperture-store-api.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rustc-hash.workspace = true
+tree-sitter.workspace = true
+globset.workspace = true
+rayon.workspace = true

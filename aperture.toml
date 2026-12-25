@@ -1,0 +1,52 @@
+# Aperture checks its own layering: `aperture analyze layering --check`.
+# The first matching layer wins.
+ignore = ["target/**"]
+
+[[layer]]
+name = "outside"        # tests, fixtures and build tools may use anything
+paths = ["xtask/**", "crates/testkit/**", "**/tests/**", "**/examples/**", "examples/**", "sidecars/**"]
+may_use = ["*"]
+
+[[layer]]
+name = "model"
+paths = ["crates/model/**"]
+
+[[layer]]
+name = "ports"
+paths = ["crates/store-api/**", "crates/module-api/**", "crates/syntax-kit/**", "crates/sidecar/**"]
+may_use = ["model"]
+
+[[layer]]
+name = "engine"         # not "modules": it sees them only through ports
+paths = ["crates/engine/**"]
+may_use = ["model", "ports"]
+
+[[layer]]
+name = "facade"         # the one place that names concrete modules
+paths = ["crates/lib/**"]
+may_use = ["model", "ports", "modules", "joins", "engine"]
+
+[[layer]]
+name = "joins"          # makes one module out of two; neither knows of it
+paths = ["crates/query-flow/**"]
+may_use = ["model", "ports", "modules"]
+
+[[layer]]
+name = "service"
+paths = ["crates/service/**"]
+may_use = ["model", "ports", "engine", "facade"]
+
+[[layer]]
+name = "mcp"
+paths = ["crates/mcp/**"]
+may_use = ["model", "ports", "engine", "facade", "service"]
+
+[[layer]]
+name = "cli"
+paths = ["crates/cli/**"]
+may_use = ["model", "ports", "engine", "facade", "service", "mcp"]
+
+[[layer]]
+name = "modules"
+paths = ["crates/store/**", "crates/vcs/**", "crates/view/**", "crates/lang/**", "crates/analysis/**", "crates/render/**", "crates/plugin-host/**", "crates/watch/**", "crates/query/**"]
+may_use = ["model", "ports"]

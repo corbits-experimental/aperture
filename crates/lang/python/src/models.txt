@@ -1,0 +1,86 @@
+# Text
+$S.strip($_): $S -> result
+$S.lstrip($_): $S -> result
+$S.rstrip($_): $S -> result
+$S.lower(): $S -> result
+$S.upper(): $S -> result
+$S.title(): $S -> result
+$S.capitalize(): $S -> result
+$S.encode($_, $_): $S -> result
+$S.decode($_, $_): $S -> result
+$S.split($_, $_): $S -> result[]
+$S.rsplit($_, $_): $S -> result[]
+$S.splitlines($_): $S -> result[]
+$S.join($L): $S -> result, $L[] -> result
+$S.format($$$X): $S -> result, $X[**] -> result
+$S.replace($_, $T, $_): $S -> result, $T -> result
+$S.startswith($_, $_, $_): none
+$S.endswith($_, $_, $_): none
+$S.isdigit(): none
+$S.partition($_): $S -> result[]
+$S.zfill($_): $S -> result
+$S.casefold(): $S -> result
+$S.removeprefix($_): $S -> result
+$S.removesuffix($_): $S -> result
+# Lists and dictionaries
+$L.append($X): $X -> $L[]
+$L.extend($X): $X[] -> $L[]
+$L.insert($_, $X): $X -> $L[]
+$L.pop($K, $E): $L[$K] -> result, $E -> result, none -> $L[$K]
+$L.clear(): none -> $L
+$L.popleft(): $L[] -> result
+$L.copy(): $L -> result
+$D.get($K, $E): $D[$K] -> result, $E -> result
+$D.setdefault($K, $E): $D[$K] -> result, $E -> result, $E -> $D[$K]
+$D.update($E): $E -> $D
+$D.items(): $D[] -> result[][1]
+$D.values(): $D[] -> result[]
+$D.keys(): none
+# Values
+str($X): $X[**] -> result
+int($X, $_): $X -> result
+float($X): $X -> result
+bool($X): none
+repr($X): $X[**] -> result
+list($X): $X[] -> result[]
+tuple($X): $X[] -> result[]
+set($X): $X[] -> result[]
+sorted($X): $X[] -> result[]
+reversed($X): $X[] -> result[]
+enumerate($X, $_): $X[] -> result[][1]
+map($F, $L): $L[] -> $F(1), $F() -> result[]
+filter($F, $L): $L[] -> $F(1), $L[] -> result[]
+len($_): none
+isinstance($_, $_): none
+issubclass($_, $_): none
+print($$$_): none
+json.dumps($X): $X -> result
+json.loads($S): $S -> result
+copy.copy($X): $X -> result
+copy.deepcopy($X): $X -> result
+dict($D): $D -> result
+zip($$$L): $L[] -> result[][]
+min($L): $L[] -> result
+max($L): $L[] -> result
+heapq.heappush($L, $X): $X -> $L[]
+heapq.heappop($L): $L[] -> result
+heapq.heapify($_): none
+asyncio.gather($$$X): $X -> result[#]
+asyncio.wait_for($X, $_): $X -> result
+random.choice($L): $L[] -> result
+dataclasses.asdict($X): $X -> result
+dataclasses.replace($X): $X -> result
+re.sub($_, $T, $S): $T -> result, $S -> result
+re.split($_, $S): $S -> result[]
+re.findall($_, $S): $S -> result[]
+os.path.splitext($X): $X[?] -> result[]
+os.path.split($X): $X[?] -> result[]
+urllib.parse.quote($X): $X -> result
+os.path.join($$$X): $X -> result
+os.path.basename($X): $X[?] -> result
+os.path.dirname($X): $X[?] -> result
+os.path.abspath($X): $X -> result
+os.path.normpath($X): $X -> result
+os.path.exists($_): none
+# Functions
+functools.partial($F, $$$X): $F($$$X) -> result

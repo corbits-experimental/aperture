@@ -1,0 +1,11 @@
+[package]
+name = "aperture-syntax-kit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+aperture-module-api.workspace = true
+tree-sitter.workspace = true
+rustc-hash.workspace = true

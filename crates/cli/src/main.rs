@@ -1,0 +1,263 @@
+//! Command line front end. Prints JSON unless another format is asked for.
+
+use aperture_lib::model::{Error, Report, Severity, Shape};
+use aperture_service::{Client, Reply, Request, to_report};
+use clap::{Args, Parser, Subcommand};
+use serde_json::{Map, Value, json};
+use std::io::Write;
+use std::path::PathBuf;
+
+/// Indexing frees large pieces all the time. This allocator gives them back at
+/// once when told to, with less work than the system's own needs to keep them.
+#[cfg(unix)]
+#[global_allocator]
+static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+#[cfg(unix)]
+#[unsafe(export_name = "_rjem_malloc_conf")]
+pub static ALLOCATOR_SETTINGS: &[u8; 48] = b"dirty_decay_ms:0,muzzy_decay_ms:0,narenas:8\0\0\0\0\0";
+
+#[derive(Parser)]
+#[command(name = "aperture", version, about = "Code intelligence for people and agents", after_help = "A TARGET is a symbol name (Type.method), path#Name, path:line[:column], or an id from an earlier answer.\nExit codes: 0 success, 1 failure, 2 usage, 3 not found, 4 findings with --check.")]
+struct Cli {
+    /// Project directory; found from the current one by default
+    #[arg(short = 'C', long, global = true)]
+    root: Option<PathBuf>,
+    /// json, text, compact, markdown, csv, mermaid, dot, svg or sarif; json
+    /// unless given, and compact for `ask`
+    #[arg(short, long, global = true)]
+    format: Option<String>,
+    /// Print only the data, without the envelope
+    #[arg(long, global = true)]
+    bare: bool,
+    #[arg(short = 'n', long, global = true)]
+    limit: Option<u64>,
+    #[arg(long, global = true)]
+    cursor: Option<String>,
+    /// Keep the index in memory; write nothing to the project except annotations
+    #[arg(long, global = true)]
+    ephemeral: bool,
+    /// Allow this project's plugins and compilers for this run
+    #[arg(long, global = true)]
+    trust: bool,
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+#[derive(Args)]
+struct T { target: String }
+#[derive(Subcommand)]
+enum Cmd {
+    /// Bring the index up to date; --rebuild starts over from cached facts
+    Index { #[arg(long)] rebuild: bool },
+    /// What is indexed, and how precisely
+    Status,
+    /// Every limit that [limits] in aperture.toml can set, and what it is now
+    Limits,
+    /// Definitions of a file, or exported ones of a directory
+    Outline { #[arg(default_value = "")] path: String },
+    /// List symbols by name, kind and place
+    Symbols { name: Option<String>, #[arg(short, long)] kind: Option<String>, #[arg(short, long)] path: Option<String>, #[arg(long)] exported: bool },
+    /// Everything known about one symbol
+    Symbol(T),
+    /// Source of a symbol, file or path:start-end
+    Read(T),
+    /// Regular expression search in current files
+    Grep { pattern: String, #[arg(short, long)] ignore_case: bool, #[arg(short = 'F', long)] literal: bool, #[arg(short, long)] glob: Vec<String>, #[arg(short = 'U', long, default_value_t = 0)] context: u64 },
+    /// Ranked word search over symbols, comments, files and annotations
+    Search { query: String, #[arg(short, long)] kind: Vec<String> },
+    /// Code shaped like a snippet (- reads it from standard input) or like a symbol
+    Similar { #[arg(long)] snippet: Option<String>, #[arg(short, long)] language: Option<String>, #[arg(long)] target: Option<String>, #[arg(long)] threshold: Option<f64>, #[arg(short, long)] path: Option<String> },
+    /// Search by example: $X is any one part, $$$ any number, as in 'if ($A) { return $B }'
+    Pattern { pattern: String, #[arg(short, long)] language: String, #[arg(short, long)] path: Option<String>, /// Only inside code like this
+        #[arg(long)] inside: Option<String>, #[arg(long)] not_inside: Option<String>, /// Only if it contains code like this
+        #[arg(long)] has: Option<String>, #[arg(long)] not_has: Option<String> },
+    /// Definition of what is at path:line:column
+    Goto { at: String },
+    /// Uses of a symbol
+    Refs { target: String, #[arg(long, default_value = "best")] policy: String, #[arg(short, long)] kind: Vec<String> },
+    /// Functions that call a symbol, level by level
+    Callers { target: String, #[arg(short, long, default_value_t = 3)] depth: u32 },
+    /// Functions a symbol calls, level by level
+    Callees { target: String, #[arg(short, long, default_value_t = 3)] depth: u32 },
+    /// Files and packages a file imports, or with --reverse its importers
+    Deps { target: String, #[arg(short, long)] reverse: bool, #[arg(short, long, default_value_t = 1)] depth: u32, #[arg(short, long)] mechanism: Option<String> },
+    /// Comments of a file, range or symbol; everything without a target
+    Comments { #[arg(default_value = "")] target: String, #[arg(short, long)] marker: Option<String> },
+    /// Attach a note to a symbol, file, range, or the project (.)
+    Annotate { target: String, #[arg(short, long)] kind: String, body: String, #[arg(long)] data: Option<String>, #[arg(long)] author: Option<String> },
+    /// Find notes and whether the code changed since
+    Annotations { target: Option<String>, #[arg(short, long)] kind: Option<String>, #[arg(short, long)] status: Option<String>, #[arg(long, conflicts_with_all = ["confirm", "plan"])] remove: Option<String>, #[arg(long)] confirm: Option<String>, #[arg(long)] plan: Option<String> },
+    /// Commits that changed a symbol, through renames and moves
+    History(T),
+    /// Commits of a file or the project
+    Log { #[arg(default_value = "")] path: String },
+    /// Who wrote a symbol, file or range
+    Blame(T),
+    /// Symbols changed since a revision, up to another one or to the files as they are now
+    Diff { from: String, to: Option<String> },
+    /// What a reviewer should know about a change: risk, what it breaks and
+    /// reaches, tests to run, and what it left out
+    Review { /// Compare with the point where work left this revision, such as main; without it, uncommitted changes or the last commit
+        from: Option<String>, /// Up to this revision instead of the files as they are now
+        to: Option<String>, /// Only this part: affected-tests or api-changes
+        #[arg(long, value_parser = ["affected-tests", "api-changes"])] only: Option<String>, /// Exit with 4 if there are warnings or errors
+        #[arg(long)] check: bool },
+    /// The most important definitions, or those around some code
+    Map { /// Files, directories or symbols you work on
+        focus: Vec<String>, /// About how many tokens the answer may take
+        #[arg(short, long, default_value_t = 2000)] budget: u64, #[arg(short, long)] path: Option<String> },
+    /// Record metrics for past commits, for `analyze trend`
+    Backfill { #[arg(long, default_value_t = 1000)] commits: u64 },
+    /// Run an analysis; without a name, list them
+    Analyze { analysis: Option<String>, /// name=value
+        params: Vec<String>, /// Exit with 4 if there are findings
+        #[arg(long)] check: bool },
+    /// Ask in Aperture's own query language (experimental); without a query,
+    /// explain it. `-` reads the query from standard input
+    Ask { query: Vec<String>, /// List the steps taken
+        #[arg(long)] explain: bool },
+    /// Add facts from a SCIP index
+    Import { file: PathBuf, /// scip, or stack-graphs for the output of aperture-stack-graphs
+        #[arg(long, default_value = "scip")] view: String },
+    /// Run the installed precise indexers (rust-analyzer, scip-typescript,
+    /// scip-python, scip-go) now. Servers do this by themselves
+    Precise,
+    /// Read-only query in the graph store's own language
+    Query { query: String },
+    /// Language-specific commands, such as TypeScript types
+    Lang { language: Option<String>, command: Option<String>, params: Vec<String> },
+    /// Let this project run the plugins, compilers and indexers it uses
+    Trust { #[arg(long)] revoke: bool },
+    /// Answer agents over standard input and output (Model Context Protocol)
+    Mcp,
+    /// Keep the index open for other processes
+    Serve,
+}
+
+fn pairs(v: &[String]) -> Result<Map<String, Value>, Error> {
+    v.iter().map(|p| p.split_once('=').map(|(k, v)| (k.replace('-', "_"), Value::from(v))).ok_or_else(|| Error::invalid(format!("`{p}` is not name=value")))).collect()
+}
+/// Relative paths mean relative to where the user stands.
+fn from_here(root: &std::path::Path, t: &str) -> String {
+    let (head, tail) = t.find([':', '#']).map_or((t, ""), |i| t.split_at(i));
+    if head.is_empty() || root.join(head).exists() && !std::path::Path::new(head).is_absolute() { return t.into(); }
+    std::path::absolute(head).ok().filter(|p| p.exists()).and_then(|p| p.canonicalize().ok()).and_then(|p| p.strip_prefix(root).ok().map(|p| format!("{}{tail}", p.display()))).unwrap_or_else(|| t.into())
+}
+
+fn run(cli: Cli) -> Result<u8, Error> {
+    let root = cli.root.clone().unwrap_or_else(|| aperture_lib::find_root(&std::env::current_dir().unwrap_or_default()));
+    let root = root.canonicalize().map_err(|e| Error::invalid(format!("{}: {e}", root.display())))?;
+    let p = |t: &str| from_here(&root, t);
+    let mut check = false;
+    let (op, args) = match &cli.cmd {
+        Cmd::Trust { revoke } => {
+            aperture_service::trust(&root, !revoke)?;
+            let c = aperture_lib::read_config(&root)?;
+            for x in &c.plugins { eprintln!("plugin {}: {}", x.name, x.command.join(" ")); }
+            for x in &c.indexers { eprintln!("indexer {}: {}", x.name, x.command.join(" ")); }
+            if !revoke { eprintln!("Servers will run installed indexers here, which may run the project's build scripts; `[precise] auto = false` in aperture.toml prevents that."); }
+            println!("{}", json!({ "root": root, "trusted": !revoke }));
+            return Ok(0);
+        }
+        Cmd::Serve => { aperture_service::serve(&root, cli.trust)?; return Ok(0); }
+        Cmd::Mcp => {
+            let c = if cli.ephemeral { Client::ephemeral(&root, cli.trust)? } else { Client::new(&root, true, cli.trust)? };
+            aperture_mcp::run(&c, std::io::stdin().lock(), std::io::stdout())?;
+            return Ok(0);
+        }
+        Cmd::Index { rebuild } => (if *rebuild { "rebuild" } else { "refresh" }, json!({})),
+        Cmd::Status => ("status", json!({})),
+        Cmd::Outline { path } => ("outline", json!({ "path": p(path) })),
+        Cmd::Symbols { name, kind, path, exported } => ("symbols", json!({ "name": name, "kind": kind, "path": path, "exported": exported.then_some(true) })),
+        Cmd::Symbol(t) => ("symbol", json!({ "target": p(&t.target) })),
+        Cmd::Read(t) => ("read", json!({ "target": p(&t.target), "lines": cli.limit })),
+        Cmd::Grep { pattern, ignore_case, literal, glob, context } => ("grep", json!({ "pattern": pattern, "ignore_case": ignore_case, "literal": literal, "glob": glob, "context": context })),
+        Cmd::Search { query, kind } => ("search", json!({ "query": query, "kinds": kind })),
+        Cmd::Similar { snippet, language, target, threshold, path } => {
+            let s = if snippet.as_deref() == Some("-") { Some(std::io::read_to_string(std::io::stdin())?) } else { snippet.clone() };
+            let mut m = Map::new();
+            for (k, v) in [("snippet", json!(s)), ("language", json!(language)), ("target", json!(target)), ("threshold", json!(threshold)), ("path", json!(path)), ("limit", json!(cli.limit))] { if !v.is_null() { m.insert(k.into(), v); } }
+            ("analyze", json!({ "analysis": "similar", "params": m }))
+        }
+        Cmd::Pattern { pattern, language, path, inside, not_inside, has, not_has } => {
+            let mut m = Map::new();
+            for (k, v) in [("pattern", json!(pattern)), ("language", json!(language)), ("path", json!(path)), ("inside", json!(inside)), ("not_inside", json!(not_inside)), ("has", json!(has)), ("not_has", json!(not_has)), ("limit", json!(cli.limit))] { if !v.is_null() { m.insert(k.into(), v); } }
+            ("analyze", json!({ "analysis": "pattern", "params": m }))
+        }
+        Cmd::Review { from, to, only, check: c } => {
+            check = *c;
+            let mut m = Map::new();
+            for (k, v) in [("from", json!(from)), ("to", json!(to)), ("limit", json!(cli.limit))] { if !v.is_null() { m.insert(k.into(), v); } }
+            ("analyze", json!({ "analysis": only.as_deref().unwrap_or("review"), "params": m }))
+        }
+        Cmd::Map { focus, budget, path } => ("analyze", json!({ "analysis": "map", "params": { "focus": focus.iter().map(|f| p(f)).collect::<Vec<_>>().join(","), "budget": budget, "path": path.clone().unwrap_or_default() } })),
+        Cmd::Goto { at } => ("goto", json!({ "at": p(at) })),
+        Cmd::Refs { target, policy, kind } => ("refs", json!({ "target": p(target), "policy": policy, "kinds": kind.iter().map(|k| k.to_uppercase().replace('-', "_")).collect::<Vec<_>>() })),
+        Cmd::Callers { target, depth } => ("calls", json!({ "target": p(target), "depth": depth, "direction": "in" })),
+        Cmd::Callees { target, depth } => ("calls", json!({ "target": p(target), "depth": depth, "direction": "out" })),
+        Cmd::Deps { target, reverse, depth, mechanism } => ("deps", json!({ "target": p(target), "direction": if *reverse { "in" } else { "out" }, "depth": depth, "mechanism": mechanism })),
+        Cmd::Comments { target, marker } => ("comments", json!({ "target": p(target), "marker": marker })),
+        Cmd::Annotate { target, kind, body, data, author } => ("annotate", json!({ "target": p(target), "kind": kind, "body": body, "author": author.clone().or_else(|| std::env::var("USER").ok()), "data": data.as_ref().map(|d| serde_json::from_str::<Value>(d).map_err(|e| Error::invalid(format!("--data: {e}")))).transpose()? })),
+        Cmd::Annotations { remove: Some(id), .. } => ("annotation_remove", json!({ "id": id })),
+        Cmd::Annotations { confirm: Some(id), .. } => ("annotation_confirm", json!({ "id": id })),
+        Cmd::Annotations { plan: Some(k), .. } => ("annotation_plan", json!({ "kind": k })),
+        Cmd::Annotations { target, kind, status, .. } => ("annotations", json!({ "target": target.as_ref().map(|t| p(t)), "kind": kind, "status": status })),
+        Cmd::History(t) => ("history", json!({ "target": p(&t.target) })),
+        Cmd::Log { path } => ("log", json!({ "path": p(path) })),
+        Cmd::Blame(t) => ("blame", json!({ "target": p(&t.target) })),
+        Cmd::Diff { from, to } => ("diff", json!({ "from": from, "to": to })),
+        Cmd::Backfill { commits } => ("backfill", json!({ "commits": commits })),
+        Cmd::Limits => ("limits", json!({})),
+        Cmd::Analyze { analysis: None, .. } => ("analyses", json!({})),
+        Cmd::Analyze { analysis, params, check: c } => {
+            check = *c;
+            let mut m = pairs(params)?;
+            if let Some(l) = cli.limit { m.insert("limit".into(), l.into()); }
+            ("analyze", json!({ "analysis": analysis, "params": m }))
+        }
+        Cmd::Ask { query, explain } => {
+            let mut q = query.join(" ");
+            if q == "-" { q = std::io::read_to_string(std::io::stdin())?; }
+            if q.trim().is_empty() { print!("{}", aperture_lib::query_page()); return Ok(0); }
+            let mut m = json!({ "query": q, "explain": explain }).as_object().unwrap().clone();
+            if let Some(l) = cli.limit { m.insert("limit".into(), l.into()); }
+            ("analyze", json!({ "analysis": "ask", "params": m }))
+        }
+        Cmd::Import { file, view } => ("import_view", json!({ "view": view, "file": std::path::absolute(file)? })),
+        Cmd::Precise => ("precise", json!({})),
+        Cmd::Query { query } => ("query", json!({ "query": query })),
+        Cmd::Lang { language: Some(l), command: Some(c), params } => ("extension", json!({ "language": l, "command": c, "params": pairs(params)? })),
+        Cmd::Lang { .. } => ("extensions", json!({})),
+    };
+    let mut args = args.as_object().unwrap().clone();
+    if !matches!(op, "analyze" | "read") && let Some(l) = cli.limit { args.insert("limit".into(), l.into()); }
+    if let Some(c) = &cli.cursor { args.insert("cursor".into(), c.clone().into()); }
+    let c = if cli.ephemeral { Client::ephemeral(&root, cli.trust)? } else { Client::new(&root, false, cli.trust)? };
+    let r: Reply = c.call(&Request { op: op.into(), args })?;
+    for w in &r.warnings { eprintln!("warning: {w}"); }
+    // Of several results only warnings and errors count; notes are advice.
+    fn fails(r: &Report) -> bool { match &r.shape { Shape::Findings { items } => !items.is_empty(), Shape::Sections { sections } => sections.iter().any(|s| matches!(&s.shape, Shape::Findings { items } if items.iter().any(|i| i.severity != Severity::Note))), _ => false } }
+    let code = if check && serde_json::from_value::<Report>(r.data.clone()).is_ok_and(|r| fails(&r)) { 4 } else { 0 };
+    let text = match cli.format.as_deref().unwrap_or(if matches!(cli.cmd, Cmd::Ask { .. }) { "compact" } else { "json" }) {
+        "json" => serde_json::to_string_pretty(&if cli.bare { r.data } else { serde_json::to_value(&r).unwrap_or_default() }).unwrap_or_default() + "\n",
+        "text" if op == "read" => r.data["text"].as_str().unwrap_or("").to_string() + "\n",
+        f => {
+            let title = match &cli.cmd { Cmd::Analyze { analysis: Some(a), .. } => a.clone(), Cmd::Ask { .. } => "Answer".into(), _ => op.replace('_', " ") };
+            let mut rep = to_report(&title, &r.data);
+            if r.truncated { rep.omitted = (r.total.unwrap_or(0) as u64).saturating_sub(cli.limit.unwrap_or(100)).max(1); }
+            c.call(&Request { op: "render".into(), args: json!({ "report": rep, "format": f }).as_object().unwrap().clone() })?.data.as_str().unwrap_or("").to_string()
+        }
+    };
+    // A closed pipe (`| head`) is not an error.
+    match std::io::stdout().write_all(text.as_bytes()) { Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => Err(e.into()), _ => Ok(code) }
+}
+fn main() -> std::process::ExitCode {
+    #[cfg(feature = "tracy")]
+    {
+        use tracing_subscriber::layer::SubscriberExt;
+        let _ = tracing_subscriber::util::SubscriberInitExt::try_init(tracing_subscriber::registry().with(tracing_tracy::TracyLayer::default()));
+    }
+    match run(Cli::parse()) {
+        Ok(c) => c.into(),
+        Err(e) => { eprintln!("error: {e}"); match e { Error::NotFound(_) => 3, Error::Invalid(_) => 2, _ => 1 }.into() }
+    }
+}

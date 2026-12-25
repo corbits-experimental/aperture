@@ -1,0 +1,18 @@
+# What Go's built-in types hold and give back; see `library` in
+# `crates/module-api/src/lib.rs`.
+List .[] .[*] = 0
+map .[] .[*] = 1
+Pointer .Load .Swap = 0
+# Names that so many things have that they tell nothing.
+- .Add .After .As .Before .Bytes .Cleanup .Close .CompareAndSwap .Deadline .Del .Do .Done .Elem .Equal .Err .Error .Errorf .Fatal
+- .Fatalf .Field .Float .Flush .Format .Get .Header .Helper .Index .Int .Interface .Is .IsDir .Kind .Len .Load .Lock .Method .Mode
+- .Name .Next .NumField .Print .Printf .Println .RLock .RUnlock .Read .ReadAt .ReadByte .ReadFrom .Reset .Run .Scan .Seek .Set .Size
+- .Skip .Store .String .Sub .Swap .Sys .Text .Type .Uint .Unix .Unlock .Unwrap .Value .Wait .Write .WriteAt .WriteByte .WriteHeader
+- .WriteString .WriteTo .abs .add .all .and_then .any .append .apply .as_mut .as_ref .as_str .at .bind .borrow .borrow_mut .call
+- .catch .chain .clear .clone .close .cmp .collect .concat .contains .contains_key .copy .count .debug .decode .default .delete
+- .drop .emit .encode .entries .eq .err .error .every .exec .expect .extend .filter .finally .find .findIndex .first .flush .fmt
+- .fold .forEach .format .from .get .has .hash .id .includes .index .indexOf .info .insert .into .is_empty .is_none .is_some .items
+- .iter .join .keys .last .len .length .lock .log .map .match .max .min .name .new .next .off .ok .on .once .open .or_else .pop
+- .push .read .recv .reduce .reject .remove .render .replace .resolve .rev .reverse .run .send .set .shift .size .skip .slice .some
+- .sort .splice .split .start .stop .strip .take .test .then .toString .to_owned .to_string .trim .unwrap .unwrap_or .update .values
+- .wait .warn .with .write .zip

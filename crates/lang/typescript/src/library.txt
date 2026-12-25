@@ -1,0 +1,56 @@
+# What the standard library's and React's types hold and give back; see
+# `library` in `crates/module-api/src/lib.rs`.
+Arr : List,Array,ReadonlyArray
+Readonly,Partial,Required,NonNullable,Awaited,Omit,Pick,Exclude,Extract,DeepReadonly,Mutable,NoInfer,WeakRef,Signal = 0
+Promise,PromiseLike .? = 0
+Promise,PromiseLike .then (fn(0)) = Promise<At<$,?>>
+Promise,PromiseLike .catch .finally = Self
+WeakRef .deref = 0
+List,Array,ReadonlyArray,Set,ReadonlySet,Iterable,IterableIterator,AsyncIterable,Generator,AsyncGenerator,IterableIterator,ArrayIterator .[] .[*] = 0
+Arr .at .pop .shift = 0
+Arr .slice .concat .reverse .toReversed .splice .fill .toSpliced .with .values = Self
+List,Array,ReadonlyArray,Set,ReadonlySet .filter .forEach .some .every .findIndex .findLastIndex (fn(0,?,Self)) = Self
+Arr .find .findLast (fn(0,?,Self)) = 0
+Arr .sort .toSorted (fn(0,0)) = Self
+Arr .map (fn(0,?,Self)) = List<$>
+Arr .flatMap (fn(0,?,Self)) = List<At<$,[]>>
+Arr .flat = List<At<0,[]>>
+Arr .reduce .reduceRight (fn(?,0))
+Arr .entries = List<(?,0)>
+Map,ReadonlyMap,WeakMap .[] = (0,1)
+Map,ReadonlyMap,WeakMap .get = 1
+Map,ReadonlyMap .values = List<1>
+Map,ReadonlyMap .keys = List<0>
+Map,ReadonlyMap .entries = List<(0,1)>
+Map,ReadonlyMap .forEach (fn(1,0))
+Set,ReadonlySet .values = List<0>
+Record .[*] = 1
+Record .values = List<1>
+Record .entries = List<(?,1)>
+Arr .all = List<At<0,?>>
+Arr .race = 0
+useRef() = MutableRefObject<0>
+createRef() = RefObject<0>
+RefObject,MutableRefObject,Ref .current = 0
+useState() = (0,fn(0)?)
+useMemo() = $
+useContext() = 0
+createContext() = Context<0>
+# Names that so many things have that they tell nothing.
+- .Close .Error .Len .Lock .Read .String .Unlock .Write .abort .abs .add .addEventListener .address .all .and_then .any .append
+- .appendChild .apply .arrayBuffer .as_mut .as_ref .as_str .at .bind .blob .blur .borrow .borrow_mut .call .cancel .catch .chain
+- .charAt .charCodeAt .clear .click .clone .close .closest .cmp .codePointAt .collect .concat .connect .contains .contains_key .copy
+- .copyWithin .count .createReadStream .createWriteStream .debug .decode .default .delete .destroy .disconnect .dispatchEvent .drop
+- .emit .encode .end .endsWith .enqueue .entries .eq .err .error .every .exec .expect .extend .fill .filter .finally .find
+- .findIndex .findLast .findLastIndex .first .flat .flatMap .flush .fmt .focus .fold .forEach .formData .format .from .get .getAll
+- .getAttribute .getBoundingClientRect .getDate .getElementById .getFullYear .getMonth .getReader .getTime .getWriter .has
+- .hasOwnProperty .hash .id .includes .index .indexOf .info .insert .into .is_empty .is_none .is_some .items .iter .join .json .keys
+- .kill .last .len .length .listen .localeCompare .lock .log .map .match .matchAll .matches .max .min .mockImplementation
+- .mockResolvedValue .mockReturnValue .name .new .next .normalize .observe .off .ok .on .once .open .or_else .padEnd .padStart
+- .pause .pipe .pipeThrough .pipeTo .pop .postMessage .preventDefault .push .querySelector .querySelectorAll .read .recv .reduce
+- .ref .reject .releaseLock .remove .removeAttribute .removeChild .removeEventListener .render .replace .replaceAll .resolve .resume
+- .rev .reverse .run .scrollIntoView .scrollTo .search .send .set .setAttribute .setEncoding .setTime .shift .size .skip .slice
+- .some .sort .splice .split .start .startsWith .stop .stopPropagation .strip .submit .substr .substring .take .terminate .test
+- .text .then .throwIfAborted .timeout .toBe .toContain .toEqual .toFixed .toISOString .toJSON .toLocaleDateString .toLocaleString
+- .toLocaleTimeString .toLowerCase .toMatch .toPrecision .toReversed .toSorted .toSpliced .toString .toThrow .toUpperCase .to_owned
+- .to_string .trim .trimEnd .trimStart .unobserve .unref .unwrap .unwrap_or .update .valueOf .values .wait .warn .with .write .zip

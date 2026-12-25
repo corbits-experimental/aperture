@@ -1,0 +1,13 @@
+[package]
+name = "aperture-module-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+globset.workspace = true
+aperture-model.workspace = true
+aperture-store-api.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tree-sitter.workspace = true

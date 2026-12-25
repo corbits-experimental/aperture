@@ -1,0 +1,732 @@
+//! Links names to definitions using only per-file facts.
+
+use crate::{Engine, facts::{Def, Hold, Outline, said, words}, state::Stamp};
+use aperture_model::*;
+use aperture_module_api::*;
+use rayon::prelude::*;
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::Arc;
+
+pub(crate) struct File {
+    pub path: String,
+    pub blob: BlobId,
+    pub key: Option<u64>,
+    pub facts: Option<Arc<Outline>>,
+    pub views: Vec<Arc<IndexedFacts>>,
+    pub id: NodeId,
+    pub ids: Arc<Vec<NodeId>>,
+    /// Where each import leads.
+    pub targets: Arc<Vec<Vec<ImportTarget>>>,
+    pub(super) lang: Option<usize>,
+}
+pub(crate) const ROUNDS: Limit = Limit::new("reexport_steps", 5, "Files that pass on what others export, one after another, through which an import is followed.").within(1, 1_000).indexed();
+pub(crate) const GUESSES: Limit = Limit::new("guessed_methods", 3, "Methods of one name that a call on an unknown object is linked to, as a guess; with more it is linked to none.").within(0, 1_000).indexed();
+pub(crate) struct Project {
+    /// See `ROUNDS`, `GUESSES` and `types::DEEP`.
+    rounds: usize, guesses: usize, pub(super) deep: u8,
+    pub files: Vec<File>,
+    index: FxHashMap<String, u32>,
+    /// Members of types that are defined elsewhere, or not at all:
+    /// `(name of the type, member)` → definitions.
+    members: FxHashMap<(u64, u64), Vec<(u32, u32)>>,
+    /// Members written outside of their type, as in `impl` blocks and Go's
+    /// methods.
+    owned: FxHashMap<(Kind, u64), Vec<(u32, u32)>>,
+    /// The blocks that hold them.
+    holders: FxHashMap<Kind, Vec<(u32, u32)>>,
+    /// What a type extends or implements.
+    bases: FxHashMap<Kind, Vec<Kind>>,
+    /// By language.
+    pub(super) libraries: Vec<Library>,
+    /// Methods by bare name, for receivers of unknown type.
+    methods: FxHashMap<u64, Vec<(u32, u32)>>,
+    pub monikers: FxHashMap<u64, NodeId>,
+    shared: Shared,
+    /// Tells this project from others once all tables are complete.
+    ready: u64,
+    resolvers: Vec<Arc<dyn ImportResolver>>,
+    root: std::path::PathBuf,
+    paths: Vec<String>,
+    pub configs: Vec<String>,
+    /// What each `ImportTarget::Within` leads to.
+    within: FxHashMap<(u32, Vec<String>), Vec<Found>>,
+    /// Answers of `export`, by file and name.
+    memo: Vec<std::sync::Mutex<FxHashMap<(u32, u64), Vec<Found>>>>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum Found { Def(u32, u32), Module(u32) }
+
+struct View<'a> { facts: &'a [Option<Arc<Outline>>], index: &'a FxHashMap<String, u32>, root: &'a std::path::Path, paths: &'a [String], read: std::sync::Mutex<std::collections::BTreeSet<String>> }
+impl ProjectView for View<'_> {
+    fn exists(&self, p: &str) -> bool { self.index.contains_key(p) }
+    fn read(&self, p: &str) -> Option<String> {
+        if !self.exists(p) { return None; }
+        self.read.lock().unwrap().insert(p.into());
+        std::fs::read_to_string(self.root.join(p)).ok()
+    }
+    fn paths(&self) -> &[String] { self.paths }
+    fn imports(&self, p: &str) -> Vec<ImportFact> { self.index.get(p).and_then(|i| self.facts.get(*i as usize)?.as_ref()).map_or(vec![], |f| f.imports().map(|i| i.fact()).collect()) }
+}
+
+pub(crate) fn file_id(path: &str) -> NodeId { NodeId::of(&["file", path]) }
+fn h(s: &str) -> u64 { stable_hash(s.as_bytes()) }
+
+impl File {
+    /// Where a module is a file, a precise index defines it over the whole
+    /// text. That is the file again, not one more thing in it.
+    pub fn is_whole(&self, v: &IndexedFacts, o: &IndexedOccurrence) -> bool {
+        o.is_definition && o.span.start == 0 && self.facts.as_ref().is_some_and(|x| o.span.end + 1 >= x.bytes())
+            && v.symbols.iter().any(|s| s.moniker == o.moniker && s.kind == SymbolKind::Module)
+    }
+}
+/// Stable ids: overloads are told apart by parameters, and by position only
+/// when those are equal too.
+pub(crate) fn symbol_ids(path: &str, f: &Outline) -> Vec<NodeId> {
+    let q: Vec<String> = (0..f.len() as u32).map(|i| f.qualified_name(i)).collect();
+    let mut count: FxHashMap<(&str, SymbolKind), u32> = FxHashMap::default();
+    for (i, n) in q.iter().enumerate() { *count.entry((n, f.def(i as u32).kind)).or_default() += 1; }
+    let mut used: FxHashMap<(&str, SymbolKind, u32), u32> = FxHashMap::default();
+    let id = NodeId::starting(&["symbol", path]);
+    q.iter().enumerate().map(|(i, n)| {
+        let d = f.def(i as u32);
+        if count[&(n.as_str(), d.kind)] > 1 {
+            let k = used.entry((n, d.kind, d.params_hash)).or_default();
+            let extra = format!("{:x}.{k}", d.params_hash);
+            *k += 1;
+            return id(&[n, d.kind.as_str(), &extra]);
+        }
+        id(&[n, d.kind.as_str()])
+    }).collect()
+}
+
+thread_local! {
+    /// What names meant in the file that this thread looked at last.
+    static LAST: std::cell::RefCell<(u64, u32, FxHashMap<Box<str>, Vec<Found>>)> = Default::default();
+}
+
+/// Files that see each other's names without importing them, as those of a Go
+/// package do: the group of each file, and the definitions in a group by name.
+struct Shared { of: Vec<u32>, names: FxHashMap<(u32, u64), Vec<(u32, u32)>> }
+
+/// Places one question has already looked: file and name. Each is examined
+/// once, which bounds the search and ends cycles of re-exports.
+type Seen = FxHashSet<(u32, u64)>;
+
+/// How many inline modules enclose a definition's contents.
+fn nesting(f: &Outline, mut at: Option<u32>) -> u32 {
+    let mut n = 0;
+    while let Some(d) = at.map(|i| f.def(i)) { n += (d.kind == SymbolKind::Module) as u32; at = d.parent; }
+    n
+}
+
+use crate::types::{At, Kind, Ty, library::Library};
+
+/// What a member is asked for: one name may be a field and a method.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Want { Call, Value }
+
+impl Project {
+    /// `prev` lets unchanged files keep their ids, and their import targets
+    /// too unless `resolve` says that files or configuration changed.
+    pub fn new(e: &Engine, input: Vec<(Stamp, Option<Arc<Outline>>, Vec<Arc<IndexedFacts>>)>, prev: Option<&Project>, resolve: bool) -> Self {
+        let index: FxHashMap<String, u32> = input.iter().enumerate().map(|(i, x)| (x.0.path.clone(), i as u32)).collect();
+        let paths: Vec<String> = input.iter().map(|x| x.0.path.clone()).collect();
+        let known: Vec<Option<Arc<Outline>>> = input.iter().map(|x| x.1.clone()).collect();
+        let view = View { facts: &known, index: &index, root: e.root(), paths: &paths, read: Default::default() };
+        let resolvers: Vec<Arc<dyn ImportResolver>> = match prev.filter(|_| !resolve) { Some(p) => p.resolvers.clone(), None => e.modules.languages.iter().map(|l| l.resolver(&view)).collect() };
+        let files: Vec<File> = input.into_par_iter().map(|(s, facts, views)| {
+            let lang = e.modules.languages.iter().position(|l| l.matches(&s.path));
+            let find = |f: &Outline, l: usize| -> Arc<Vec<Vec<ImportTarget>>> { Arc::new(f.imports().map(|i| {
+                let i = i.fact();
+                let depth = nesting(f, i.in_def);
+                if depth == 0 { return resolvers[l].resolve(&s.path, &i, &view); }
+                resolvers[l].resolve(&s.path, &ImportFact { specifier: resolvers[l].from_top(&i.specifier, depth), ..i }, &view)
+            }).collect()) };
+            if let Some(p) = prev && let Some(o) = p.file(&s.path) && o.blob == s.blob {
+                let targets = match (&facts, lang) { (Some(f), Some(l)) if resolve => find(f, l), _ => o.targets.clone() };
+                return File { path: s.path, blob: s.blob, key: s.key, facts, views, id: o.id, ids: o.ids.clone(), targets, lang };
+            }
+            let (mut ids, mut targets) = (vec![], Arc::new(vec![]));
+            if let Some(f) = &facts {
+                ids = symbol_ids(&s.path, f);
+                if let Some(l) = lang { targets = find(f, l); }
+            }
+            File { id: file_id(&s.path), path: s.path, blob: s.blob, key: s.key, facts, views, ids: Arc::new(ids), targets, lang }
+        }).collect();
+        let mut shared = Shared { of: vec![NONE; files.len()], names: Default::default() };
+        let mut groups: FxHashMap<(usize, &str), u32> = FxHashMap::default();
+        for (fi, f) in files.iter().enumerate() {
+            let (Some(l), group) = (f.lang, groups.len() as u32) else { continue };
+            let dir = f.path.rfind('/').map_or("", |i| &f.path[..i]);
+            shared.of[fi] = *groups.entry((l, dir)).or_insert_with(|| {
+                let mut v: Vec<u32> = resolvers[l].same_scope(&f.path, &view).iter().filter_map(|p| index.get(p).copied()).collect();
+                if v.is_empty() { return NONE; }
+                if !v.contains(&(fi as u32)) { v.push(fi as u32); }
+                for m in v {
+                    let Some(x) = &files[m as usize].facts else { continue };
+                    for (i, d) in x.defs().filter(|(_, d)| d.parent.is_none() && d.owner.is_none()) { shared.names.entry((group, h(d.name))).or_default().push((m, i)); }
+                }
+                group
+            });
+        }
+        let configs = view.read.into_inner().unwrap().into_iter().collect::<Vec<_>>();
+        let configs = if configs.is_empty() { prev.map(|p| p.configs.clone()).unwrap_or_default() } else { configs };
+        let l = |l| e.config.limits.size(l);
+        let mut p = Project { ready: 0, rounds: l(&ROUNDS), guesses: l(&GUESSES), deep: l(&super::types::DEEP) as u8, memo: (0..64).map(|_| Default::default()).collect(), within: Default::default(), configs, files, index, members: Default::default(), owned: Default::default(), holders: Default::default(), bases: Default::default(), libraries: e.modules.languages.iter().map(|l| Library::new(l.library())).collect(), methods: Default::default(), monikers: Default::default(), shared, resolvers, root: e.root().into(), paths };
+        p.link_tables();
+        p.link_within();
+        p.link_owners();
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        p.ready = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        p
+    }
+    /// Follow paths through re-exports. One may depend on another, so repeat
+    /// until nothing changes; real chains are short.
+    fn link_within(&mut self) {
+        let keys: FxHashSet<(u32, Vec<String>)> = self.files.iter().flat_map(|f| f.targets.iter().flatten()).filter_map(|t| match t { ImportTarget::Within { file, path } => Some((*self.index.get(file)?, path.clone())), _ => None }).collect();
+        for _ in 0..self.rounds {
+            let next: FxHashMap<_, _> = keys.par_iter().map(|k| (k.clone(), self.follow(k.0, &k.1))).collect();
+            if next == self.within { break; }
+            self.within = next;
+            self.memo.iter().for_each(|m| m.lock().unwrap().clear());
+        }
+    }
+    fn follow(&self, file: u32, path: &[String]) -> Vec<Found> {
+        path.iter().fold(vec![Found::Module(file)], |cur, s| self.descend(cur, &[], s, self.deep))
+    }
+    /// What an import statement names before its individual names are looked up.
+    fn targets<'a>(&'a self, f: u32, i: usize) -> impl Iterator<Item = Found> + 'a {
+        self.files[f as usize].targets.get(i).into_iter().flatten().flat_map(|t| match t {
+            ImportTarget::File(p) => self.index.get(p).map(|i| vec![Found::Module(*i)]).unwrap_or_default(),
+            ImportTarget::Within { file, path } => self.index.get(file).and_then(|i| self.within.get(&(*i, path.clone()))).cloned().unwrap_or_default(),
+            _ => vec![],
+        })
+    }
+    /// The files behind one target, for file-level dependencies.
+    pub fn files_of(&self, t: &ImportTarget) -> Vec<u32> {
+        match t {
+            ImportTarget::File(p) => self.index.get(p).copied().into_iter().collect(),
+            ImportTarget::Within { file, path } => {
+                let Some(i) = self.index.get(file).copied() else { return vec![] };
+                let mut v: Vec<u32> = self.within.get(&(i, path.clone())).into_iter().flatten().map(|x| match x { Found::Def(f, _) | Found::Module(f) => *f }).collect();
+                if v.is_empty() { v.push(i); }
+                v.sort_unstable();
+                v.dedup();
+                v
+            }
+            _ => vec![],
+        }
+    }
+    fn link_tables(&mut self) {
+        for (fi, f) in self.files.iter().enumerate() {
+            let Some(x) = &f.facts else { continue };
+            for (di, d) in x.defs() {
+                if d.kind == SymbolKind::Method { self.methods.entry(h(d.name)).or_default().push((fi as u32, di)); }
+            }
+        }
+        let mut m: FxHashMap<u64, NodeId> = FxHashMap::default();
+        for f in &self.files {
+            for v in &f.views {
+                let known: FxHashSet<u32> = v.symbols.iter().map(|s| s.moniker).collect();
+                for o in v.occurrences.iter().filter(|o| o.is_definition) {
+                    let mk = &v.monikers[o.moniker as usize];
+                    if let Some(id) = f.def_at(&o.span) { m.insert(h(mk), id); }
+                    else if f.is_whole(v, o) { m.insert(h(mk), f.id); }
+                    else if known.contains(&o.moniker) { m.entry(h(mk)).or_insert_with(|| NodeId::of(&["view-symbol", &f.path, mk])); }
+                }
+            }
+        }
+        self.monikers = m;
+    }
+    /// Finds the types that members and ancestors belong to, wherever they are.
+    fn link_owners(&mut self) {
+        type Owned = (Vec<(u32, Option<Kind>)>, Vec<(Kind, Kind)>);
+        let all: Vec<Owned> = (0..self.files.len() as u32).into_par_iter().map(|f| {
+            let Some(x) = self.facts(f) else { return Default::default() };
+            let named = |n: &str, at: u32| self.a_type(&self.scope(f, n, at));
+            // An `impl` block, or a method that names its owner.
+            let outside: Vec<(u32, Option<Kind>)> = x.defs().filter_map(|(i, d)| {
+                let n = if d.kind == SymbolKind::Impl { d.name } else { d.owner? };
+                Some((i, named(n, d.parent.unwrap_or(NONE))))
+            }).collect();
+            let bases = x.bases().filter_map(|b| {
+                // Embedded fields are definitions of their own.
+                let at = if x.def(b.of).kind == SymbolKind::Field { x.def(b.of).parent? } else { b.of };
+                let d = x.def(at);
+                let me = if d.kind == SymbolKind::Impl { outside.iter().find(|o| o.0 == at)?.1? } else if d.kind.is_type() { Kind { file: f, def: at } } else { return None };
+                let v = match b.qualifier { None => self.scope(f, b.name, NONE), Some(q) => self.by_path(f, NONE, q, b.name, 1).unwrap_or_default() };
+                let to = self.a_type(&v).or_else(|| self.renamed(&v, 1))?;
+                (to != me).then_some((me, to))
+            }).collect();
+            (outside, bases)
+        }).collect();
+        for (f, (outside, bases)) in all.into_iter().enumerate() {
+            let f = f as u32;
+            for (b, k) in bases { let v = self.bases.entry(b).or_default(); if !v.contains(&k) { v.push(k); } }
+            let to: FxHashMap<u32, Option<Kind>> = outside.into_iter().collect();
+            if to.is_empty() { continue; }
+            let Some(x) = self.files[f as usize].facts.clone() else { continue };
+            for (i, d) in x.defs() {
+                let own = to.get(&i);
+                if d.kind == SymbolKind::Impl { if let Some(Some(k)) = own { self.holders.entry(*k).or_default().push((f, i)); } continue; }
+                let Some(k) = own.or_else(|| to.get(&d.parent?)) else { continue };
+                match k {
+                    Some(k) => self.owned.entry((*k, h(d.name))).or_default().push((f, i)),
+                    None => { let o = d.owner.or_else(|| d.parent.map(|p| x.def(p).name)).unwrap_or(""); self.members.entry((h(o), h(d.name))).or_default().push((f, i)) }
+                }
+            }
+        }
+    }
+    pub(super) fn outside_members(&self, owner: &str, name: &str) -> Vec<(u32, u32)> { self.members.get(&(h(owner), h(name))).cloned().unwrap_or_default() }
+    pub(super) fn owned(&self, k: Kind, name: &str) -> &[(u32, u32)] { self.owned.get(&(k, h(name))).map_or(&[], |v| v) }
+    pub(super) fn holders(&self, k: Kind) -> &[(u32, u32)] { self.holders.get(&k).map_or(&[], |v| v) }
+    pub(super) fn bases(&self, k: Kind) -> &[Kind] { self.bases.get(&k).map_or(&[], |v| v) }
+    pub fn file(&self, path: &str) -> Option<&File> { self.index.get(path).map(|i| &self.files[*i as usize]) }
+    pub fn file_index(&self, path: &str) -> Option<u32> { self.index.get(path).copied() }
+    pub fn moniker(&self, m: &str) -> Option<NodeId> { self.monikers.get(&h(m)).copied() }
+    pub(crate) fn facts(&self, f: u32) -> Option<&Outline> { self.files[f as usize].facts.as_deref() }
+    pub fn def(&self, f: u32, d: u32) -> Def<'_> { self.facts(f).unwrap().def(d) }
+    pub fn found_id(&self, x: Found) -> NodeId {
+        match x { Found::Def(f, d) => self.files[f as usize].ids[d as usize], Found::Module(f) => self.files[f as usize].id }
+    }
+
+    /// Definitions named `n` in file `f`.
+    fn named(&self, f: u32, n: &str) -> impl Iterator<Item = u32> + use<'_> { self.facts(f).map(|x| x.named(n)).into_iter().flatten() }
+    fn target_files<'a>(&'a self, f: u32, i: usize) -> impl Iterator<Item = u32> + 'a {
+        self.files[f as usize].targets.get(i).into_iter().flatten().filter_map(|t| match t { ImportTarget::File(p) => self.index.get(p).copied(), _ => None })
+    }
+    /// What `name` means to someone importing from `f`: its own definitions and
+    /// named re-exports first, then glob re-exports, nearest first.
+    fn export(&self, f: u32, name: &str, seen: &mut Seen) -> Vec<Found> {
+        let (key, whole) = ((f, h(name)), seen.is_empty());
+        let shard = &self.memo[(key.1 % self.memo.len() as u64) as usize];
+        // A nested search must not look: whether another thread has already
+        // stored the full answer would then decide the result.
+        if whole && let Some(v) = shard.lock().unwrap().get(&key) { return v.clone(); }
+        let mut out = self.direct(f, name, seen);
+        let (mut visited, mut level) = (FxHashSet::from_iter([f]), vec![f]);
+        while out.is_empty() && !level.is_empty() {
+            let mut next = Vec::new();
+            for m in level {
+                let Some(x) = self.facts(m) else { continue };
+                for (i, _) in x.imports().enumerate().filter(|(_, i)| i.exported() && i.names().any(|n| n.is_all())) {
+                    for t in self.targets(m, i).collect::<Vec<_>>() {
+                        match t {
+                            Found::Module(t) => if visited.insert(t) { out.extend(self.direct(t, name, seen)); next.push(t); },
+                            d => out.extend(self.descend(vec![d], &[], name, self.deep)),
+                        }
+                    }
+                }
+            }
+            level = next;
+        }
+        out.sort();
+        out.dedup();
+        // A search cut short by `seen` proves nothing about absence.
+        if whole { shard.lock().unwrap().insert(key, out.clone()); }
+        out
+    }
+    fn direct(&self, f: u32, name: &str, seen: &mut Seen) -> Vec<Found> {
+        if !seen.insert((f, h(name))) { return vec![]; }
+        let Some(x) = self.facts(f) else { return vec![] };
+        let mut out: Vec<Found> = self.named(f, name).filter(|d| { let d = x.def(*d); d.parent.is_none() && d.owner.is_none() && d.kind != SymbolKind::Impl }).map(|d| Found::Def(f, d)).collect();
+        if name == "default" && out.is_empty() {
+            out.extend(x.defs().filter(|(_, d)| d.parent.is_none() && d.signature.starts_with("export default")).map(|(i, _)| Found::Def(f, i)));
+        }
+        // `mod x;` declares both a module and its file; prefer the file.
+        if let [Found::Def(_, d)] = out[..] && x.def(d).kind == SymbolKind::Module
+            && let Some(m) = x.imports().position(|i| i.mechanism() == ImportMechanism::Mod && i.names().any(|n| n.is_known_as(name))).and_then(|i| self.target_files(f, i).next())
+        { return vec![Found::Module(m)]; }
+        if !out.is_empty() { return out; }
+        for (i, imp) in x.imports().enumerate().filter(|(_, i)| i.exported() && !name.is_empty()) {
+            for n in imp.names().filter(|n| n.is_known_as(name)) { out.extend(self.imported(f, i, n.name(), seen)); }
+        }
+        out
+    }
+    /// What the thing `name` is that import `i` of file `f` brings in.
+    fn imported(&self, f: u32, i: usize, name: &str, seen: &mut Seen) -> Vec<Found> {
+        let imp = self.facts(f).unwrap().import(i);
+        let specifier = imp.specifier();
+        if specifier.is_empty() && imp.mechanism() == ImportMechanism::ReExport {
+            // `export { a }`: a name of this very file.
+            let own: Vec<Found> = self.named(f, name).filter(|d| self.def(f, *d).parent.is_none()).map(|d| Found::Def(f, d)).collect();
+            if !own.is_empty() { return own; }
+            let x = self.facts(f).unwrap();
+            return x.imports().enumerate().filter(|(k, y)| *k != i && !y.specifier().is_empty()).flat_map(|(k, y)| y.names().filter(|m| m.is_known_as(name)).map(move |m| (k, m.name()))).flat_map(|(k, m)| self.imported(f, k, m, seen)).collect();
+        }
+        let mut out = Vec::new();
+        for t in self.targets(f, i).collect::<Vec<_>>() {
+            if name == "*" { out.push(t); continue; }
+            let t = match t { Found::Module(t) => t, d => { out.extend(self.descend(vec![d], &[], name, self.deep)); continue; } };
+            // `use self::x` inside the file that defines x.
+            if t == f {
+                out.extend(self.named(f, name).filter(|d| self.def(f, *d).parent.is_none()).map(|d| Found::Def(f, d)));
+                continue;
+            }
+            out.extend(self.export(t, name, seen));
+        }
+        if out.is_empty() && name != "*" {
+            let stem = |p: &str| { let s = p.rsplit('/').next().unwrap_or(p).split('.').next().unwrap_or("").to_string(); if s == "__init__" || s == "mod" { p.rsplit('/').nth(1).unwrap_or("").to_string() } else { s } };
+            out.extend(self.target_files(f, i).filter(|t| stem(&self.files[*t as usize].path) == name).map(Found::Module));
+        }
+        // `use a_crate as x`: the name is the target itself.
+        if out.is_empty() && specifier.is_empty() && imp.mechanism() == ImportMechanism::Use { out.extend(self.targets(f, i)); }
+        // `use a::Type::Variant`.
+        if out.is_empty() && let Some(last) = specifier.rsplit("::").next().filter(|l| l.starts_with(char::is_uppercase)) {
+            let of = self.targets(f, i).collect::<Vec<_>>();
+            let v = self.descend(of, &[], name, self.deep);
+            out.extend(if v.is_empty() { self.member(last, name, f).into_iter().map(|(f, d)| Found::Def(f, d)).collect() } else { v });
+        }
+        out
+    }
+    /// What an unqualified name means at a point in file `f`.
+    pub(crate) fn scope(&self, f: u32, name: &str, in_def: u32) -> Vec<Found> {
+        let Some(x) = self.facts(f) else { return vec![] };
+        let mut chain = vec![];
+        let mut c = (in_def != NONE).then_some(in_def);
+        while let Some(i) = c { chain.push(i); c = x.def(i).parent; }
+        let mut best: Option<(usize, Vec<Found>)> = None;
+        for d in self.named(f, name) {
+            let q = x.def(d);
+            if q.kind == SymbolKind::Impl || q.owner.is_some() { continue; }
+            let depth = match q.parent {
+                None if q.kind.is_member() && q.kind != SymbolKind::EnumMember => continue,
+                None => 0,
+                Some(p) if q.kind.is_member() || x.def(p).kind.is_type() || x.def(p).kind == SymbolKind::Impl => continue,
+                Some(p) => match chain.iter().position(|y| *y == p) { Some(k) => chain.len() - k, None => continue },
+            };
+            match &mut best {
+                Some((b, v)) if *b == depth => v.push(Found::Def(f, d)),
+                Some((b, _)) if *b > depth => {}
+                _ => best = Some((depth, vec![Found::Def(f, d)])),
+            }
+        }
+        if let Some((_, v)) = best {
+            // A `mod x;` definition stands for the file it names.
+            if let [Found::Def(_, d)] = v[..] && x.def(d).kind == SymbolKind::Module {
+                let e = self.export(f, name, &mut Seen::default());
+                if !e.is_empty() { return e; }
+            }
+            return v;
+        }
+        // The rest is the same all over the file, and names repeat.
+        if self.ready == 0 { return self.scope_beyond(f, x, name); }
+        LAST.with_borrow_mut(|c| {
+            if (c.0, c.1) != (self.ready, f) { *c = (self.ready, f, Default::default()); }
+            c.2.get(name).cloned()
+        }).unwrap_or_else(|| {
+            let v = self.scope_beyond(f, x, name);
+            LAST.with_borrow_mut(|c| if (c.0, c.1) == (self.ready, f) { c.2.insert(name.into(), v.clone()); });
+            v
+        })
+    }
+    /// What a name means that a file does not define: by imports, by files
+    /// that share names with this one, then by globs.
+    fn scope_beyond(&self, f: u32, x: &Outline, name: &str) -> Vec<Found> {
+        let mut out = Vec::new();
+        for (i, imp) in x.imports().enumerate() {
+            for n in imp.names().filter(|n| n.is_known_as(name)) {
+                if imp.specifier().is_empty() && imp.mechanism() != ImportMechanism::Use { continue; }
+                out.extend(self.imported(f, i, n.name(), &mut Seen::default()));
+            }
+        }
+        if out.is_empty() {
+            let all = self.shared.names.get(&(self.shared.of[f as usize], h(name)));
+            out.extend(all.into_iter().flatten().filter(|x| x.0 != f).map(|x| Found::Def(x.0, x.1)));
+        }
+        if out.is_empty() {
+            for (i, imp) in x.imports().enumerate() {
+                if imp.names().any(|n| n.is_all()) {
+                    for t in self.targets(f, i).collect::<Vec<_>>() { match t { Found::Module(t) if t == f => {} Found::Module(t) => out.extend(self.export(t, name, &mut Seen::default())), d => out.extend(self.descend(vec![d], &[], name, self.deep)) } }
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+    /// Members of a type by name, preferring the same file, then directory.
+    fn member(&self, owner: &str, name: &str, near: u32) -> Vec<(u32, u32)> {
+        let Some(v) = self.members.get(&(h(owner), h(name))) else { return vec![] };
+        let lang = self.files[near as usize].lang;
+        let v: Vec<_> = v.iter().copied().filter(|x| self.files[x.0 as usize].lang == lang).collect();
+        let pick = |ok: &dyn Fn(u32) -> bool| { let w: Vec<_> = v.iter().copied().filter(|x| ok(x.0)).collect(); (!w.is_empty()).then_some(w) };
+        let dir = |f: u32| self.files[f as usize].path.rfind('/').map(|i| &self.files[f as usize].path[..i]);
+        pick(&|f| f == near).or_else(|| pick(&|f| dir(f) == dir(near))).unwrap_or(v)
+    }
+    pub(crate) fn enclosing_type(&self, f: u32, in_def: u32) -> Option<(String, Option<u32>)> {
+        let x = self.facts(f)?;
+        let mut c = (in_def != NONE).then_some(in_def);
+        while let Some(i) = c {
+            let d = x.def(i);
+            if let Some(o) = d.owner { return Some((o.to_string(), None)); }
+            if d.kind.is_type() || d.kind == SymbolKind::Impl { return Some((d.name.to_string(), Some(i))); }
+            c = d.parent;
+        }
+        None
+    }
+    /// `_PyFuture = Future`: a type under another name.
+    pub(super) fn renamed(&self, v: &[Found], depth: u8) -> Option<Kind> {
+        let mut v = v.to_vec();
+        for _ in 0..3 {
+            let (f, h) = v.iter().find_map(|x| match *x { Found::Def(f, d) if self.def(f, d).parent.is_none() => Some((f, self.held(f, NONE, self.def(f, d).name)?)), _ => None })?;
+            if !h.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.')) { return None; }
+            v = match h.rsplit_once('.') { Some((q, n)) => self.by_path(f, NONE, q, n, depth).unwrap_or_default(), None => self.scope(f, h, NONE) };
+            if let Some(k) = self.a_type(&v) { return Some(k); }
+        }
+        None
+    }
+    pub(super) fn this_type(&self, f: u32, in_def: u32) -> Option<Kind> {
+        let (name, def) = self.enclosing_type(f, in_def)?;
+        match def {
+            Some(d) if self.def(f, d).kind.is_type() => Some(Kind { file: f, def: d }),
+            _ => self.a_type(&self.scope(f, &name, NONE)),
+        }
+    }
+    /// A member of the type or of its declared ancestors.
+    pub(super) fn inherited(&self, k: Kind, name: &str, want: Want, depth: u8, skip_own: bool) -> Vec<(u32, u32)> {
+        if !skip_own {
+            let x = self.facts(k.file).unwrap();
+            let mut v: Vec<(u32, u32)> = self.named(k.file, name).filter(|d| x.def(*d).parent == Some(k.def) && x.def(*d).kind != SymbolKind::Impl).map(|d| (k.file, d)).collect();
+            v.extend_from_slice(self.owned(k, name));
+            let fits = |x: &(u32, u32)| matches!(self.def(x.0, x.1).kind, SymbolKind::Method | SymbolKind::Function | SymbolKind::Constructor) == (want == Want::Call);
+            if v.iter().any(fits) { v.retain(fits); }
+            if !v.is_empty() { return v; }
+        }
+        if depth == 0 { return vec![]; }
+        self.bases(k).iter().map(|b| self.inherited(*b, name, want, depth - 1, false)).find(|v| !v.is_empty()).unwrap_or_default()
+    }
+
+    /// `x` has all facts of file `f`.
+    pub fn resolve_ref(&self, f: u32, x: &FileFacts, r: &RefFact) -> (Vec<Found>, Confidence) {
+        self.resolve(f, r, x.name(r.name), (r.qualifier != NONE).then(|| x.name(r.qualifier)), 0)
+    }
+    /// Whether an expression starts with something that is not of this
+    /// project, `strings` or `JSON`, and nothing of ours is handed to it.
+    fn outside(&self, f: u32, in_def: u32, e: &str) -> bool {
+        let root = &e[..e.find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$'))).unwrap_or(e.len())];
+        if root.is_empty() || matches!(root, "this" | "self" | "Self" | "cls" | "super" | "crate") || e.contains(['[', '@', '=']) || !self.scope(f, root, in_def).is_empty() { return false; }
+        let Some(x) = self.facts(f) else { return false };
+        x.imports().enumerate().filter(|(_, i)| i.names().any(|n| n.is_known_as(root))).all(|(i, _)| self.files[f as usize].targets.get(i).is_some_and(|t| !t.is_empty() && t.iter().all(|t| matches!(t, ImportTarget::Package { .. }))))
+    }
+    fn resolve(&self, f: u32, r: &RefFact, name: &str, q: Option<&str>, depth: u8) -> (Vec<Found>, Confidence) {
+        let Some(q) = q else { return (self.scope(f, name, r.in_def), Confidence::Scoped) };
+        let defs = |v: Vec<(u32, u32)>| v.into_iter().map(|(f, d)| Found::Def(f, d)).collect::<Vec<_>>();
+        let want = if r.kind == RefKind::Call { Want::Call } else { Want::Value };
+        if matches!(q, "this" | "self" | "Self" | "cls" | "super" | "super()") && let Some((o, _)) = self.enclosing_type(f, r.in_def) {
+            let v = match self.this_type(f, r.in_def) { Some(k) => self.inherited(k, name, want, 6, q.starts_with("super")), None => self.member(&o, name, f) };
+            if !v.is_empty() || q != "super" && q != "self" && self.this_type(f, r.in_def).is_none() { return (defs(v), Confidence::Scoped); }
+        }
+        if q != "?" {
+            let written = q.starts_with(':') || q.contains(['(', '[', '@', '?']);
+            if !written && let Some(v) = self.by_path(f, r.in_def, q, name, 1) { return (v, Confidence::Scoped); }
+            // The type of what stands before the name has it, or nobody here does.
+            let t = self.value(At { file: f, def: r.in_def, made: &[] }, q, depth);
+            let v: Vec<_> = self.members(&t, name, want, depth).into_iter().flat_map(|m| defs(m.2)).collect();
+            if !v.is_empty() { let mut v = v; v.sort(); v.dedup(); return (v, Confidence::Scoped); }
+            match t {
+                Ty::Lib(..) | Ty::Row(_) | Ty::Fn(..) => return (vec![], Confidence::Scoped),
+                Ty::Def(k, _) if matches!(self.def(k.file, k.def).kind, SymbolKind::Class | SymbolKind::Struct | SymbolKind::Enum) => return (vec![], Confidence::Scoped),
+                _ if self.outside(f, r.in_def, q) => return (vec![], Confidence::Scoped),
+                _ => {}
+            }
+        }
+        // Unknown receiver: guess only from a distinctive method name.
+        if r.kind == RefKind::Call && !self.libraries.iter().any(|l| l.is_common(name)) && let Some(v) = self.methods.get(&h(name)) {
+            let lang = self.files[f as usize].lang;
+            let v: Vec<_> = v.iter().copied().filter(|x| self.files[x.0 as usize].lang == lang).take(self.guesses + 1).collect();
+            if v.len() <= self.guesses { return (defs(v), Confidence::Heuristic); }
+        }
+        (vec![], Confidence::Heuristic)
+    }
+    /// What `q.name` or `q::name` means where `q` names modules, types and
+    /// constants. None if that is not to be told this way.
+    pub(super) fn by_path(&self, f: u32, in_def: u32, q: &str, name: &str, depth: u8) -> Option<Vec<Found>> {
+        let x = self.facts(f)?;
+        let segs: Vec<&str> = q.split(['.', ':']).filter(|s| !s.is_empty()).collect();
+        let first = segs.first()?;
+        let mut cur = if matches!(*first, "crate" | "self" | "super" | "$crate") { vec![] } else { self.scope(f, first, in_def) };
+        let mut rest = &segs[1..];
+        // Dotted module names bind whole (`import a.b` then `a.b.c()`).
+        if cur.is_empty() && segs.len() > 1 { cur = self.scope(f, q, in_def); if !cur.is_empty() { rest = &[]; } }
+        let v = self.descend(cur, rest, name, depth);
+        if !v.is_empty() { return Some(v); }
+        if !(q.contains("::") || x.lang() == "rust" && !q.contains('.')) { return None; }
+        if *first == "Self" { return None; }
+        // `f64::from_key(x)` by an `impl Key for f64`.
+        if segs.len() == 1 { let v = self.member(first, name, f); if !v.is_empty() { return Some(v.into_iter().map(|(f, d)| Found::Def(f, d)).collect()); } }
+        let l = self.files[f as usize].lang?;
+        let imp = ImportFact { specifier: self.resolvers[l].from_top(q, nesting(x, (in_def != NONE).then_some(in_def))), mechanism: ImportMechanism::Use, names: vec![], span: Span { start: 0, end: 0 }, in_def: None, exported: false };
+        let view = View { facts: &[], index: &self.index, root: &self.root, paths: &self.paths, read: Default::default() };
+        for t in self.resolvers[l].resolve(&self.files[f as usize].path, &imp, &view) {
+            if let ImportTarget::Within { file, path } = &t {
+                let Some(i) = self.index.get(file) else { continue };
+                let v = self.descend(self.follow(*i, path), &[], name, depth);
+                if !v.is_empty() { return Some(v); }
+                continue;
+            }
+            let ImportTarget::File(p) = t else { return Some(vec![]) };
+            let Some(t) = self.index.get(&p).copied() else { continue };
+            let last = segs[segs.len() - 1];
+            let v = if last.starts_with(char::is_uppercase) { let t = self.export(t, last, &mut Seen::default()); self.descend(t, &[], name, depth) } else { self.export(t, name, &mut Seen::default()) };
+            if !v.is_empty() { return Some(v); }
+        }
+        q.contains("::").then(Vec::new)
+    }
+    /// From things to what they contain, step by step. `depth` says how many
+    /// questions about types this one is part of.
+    fn descend(&self, mut cur: Vec<Found>, rest: &[&str], name: &str, depth: u8) -> Vec<Found> {
+        for s in rest.iter().copied().chain([name]) {
+            let mut next = Vec::new();
+            for c in cur {
+                match c {
+                    Found::Module(m) => next.extend(self.export(m, s, &mut Seen::default())),
+                    Found::Def(f, d) => {
+                        let x = self.facts(f).unwrap();
+                        let k = x.def(d).kind;
+                        if k == SymbolKind::Module { next.extend(self.named(f, s).filter(|c| x.def(*c).parent == Some(d)).map(|c| Found::Def(f, c))); }
+                        else if k.is_type() { next.extend(self.inherited(Kind { file: f, def: d }, s, Want::Call, 6, false).into_iter().map(|(f, d)| Found::Def(f, d))); }
+                        // What a constant is said to be tells more than what is in it.
+                        else if let Some(t) = self.held(f, x.def(d).parent.unwrap_or(NONE), x.def(d).name).filter(|h| h.starts_with(':') && !h.starts_with(":{")) {
+                            let t = self.value(At { file: f, def: x.def(d).parent.unwrap_or(NONE), made: &[] }, t, depth);
+                            next.extend(self.members(&t, s, Want::Value, depth).into_iter().flat_map(|m| m.2).map(|(f, d)| Found::Def(f, d)));
+                        }
+                        // Only methods written in this namespace-like constant.
+                        else { next.extend(self.named(f, s).filter(|c| x.def(*c).parent == Some(d)).map(|c| Found::Def(f, c))); }
+                    }
+                }
+            }
+            next.sort();
+            next.dedup();
+            cur = next;
+        }
+        cur
+    }
+
+    /// True for files that share a namespace with others (Go packages).
+    pub fn has_scope(&self, f: u32) -> bool { self.shared.of[f as usize] != NONE }
+    pub fn lookup(&self, f: u32, name: &str) -> Vec<Found> { self.scope(f, name, NONE) }
+    pub fn import_name(&self, f: u32, i: usize, name: &str) -> Vec<Found> { self.imported(f, i, name, &mut Seen::default()) }
+
+    /// Files whose rows may differ from `old`. A reference can only change
+    /// meaning if it mentions a definition that came, went or changed.
+    pub fn dirty(&self, old: &Project, changed: &[String], removed: &[String]) -> Vec<usize> {
+        let all = || (0..self.files.len()).collect();
+        let mut names: FxHashSet<String> = FxHashSet::default();
+        let mut ch: FxHashSet<usize> = FxHashSet::default();
+        let mut led: FxHashSet<String> = FxHashSet::default();
+        let none = Outline::of(&FileFacts::default());
+        for p in changed.iter().chain(removed) {
+            let (a, b) = (old.file(p), self.file(p));
+            if let Some(i) = self.index.get(p) { ch.insert(*i as usize); }
+            // Views link by moniker: it matters where each one leads now.
+            for v in [a, b].iter().flatten().flat_map(|f| &f.views) {
+                for o in v.occurrences.iter().filter(|o| o.is_definition) {
+                    let m = v.monikers[o.moniker as usize].as_str();
+                    if old.moniker(m) != self.moniker(m) { led.insert(m.to_string()); }
+                }
+            }
+            if a.is_none() || b.is_none() {
+                // Module paths may name the file itself (`crate::shapes`).
+                names.extend(p.split('/').map(|s| s.split('.').next().unwrap_or(s).to_string()));
+            }
+            // What a type is made for counts too: `Store<T>`.
+            let made = |d: &Def| d.signature.split_once(d.name).filter(|x| d.kind.is_type() && x.1.starts_with(['<', '['])).map_or(0, |x| h(x.1));
+            let sig = |f: Option<&File>| -> FxHashSet<(NodeId, String, bool, u64)> {
+                f.iter().filter_map(|f| Some((f, f.facts.as_ref()?))).flat_map(|(f, x)| x.defs().zip(f.ids.iter())).map(|((_, d), i)| (*i, d.name.to_string(), d.signature.starts_with("export default"), made(&d))).collect()
+            };
+            let (x, y) = (sig(a), sig(b));
+            for (_, n, d, _) in x.symmetric_difference(&y) {
+                names.insert(n.clone());
+                if *d || n == "default" { names.insert("default".into()); }
+            }
+            let facts = |f: Option<&'_ File>| f.and_then(|f| f.facts.clone());
+            let (fa, fb) = (facts(a), facts(b));
+            let (fa, fb) = (fa.as_deref().unwrap_or(&none), fb.as_deref().unwrap_or(&none));
+            let exports = |x: &Outline| x.imports().filter(|i| i.exported()).map(|i| i.fact()).map(|i| (i.specifier, i.names)).collect::<Vec<_>>();
+            let (ea, eb) = (exports(fa), exports(fb));
+            for (_, n) in ea.iter().filter(|e| !eb.contains(e)).chain(eb.iter().filter(|e| !ea.contains(e))) {
+                // `export *` passes on names that are written nowhere here.
+                if n.iter().any(|n| n.name == "*") { return all(); }
+                names.extend(n.iter().flat_map(|n| [n.name.clone(), n.alias.clone()]));
+            }
+            let held = |f: Option<&File>| f.iter().filter_map(|f| Some((f, f.facts.as_ref()?))).flat_map(|(f, x)| x.holds().map(|h| (f.ids.get(h.of as usize).copied(), told(x, h).to_string(), steady(h.holds, x)))).collect::<FxHashSet<_>>();
+            for (_, n, _) in held(a).symmetric_difference(&held(b)) { names.insert(n.clone()); }
+        }
+        // Members and ancestors may now belong to another type of that name.
+        let same = self.files.len() == old.files.len() && self.files.iter().zip(&old.files).all(|(a, b)| a.path == b.path);
+        let still = |f: u32| same && !ch.contains(&(f as usize));
+        let owners = |p: &Project, o: &Project| {
+            // Between files that stayed as they are, numbers tell enough.
+            let fresh = |k: &Kind, all: &[(u32, u32)], was: &[(u32, u32)]| !(still(k.file) && all == was && all.iter().all(|x| still(x.0)));
+            let id = |k: &Kind| p.files[k.file as usize].ids[k.def as usize];
+            let at = |f: u32, d: u32| id(&Kind { file: f, def: d });
+            let mut v: FxHashMap<(NodeId, NodeId), (u32, u32)> = FxHashMap::default();
+            for (k, all) in p.holders.iter().filter(|(k, all)| fresh(k, all, o.holders(**k))) { for (f, d) in all { v.insert((id(k), at(*f, *d)), (*f, *d)); } }
+            for ((k, _), all) in p.owned.iter().filter(|(k, all)| fresh(&k.0, all, o.owned.get(*k).map_or(&[], |v| v))) { for (f, d) in all.iter().filter(|x| p.def(x.0, x.1).parent.is_none()) { v.insert((id(k), at(*f, *d)), (*f, *d)); } }
+            for (k, all) in p.bases.iter().filter(|(k, all)| !(still(k.file) && all.as_slice() == o.bases(**k) && all.iter().all(|b| still(b.file)))) { for b in all { v.insert((id(b), id(k)), (k.file, k.def)); } }
+            v
+        };
+        let (was, is) = rayon::join(|| owners(old, self), || owners(self, old));
+        for (p, a, b) in [(old, &was, &is), (self, &is, &was)] {
+            for (f, d) in a.iter().filter(|x| !b.contains_key(x.0)).map(|x| *x.1) {
+                let x = p.files[f as usize].facts.as_ref().unwrap();
+                names.insert(x.def(d).name.to_string());
+                if x.def(d).kind == SymbolKind::Impl { names.extend(x.defs().filter(|m| m.1.parent == Some(d)).map(|m| m.1.name.to_string())); }
+            }
+        }
+        let place = |p: &Project, v: &[Found]| v.iter().map(|x| p.found_id(*x)).collect::<Vec<_>>();
+        let moved: FxHashSet<(&str, &[String])> = self.within.iter().filter(|((i, path), v)| {
+            let before = old.index.get(&self.files[*i as usize].path).and_then(|i| old.within.get(&(*i, path.clone())));
+            before.is_none_or(|b| place(old, b) != place(self, v))
+        }).map(|((i, path), _)| (self.files[*i as usize].path.as_str(), path.as_slice())).collect();
+        // A type whose ancestor changed may offer different members.
+        // Mostly the first look finds none, so look again rather than keep a list
+        // of everything.
+        let before = changed.iter().chain(removed).filter_map(|p| old.file(p));
+        let all_facts: Vec<&Outline> = self.files.iter().chain(before).filter_map(|f| f.facts.as_deref()).collect();
+        let mut new = names.clone();
+        while !new.is_empty() {
+            let next: Vec<&str> = all_facts.par_iter().flat_map_iter(|x| {
+                let heirs = x.bases().filter(|b| new.contains(b.name)).map(|b| x.def(b.of).name);
+                // What holds something of a type, or is made by it, is no other now.
+                heirs.chain(x.holds().filter(|t| words(t.holds).any(|w| new.contains(w))).map(|t| told(x, t)))
+            }).collect();
+            new = next.into_iter().filter(|n| names.insert(n.to_string())).map(String::from).collect();
+        }
+        let hashes: FxHashSet<u32> = names.iter().map(|n| said(n)).collect();
+        (0..self.files.len()).into_par_iter().filter(|i| {
+            let f = &self.files[*i];
+            if ch.contains(i) { return true; }
+            let Some(x) = &f.facts else { return false };
+            if !led.is_empty() && f.views.iter().any(|v| v.monikers.iter().any(|m| led.contains(m))) { return true; }
+            // The same import may now lead elsewhere.
+            if old.file(&f.path).is_none_or(|o| o.targets != f.targets) { return true; }
+            if !moved.is_empty() && f.targets.iter().flatten().any(|t| matches!(t, ImportTarget::Within { file, path } if moved.contains(&(file.as_str(), path.as_slice())))) { return true; }
+            !names.is_empty() && (x.says_any(&hashes)
+                || x.imports().any(|m| m.names().any(|n| names.contains(n.name()) || names.contains(n.alias())) || m.specifier().split([':', '.', '/']).any(|s| names.contains(s))))
+        }).collect()
+    }
+}
+impl File {
+    pub fn def_at(&self, name_span: &Span) -> Option<NodeId> {
+        let f = self.facts.as_ref()?;
+        f.defs().find(|d| d.1.name_span == *name_span).map(|d| self.ids[d.0 as usize])
+    }
+}
+
+/// `{7}` names a definition by its number, which moves when others come.
+fn steady(e: &str, f: &Outline) -> String {
+    let mut out = String::with_capacity(e.len());
+    let mut rest = e;
+    while let Some((a, b)) = rest.split_once('{') {
+        let (n, b) = b.split_once('}').unwrap_or((b, ""));
+        out += a;
+        out += &format!("{{{}}}", n.parse::<u32>().ok().filter(|n| (*n as usize) < f.len()).map_or(n.to_string(), |n| f.qualified_name(n)));
+        rest = b;
+    }
+    out + rest
+}
+/// The name under which others ask for it.
+fn told<'a>(x: &'a Outline, h: Hold<'a>) -> &'a str { if !h.name.is_empty() { h.name } else if h.of == NONE { "" } else { x.def(h.of).name } }
+

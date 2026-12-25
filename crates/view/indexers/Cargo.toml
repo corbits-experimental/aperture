@@ -1,0 +1,13 @@
+[package]
+name = "aperture-view-indexers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+aperture-module-api.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

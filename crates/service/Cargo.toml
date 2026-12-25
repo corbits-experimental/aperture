@@ -1,0 +1,14 @@
+[package]
+name = "aperture-service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-lib = { workspace = true, features = ["default"] }
+serde.workspace = true
+serde_json.workspace = true
+libc = "0.2"
+
+[dev-dependencies]
+tempfile.workspace = true

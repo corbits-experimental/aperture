@@ -1,0 +1,470 @@
+//! Answers a plan with operations on whole sets, and records what each did.
+//!
+//! A set that speaks of nothing around it is worked out once. A condition is
+//! applied to all candidates at a time where that is possible, and to one
+//! after the other where it is not.
+
+use std::collections::{BTreeMap, VecDeque};
+use crate::plan::{Cond, Op, Plan, Set, Source, Test, Way};
+use crate::net::Seen;
+use crate::relation::{Database, Link, Val};
+use crate::sets::{Bits, Found};
+use aperture_model::{Error, Limit, Result, strongly_connected};
+use rustc_hash::FxHashMap;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+/// One line of `explain`: what was done and how much was left.
+#[derive(Clone, Debug)]
+pub struct Step { pub depth: usize, pub label: String, pub yes: usize, pub may: usize, pub time: Duration }
+/// Rows of things, in the order of the plan's items, each certain or not.
+pub struct Answer { pub rows: Vec<(Vec<u32>, bool)>, pub steps: Vec<Step> }
+impl Answer {
+    /// The first thing of each row.
+    pub fn found(&self) -> Found { let mut f = Found::default(); for (r, s) in &self.rows { f.add(r[0], *s); } f }
+}
+/// More rows than anyone wants, and than memory should hold.
+pub(crate) const ROWS: Limit = Limit::new("query_rows", 2_000_000, "Rows that a query may have at any time; with more it stops with an error.").within(1, 1_000_000_000);
+/// Part of the memory for sets that a query remembers for the things around
+/// them; beyond, it forgets them and works them out again.
+const REMEMBER: u64 = 20;
+
+pub fn run(p: &Plan, db: &Database) -> Result<Answer> {
+    p.check()?;
+    // Each part of the condition is applied as soon as all it speaks of is
+    // known, and turned to ask from there.
+    let vars: Vec<String> = p.find.iter().map(|f| f.0.clone()).collect();
+    let mut keep: Vec<Vec<Cond>> = vec![vec![]; vars.len()];
+    let mut all = vec![];
+    fn flat(c: &Cond, out: &mut Vec<Cond>) { if let Cond::And(v) = c { for c in v { flat(c, out); } } else { out.push(c.clone()); } }
+    if let Some(c) = &p.keep { flat(c, &mut all); }
+    for c in all {
+        let at = c.free().iter().map(|v| vars.iter().position(|x| x == v).unwrap()).max().unwrap_or(0);
+        keep[at].push(toward(c, &vars[at]));
+    }
+    // What speaks of nothing else is asked once, not for each row.
+    let (own, keep): (Vec<Cond>, Vec<Cond>) = keep.into_iter().zip(&p.find).map(|(all, (name, s))| {
+        let alone = s.free().is_empty();
+        let (own, rest): (Vec<Cond>, Vec<Cond>) = all.into_iter().partition(|c| alone && c.free().iter().all(|v| v == name));
+        (Cond::And(own), Cond::And(rest))
+    }).unzip();
+
+    let mut r = Run { held: 0, memory: db.limits.share(REMEMBER), db, names: FxHashMap::default(), memo: FxHashMap::default(), free: FxHashMap::default(), env: vec![], steps: vec![], depth: 0, near: Default::default() };
+    for (n, s) in &p.define {
+        r.names.insert(n, Found::default());
+        let again = s.mentions(n);
+        loop {
+            let from = r.steps.len();
+            r.steps.push(Step { depth: 0, label: format!("define {n}"), yes: 0, may: 0, time: Duration::ZERO });
+            r.depth = 1;
+            let at = Instant::now();
+            let f = (*r.set(s)?).clone();
+            let (yes, may) = (f.yes.len(), f.may.len());
+            let done = !again || f == r.names[n.as_str()];
+            r.names.insert(n, f);
+            if again { r.memo.clear(); }
+            if done { let x = &mut r.steps[from]; (x.yes, x.may, x.time) = (yes, may, at.elapsed()); break; }
+            // Only the last round is worth showing.
+            r.steps.truncate(from);
+        }
+    }
+    r.depth = 0;
+    let most = db.limits.size(&ROWS);
+    let mut rows: Vec<(Vec<u32>, bool)> = vec![(vec![], true)];
+    for (i, (name, s)) in p.find.iter().enumerate() {
+        let mut next = vec![];
+        let (at, from) = (Instant::now(), r.steps.len());
+        if i > 0 { r.steps.push(Step { depth: 0, label: format!("for each, {name}: {}", s.label()), yes: 0, may: 0, time: Duration::ZERO }); }
+        let first = if s.free().is_empty() { r.env.clear(); r.depth = (i > 0) as usize; let of = r.set(s)?; let f = r.filter(&of.may, name, &own[i])?; Some(Rc::new(of.both(&f))) } else { None };
+        r.depth = 0;
+        for (row, sure) in rows {
+            r.env = vars.iter().map(String::as_str).zip(row.iter().copied()).collect();
+            let of = match &first { Some(f) => f.clone(), None => r.set(s)? };
+            let f = r.filter(&of.may, name, &keep[i])?;
+            for x in f.may.iter() { let mut row = row.clone(); row.push(x); next.push((row, sure && of.yes.has(x) && f.yes.has(x))); }
+            if next.len() > most { return Err(Error::invalid(format!("more than {most} rows by `{name}`; relate it to what comes before, or narrow it (or raise `{}` under [limits])", ROWS.name))); }
+        }
+        if i > 0 { let x = &mut r.steps[from]; (x.yes, x.may, x.time) = (next.iter().filter(|r| r.1).count(), next.len(), at.elapsed()); }
+        rows = next;
+    }
+    Ok(Answer { rows, steps: r.steps })
+}
+
+/// Say the same so that it is a condition on `x`: from `a in callers of x` to
+/// `x in callees of a`.
+fn toward(c: Cond, x: &str) -> Cond {
+    let me = |s: &Set| matches!(s, Set::Var(v) if v == x);
+    match c {
+        Cond::In(a, s) if a != x => match *s {
+            Set::Var(v) if v == x => Cond::In(x.into(), Set::Var(a).into()),
+            Set::Step { of, rel, back } if me(&of) => Cond::In(x.into(), Set::Step { of: Set::Var(a).into(), rel, back: !back }.into()),
+            Set::Reach { of, rel, back, start, avoid: None } if me(&of) => Cond::In(x.into(), Set::Reach { of: Set::Var(a).into(), rel, back: !back, start, avoid: None }.into()),
+            s => Cond::In(a, s.into()),
+        },
+        Cond::Link { var, rel, back, to } if var != x && me(&to) => Cond::Link { var: x.into(), rel, back: !back, to: Set::Var(var).into() },
+        Cond::Compare(a, op, b) if a.0 != x && b.0 == x => Cond::Compare(b, op.turned(), a),
+        Cond::Not(c) => Cond::Not(toward(*c, x).into()),
+        Cond::And(v) => Cond::And(v.into_iter().map(|c| toward(c, x)).collect()),
+        Cond::Or(v) => Cond::Or(v.into_iter().map(|c| toward(c, x)).collect()),
+        c => c,
+    }
+}
+
+/// The relation, if this is all that `x` reaches by it.
+fn round<'s>(s: &'s Set, x: &str) -> Option<&'s str> { match s { Set::Reach { of, rel, start: false, avoid: None, .. } if matches!(&**of, Set::Var(v) if v == x) => Some(rel), _ => None } }
+
+type Key = (*const Set, Vec<u32>);
+struct Run<'a, 'd> {
+    db: &'a Database<'d>, names: FxHashMap<&'a str, Found>,
+    /// What each set was, for these things around it.
+    memo: FxHashMap<Key, Rc<Found>>, free: FxHashMap<*const Set, Rc<Vec<String>>>,
+    env: Vec<(&'a str, u32)>, steps: Vec<Step>, depth: usize,
+    near: RefCell<FxHashMap<(String, bool), Near>>,
+    /// Bytes that the sets in `memo` take, and may take.
+    held: usize, memory: usize,
+}
+type Sure = (bool, bool);
+/// The links of each thing that was asked for them, in one direction.
+type Near = Rc<RefCell<FxHashMap<u32, Rc<[(u32, bool)]>>>>;
+struct Links<'r, 'd> { by: Link<'r, 'd>, near: Option<Near> }
+impl Links<'_, '_> {
+    fn of(&self, i: u32, take: &mut dyn FnMut(u32, bool)) -> Result<()> {
+        let Some(near) = &self.near else { return self.by.of(i, take) };
+        let old = near.borrow().get(&i).cloned();
+        let v = match old { Some(v) => v, None => { let mut v = vec![]; self.by.of(i, &mut |j, s| v.push((j, s)))?; let v: Rc<[(u32, bool)]> = v.into(); near.borrow_mut().insert(i, v.clone()); v } };
+        for (j, s) in v.iter() { take(*j, *s); }
+        Ok(())
+    }
+    /// See [`Link::spread`].
+    fn spread(&self, i: u32, seen: &mut Seen, take: &mut dyn FnMut(u32, bool)) -> Result<()> { if self.near.is_some() { self.of(i, take) } else { self.by.spread(i, seen, take) } }
+}
+impl<'a> Run<'a, '_> {
+    fn is(&self, v: &str) -> u32 { self.env.iter().rev().find(|e| e.0 == v).expect("checked").1 }
+    fn set(&mut self, s: &'a Set) -> Result<Rc<Found>> {
+        if let Set::Var(v) = s { let mut f = Found::default(); f.add(self.is(v), true); return Ok(f.into()); }
+        let p: *const Set = s;
+        let free = self.free.entry(p).or_insert_with(|| s.free().into()).clone();
+        let key = (p, free.iter().map(|v| self.is(v)).collect::<Vec<_>>());
+        if let Some(f) = self.memo.get(&key) { return Ok(f.clone()); }
+        // What is done for one row at a time is told by the line above it.
+        let tell = self.env.is_empty();
+        let (at, mine) = (Instant::now(), self.steps.len());
+        if tell { self.steps.push(Step { depth: self.depth, label: s.label(), yes: 0, may: 0, time: Duration::ZERO }); }
+        self.depth += 1;
+        let f = Rc::new(self.make(s)?);
+        self.depth -= 1;
+        if tell { let x = &mut self.steps[mine]; (x.yes, x.may, x.time) = (f.yes.len(), f.may.len(), at.elapsed()); }
+        self.held += f.bytes() + 100;
+        if !free.is_empty() && self.held > self.memory { self.memo.retain(|k, _| k.1.is_empty()); self.held = self.memo.values().map(|f| f.bytes() + 100).sum::<usize>().min(self.memory / 2); }
+        self.memo.insert(key, f.clone());
+        Ok(f)
+    }
+    /// The links of a relation in one direction. Remembers them if it can be
+    /// listed as a whole; what another one tells may depend on what was found
+    /// before.
+    fn links<'r>(&'r self, rel: &'r str, back: bool) -> Result<Links<'r, 'r>> where 'a: 'r {
+        let r = self.db.get(rel)?;
+        let by = self.db.link(rel, back)?;
+        let near = if by.at_hand() { None } else { r.cost(&vec![false; r.columns().len()]).map(|_| self.near.borrow_mut().entry((rel.into(), back)).or_default().clone()) };
+        Ok(Links { by, near })
+    }
+    fn step(&self, of: &Found, rel: &str, back: bool) -> Result<Found> {
+        let mut out = Found::default();
+        let links = self.links(rel, back)?;
+        let mut seen = Seen::default();
+        for (i, sure) in of.iter() { links.spread(i, &mut seen, &mut |j, s| { out.add(j, s && sure); })?; }
+        Ok(out)
+    }
+    /// Links from here cost about this much each; `None` if impossible.
+    fn price(&self, rel: &str, back: bool) -> Result<Option<f64>> {
+        let r = self.db.get(rel)?;
+        let mut known = vec![false; r.columns().len()];
+        if known.len() < 2 { return Err(Error::invalid(format!("`{rel}` does not link two things"))); }
+        known[back as usize] = true;
+        Ok(r.cost(&known))
+    }
+    /// Which of `these` have a link to one of `to`, from whichever side is
+    /// less work.
+    fn linked(&self, these: &Bits, rel: &str, back: bool, to: &Found) -> Result<Found> {
+        let (here, there) = (self.price(rel, back)?, self.price(rel, !back)?);
+        if there.is_some_and(|t| here.is_none_or(|h| t * (to.may.len() as f64) < h * these.len() as f64)) {
+            let f = self.step(to, rel, !back)?;
+            return Ok(Found { yes: f.yes.and(these), may: f.may.and(these) });
+        }
+        let mut out = Found::default();
+        if let Some(net) = self.db.get(rel)?.net()? { return Ok(net.linked(these, back, to)); }
+        let links = self.links(rel, back)?;
+        for i in these.iter() { links.of(i, &mut |j, s| if to.may.has(j) { out.add(i, s && to.yes.has(j)); })?; }
+        Ok(out)
+    }
+    fn make(&mut self, s: &'a Set) -> Result<Found> {
+        Ok(match s {
+            Set::Name(n) => self.names.get(n.as_str()).cloned().unwrap_or_default(),
+            Set::Var(_) => unreachable!(),
+            Set::From { rel, tests, take } => {
+                let n = self.db.get(rel)?.columns().len();
+                if *take >= n || tests.iter().any(|t| t.0 >= n) { return Err(Error::invalid(format!("`{rel}` has only {n} columns"))); }
+                let mut known = vec![None; n];
+                for (i, t) in tests { if let Test::Is(v) = t { known[*i] = Some(v.clone()); } }
+                let mut out = Found::default();
+                let want: Vec<bool> = (0..n).map(|c| c == *take || tests.iter().any(|t| t.0 == c)).collect();
+                self.db.lookup(rel, &known, &want, &mut |r, s| if tests.iter().all(|(i, t)| t.ok(&r[*i])) && let Some(i) = r[*take].id() { out.add(i, s); })?;
+                out
+            }
+            Set::Both(a, b) => { let a = self.set(a)?; if a.may.is_empty() { Found::default() } else { a.both(&*self.set(b)?) } }
+            Set::Either(a, b) => self.set(a)?.either(&*self.set(b)?),
+            Set::Except(a, b) => { let a = self.set(a)?; if a.may.is_empty() { Found::default() } else { a.except(&*self.set(b)?) } }
+            Set::Step { of, rel, back } => { let of = self.set(of)?; self.step(&of, rel, *back)? }
+            Set::Reach { of, rel, back, start, avoid } => {
+                let of = self.set(of)?;
+                let avoid = avoid.as_ref().map(|a| self.set(a)).transpose()?;
+                let mut out = if *start { (*of).clone() } else { Found::default() };
+                // What becomes certain later must be walked again.
+                let by = self.db.get(rel)?;
+                let mut todo = Line::default();
+                for (i, sure) in of.iter() { todo.add(by.rank(i), (i, sure)); }
+                let (links, mut seen) = (self.links(rel, *back)?, Seen::default());
+                while let Some((i, sure)) = todo.next() {
+                    links.spread(i, &mut seen, &mut |j, s| {
+                        let s = s && sure && !avoid.as_ref().is_some_and(|a| a.may.has(j));
+                        if !avoid.as_ref().is_some_and(|a| a.yes.has(j)) && out.add(j, s) { todo.add(by.rank(j), (j, s)); }
+                    })?;
+                }
+                out
+            }
+            Set::Linked { set, rel, back, within, least } => {
+                if *least == 0 { return Err(Error::invalid("at least 0 is always true")); }
+                let set = self.set(set)?;
+                if set.may.is_empty() { return Ok(Found::default()); }
+                let within = within.as_ref().map(|w| self.set(w)).transpose()?;
+                if *least == 1 && let Some(w) = &within { return Ok(set.both(&self.linked(&set.may, rel, *back, w)?)); }
+                let mut out = Found::default();
+                let links = self.links(rel, *back)?;
+                for (i, sure) in set.iter() {
+                    let mut to: Vec<(u32, bool)> = vec![];
+                    links.of(i, &mut |j, s| match &within { None => to.push((j, s)), Some(w) => if w.may.has(j) { to.push((j, s && w.yes.has(j))) } })?;
+                    to.sort_unstable_by_key(|x| (x.0, !x.1));
+                    to.dedup_by_key(|x| x.0);
+                    if to.len() >= *least { out.add(i, sure && to.iter().filter(|x| x.1).count() >= *least); }
+                }
+                out
+            }
+            Set::Cycle { set, rel } => {
+                let set = self.set(set)?;
+                if let Some(net) = self.db.get(rel)?.net()? { return Ok(net.cycle(&set)); }
+                // Everything that can be on a cycle with one of them.
+                let mut seen = set.may.clone();
+                let mut todo: Vec<u32> = seen.iter().collect();
+                let mut edges: Vec<(u32, u32, bool)> = vec![];
+                let links = self.links(rel, false)?;
+                while let Some(i) = todo.pop() { links.of(i, &mut |j, s| { edges.push((i, j, s)); if seen.add(j) { todo.push(j); } })?; }
+                let at: FxHashMap<u32, u32> = seen.iter().enumerate().map(|(p, i)| (i, p as u32)).collect();
+                let ids: Vec<u32> = seen.iter().collect();
+                let on = |sure: bool| -> Bits {
+                    let mut adj = vec![vec![]; ids.len()];
+                    for (a, b, s) in &edges { if *s || !sure { adj[at[a] as usize].push(at[b]); } }
+                    strongly_connected(&adj).iter().filter(|c| c.len() > 1 || adj[c[0] as usize].contains(&c[0])).flatten().map(|i| ids[*i as usize]).collect()
+                };
+                Found { yes: set.yes.and(&on(true)), may: set.may.and(&on(false)) }
+            }
+            Set::Where { set, var, cond } => { let of = self.set(set)?; let f = self.filter(&of.may, var, cond)?; of.both(&f) }
+        })
+    }
+
+    /// For which of `these`, called `x`, the condition holds.
+    fn filter(&mut self, these: &Bits, x: &'a str, c: &'a Cond) -> Result<Found> {
+        let whole = |these: &Bits, (yes, may): Sure| Found { yes: if yes { these.clone() } else { Bits::default() }, may: if may { these.clone() } else { Bits::default() } };
+        if these.is_empty() { return Ok(Found::default()); }
+        let tell = self.env.is_empty() && !matches!(c, Cond::And(_));
+        let (at, mine) = (Instant::now(), self.steps.len());
+        if tell { self.steps.push(Step { depth: self.depth, label: c.label(), yes: 0, may: 0, time: Duration::ZERO }); self.depth += 1; }
+        let about = |s: &Set| s.free().iter().any(|v| v == x);
+        let f = match c {
+            Cond::And(v) => {
+                // What takes one look at a set comes before what must be asked
+                // for each thing.
+                let mut v: Vec<&Cond> = v.iter().collect();
+                v.sort_by_key(|c| match c { Cond::Test { .. } => 0, Cond::In(a, s) | Cond::Link { var: a, to: s, .. } if a == x && !about(s) => 1, Cond::Compare(..) => 2, _ => 3 });
+                let mut out = whole(these, (true, true));
+                for c in v { let f = self.filter(&out.may, x, c)?; out = Found { yes: out.yes.and(&f.yes), may: f.may }; if out.may.is_empty() { break; } }
+                out
+            }
+            Cond::Or(v) => { let mut out = Found::default(); for c in v { out = out.either(&self.filter(these, x, c)?); } out }
+            Cond::Not(c) => { let f = self.filter(these, x, c)?; Found { yes: these.minus(&f.may), may: these.minus(&f.yes) } }
+            // To reach oneself is to be on a cycle: one walk for all of them,
+            // not one for each.
+            Cond::In(a, s) if a == x && round(s, x).is_some_and(|r| self.db.get(r).and_then(|r| r.net()).is_ok_and(|n| n.is_some())) => {
+                let net = self.db.get(round(s, x).expect("just seen"))?.net()?.expect("just seen");
+                net.cycle(&Found { yes: these.clone(), may: these.clone() })
+            }
+            Cond::In(a, s) if a == x && !about(s) => { let s = self.set(s)?; Found { yes: these.and(&s.yes), may: these.and(&s.may) } }
+            Cond::Link { var, rel, back, to } if var == x && !about(to) => { let to = self.set(to)?; self.linked(these, rel, *back, &to)? }
+            Cond::Test { var, from, test } if var == x => self.tested(these, from, test)?,
+            Cond::Compare(a, op, b) if a.0 == x && b.0 != x => {
+                let mut out = Found::default();
+                for (v, sure) in self.values(&b.1, self.is(&b.0))? {
+                    let t = if *op == Op::Eq { Test::Is(v) } else { Test::Than(*op, v) };
+                    let f = self.tested(these, &a.1, &t)?;
+                    out = out.either(&Found { yes: if sure { f.yes } else { Bits::default() }, may: f.may });
+                }
+                out
+            }
+            _ if !c.free().iter().any(|v| v == x) => { let t = self.holds(c)?; whole(these, t) }
+            _ => {
+                let mut out = Found::default();
+                for i in these.iter() {
+                    self.env.push((x, i));
+                    let t = self.holds(c)?;
+                    self.env.pop();
+                    if t.1 { out.add(i, t.0); }
+                }
+                out
+            }
+        };
+        if tell { self.depth -= 1; let s = &mut self.steps[mine]; (s.yes, s.may, s.time) = (f.yes.len(), f.may.len(), at.elapsed()); }
+        Ok(f)
+    }
+    fn values(&self, from: &[Source], i: u32) -> Result<Vec<(Val, bool)>> { values(self.db, from, i) }
+    fn tested(&self, these: &Bits, from: &[Source], test: &Test) -> Result<Found> {
+        let mut out = Found::default();
+        for s in from {
+            let n = self.db.get(&s.rel)?.columns().len();
+            let mut known = vec![None; n];
+            let want: Vec<bool> = (0..n).map(|c| c == s.key || c == s.col).collect();
+            for (c, v) in &s.with { known[*c] = Some(v.clone()); }
+            if let Test::Is(v) = test { known[s.col] = Some(v.clone()); }
+            let mask: Vec<bool> = known.iter().map(|k| k.is_some()).collect();
+            // All at once, unless there are few or the relation cannot.
+            let all = self.db.cost(&s.rel, &mask)?;
+            known[s.key] = Some(Val::Id(0));
+            let mask: Vec<bool> = known.iter().map(|k| k.is_some()).collect();
+            let one = self.db.cost(&s.rel, &mask)?;
+            if all.is_some_and(|a| one.is_none_or(|o| a < (o + 2.0) * 4.0 * these.len() as f64)) {
+                known[s.key] = None;
+                self.db.lookup(&s.rel, &known, &want, &mut |r, sure| if let Some(i) = r[s.key].id() && these.has(i) && test.ok(&r[s.col]) { out.add(i, sure); })?;
+            } else {
+                for i in these.iter() { known[s.key] = Some(Val::Id(i)); self.db.lookup(&s.rel, &known, &want, &mut |r, sure| if test.ok(&r[s.col]) { out.add(i, sure); })?; }
+            }
+        }
+        Ok(out)
+    }
+    /// Is it certainly so, and is it possibly?
+    fn holds(&mut self, c: &'a Cond) -> Result<Sure> {
+        Ok(match c {
+            Cond::In(v, s) => { let i = self.is(v); let s = self.set(s)?; (s.yes.has(i), s.may.has(i)) }
+            Cond::Link { var, rel, back, to } => { let these: Bits = [self.is(var)].into_iter().collect(); let to = self.set(to)?; let f = self.linked(&these, rel, *back, &to)?; (!f.yes.is_empty(), !f.may.is_empty()) }
+            Cond::Some(s) => { let s = self.set(s)?; (!s.yes.is_empty(), !s.may.is_empty()) }
+            Cond::Count(s, op, n) => {
+                let s = self.set(s)?;
+                between(*op, s.yes.len() as i64, s.may.len() as i64, *n)
+            }
+            Cond::Test { var, from, test } => { let v = self.values(from, self.is(var))?; (v.iter().any(|(v, s)| *s && test.ok(v)), v.iter().any(|(v, _)| test.ok(v))) }
+            Cond::Compare(a, op, b) => {
+                let (x, y) = (self.values(&a.1, self.is(&a.0))?, self.values(&b.1, self.is(&b.0))?);
+                let some = |sure: bool| x.iter().any(|(a, s)| y.iter().any(|(b, t)| (!sure || *s && *t) && op.vals(a, b)));
+                (some(true), some(false))
+            }
+            Cond::Not(_) | Cond::And(_) | Cond::Or(_) => unreachable!("`filter` takes these apart"),
+        })
+    }
+}
+/// Compares a number known only to lie between two others.
+pub fn between(op: Op, low: i64, high: i64, n: i64) -> Sure {
+    match op {
+        Op::Ge => (low >= n, high >= n), Op::Gt => (low > n, high > n), Op::Lt => (high < n, low < n), Op::Le => (high <= n, low <= n),
+        Op::Eq => (low == n && high == n, low <= n && n <= high), Op::Ne => (high < n || low > n, !(low == n && high == n)),
+    }
+}
+/// What a property is; more than one if it is written in several places.
+pub fn values(db: &Database, from: &[Source], i: u32) -> Result<Vec<(Val, bool)>> {
+    let mut out: Vec<(Val, bool)> = vec![];
+    for s in from {
+        let mut known = vec![None; db.get(&s.rel)?.columns().len()];
+        let want: Vec<bool> = (0..known.len()).map(|c| c == s.col).collect();
+        for (c, v) in &s.with { known[*c] = Some(v.clone()); }
+        known[s.key] = Some(Val::Id(i));
+        db.lookup(&s.rel, &known, &want, &mut |r, sure| match out.iter_mut().find(|o| o.0 == r[s.col]) { Some(o) => o.1 |= sure, None => out.push((r[s.col].clone(), sure)) })?;
+    }
+    Ok(out)
+}
+/// What each set holds for each row.
+pub fn each(db: &Database, p: &Plan, sets: &[Set], rows: &[&[u32]]) -> Result<Vec<Vec<Rc<Found>>>> {
+    let mut r = Run { held: 0, memory: db.limits.share(REMEMBER), db, names: FxHashMap::default(), memo: FxHashMap::default(), free: FxHashMap::default(), env: vec![], steps: vec![], depth: 0, near: Default::default() };
+    // Definitions as `run` leaves them.
+    let made: Vec<Found> = p.define.iter().enumerate().map(|(i, d)| Ok(run(&Plan { define: p.define[..=i].to_vec(), find: vec![("it".into(), Set::Name(d.0.clone()))], keep: None }, db)?.found())).collect::<Result<_>>()?;
+    for (d, f) in p.define.iter().zip(made) { r.names.insert(&d.0, f); }
+    rows.iter().map(|row| {
+        r.env = p.find.iter().map(|f| f.0.as_str()).zip(row.iter().copied()).collect();
+        sets.iter().map(|s| r.set(s)).collect()
+    }).collect()
+}
+
+/// What to go on from, by rank and then by when it came.
+struct Line<K, T>(BTreeMap<K, VecDeque<T>>);
+impl<K, T> Default for Line<K, T> { fn default() -> Self { Line(BTreeMap::new()) } }
+impl<K: Ord, T> Line<K, T> {
+    fn add(&mut self, rank: K, x: T) { self.0.entry(rank).or_default().push_back(x); }
+    fn next(&mut self) -> Option<T> { let mut e = self.0.first_entry()?; let x = e.get_mut().pop_front(); if e.get().is_empty() { e.remove(); } x }
+}
+/// The shortest ways from one of `from` that enter nothing in `avoid`, of the
+/// lowest rank there is, with the fewest guesses: what `find … path` shows.
+/// All of them come from one search, that goes on only as far as it has to.
+pub struct Routes<'a, 'd> { db: &'a Database<'d>, way: &'a Way, avoid: &'a Bits, /// By certain links only, and by all.
+    walks: [Walk; 2] }
+struct Hop { to: u32, up: Option<(usize, bool)>, steps: u32, guesses: u32, done: bool }
+#[derive(Default)]
+struct Walk { hubs: Seen, /// Each step with the one before it, and if the link is certain.
+    line: Vec<Hop>, /// The step to each thing so far.
+    seen: FxHashMap<u32, usize>, /// By rank, then steps, then guesses.
+    todo: Line<(u32, u32, u32), usize>, done: usize, /// The first step at each spot, and when the search came to it.
+    at: FxHashMap<u32, (usize, usize)> }
+impl<'a, 'd> Routes<'a, 'd> {
+    pub fn new(db: &'a Database<'d>, way: &'a Way, from: &Bits, avoid: &'a Bits) -> Self {
+        // What a path starts from can come again if it is not one already.
+        let rank = |i| db.get(&way.rel).map_or(0, |r| r.rank(i));
+        let walk = || { let mut todo = Line::default(); for (k, i) in from.iter().enumerate() { todo.add((rank(i), 0, 0), k); } todo };
+        let walk = || Walk { todo: walk(), line: from.iter().map(|i| Hop { to: i, up: None, steps: 0, guesses: 0, done: false }).collect(), seen: if way.rests { from.iter().enumerate().map(|(k, i)| (i, k)).collect() } else { Default::default() }, ..Default::default() };
+        Routes { db, way, avoid, walks: [walk(), walk()] }
+    }
+    /// The steps to a thing, by certain links if there is such a way. Each
+    /// says if the link to it is certain.
+    pub fn to(&mut self, thing: u32) -> Result<Option<Vec<(u32, bool)>>> {
+        let (db, mut ends) = (self.db, vec![]);
+        let by = db.get(&self.way.rel)?;
+        match self.way.end { Some((_, takes)) => db.link(takes, false)?.of(thing, &mut |i, _| ends.push(i))?, None => ends.push(thing) }
+        let on = db.link(&self.way.rel, false)?;
+        let at = self.way.end.as_ref().map(|e| db.link(&e.0, false)).transpose()?;
+        for (w, guesses) in self.walks.iter_mut().zip([false, true]) {
+            let mut best = ends.iter().filter_map(|e| w.at.get(e)).min().map(|b| b.1);
+            while best.is_none() && let Some(k) = w.todo.next() {
+                // It is in line twice if a better way to it was found.
+                if std::mem::replace(&mut w.line[k].done, true) { continue; }
+                let Hop { to: i, up, steps, guesses: before, .. } = w.line[k];
+                w.done += 1;
+                let when = w.done;
+                if self.way.rests || up.is_some() {
+                    let mut stand = |i: u32| { w.at.entry(i).or_insert((when, k)); if ends.contains(&i) { best = Some(k); } };
+                    match &at { Some(at) => at.of(i, &mut |j, _| stand(j))?, None => stand(i) }
+                }
+                on.spread(i, &mut w.hubs, &mut |j, s| {
+                    if !(s || guesses) || self.avoid.has(j) { return; }
+                    let step = Hop { to: j, up: Some((k, s)), steps: steps + 1, guesses: before + !s as u32, done: false };
+                    let at = *w.seen.entry(j).or_insert(w.line.len());
+                    match w.line.get_mut(at) {
+                        Some(old) if old.done || (old.steps, old.guesses) <= (step.steps, step.guesses) => return,
+                        Some(old) => { w.todo.add((by.rank(j), step.steps, step.guesses), at); *old = step; }
+                        None => { w.todo.add((by.rank(j), step.steps, step.guesses), at); w.line.push(step); }
+                    }
+                })?;
+            }
+            if best.is_some() {
+                let mut out = vec![];
+                while let Some(k) = best { let s = &w.line[k]; out.push((s.to, s.up.is_none_or(|u| u.1))); best = s.up.map(|u| u.0); }
+                out.reverse();
+                return Ok(Some(out));
+            }
+        }
+        Ok(None)
+    }
+}

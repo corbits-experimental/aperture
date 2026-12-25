@@ -1,0 +1,121 @@
+//! Cyclomatic and cognitive complexity, nesting, parameters and length.
+
+use aperture_model::*;
+use aperture_module_api::tree_sitter::{Node, Tree};
+use aperture_module_api::*;
+use rayon::prelude::*;
+
+/// Computes the metrics while the syntax tree exists.
+pub struct ComplexityMetrics;
+impl SyntaxAnalysis for ComplexityMetrics {
+    fn id(&self) -> &'static str { "complexity" }
+    fn version(&self) -> u32 { 1 }
+    fn visit(&self, src: &str, tree: &Tree, v: &Vocabulary, limits: &Limits, f: &mut FileFacts) {
+        let nesting = limits.of(&NESTING) as u32;
+        #[derive(Clone, Copy, Default)] struct M { cyclomatic: u32, cognitive: u32, depth: u32 }
+        let mut m = vec![M::default(); f.defs.len()];
+        // Callables by start; nested closures count towards the one around them.
+        let mut order: Vec<u32> = (0..f.defs.len() as u32).filter(|i| f.defs[*i as usize].kind.is_callable()).collect();
+        order.sort_by_key(|i| (f.defs[*i as usize].span.start, std::cmp::Reverse(f.defs[*i as usize].span.end)));
+        let (mut next, mut open): (usize, Vec<(u32, u32, u32)>) = (0, vec![]); // def, end, base nesting
+        let mut nest: Vec<u32> = Vec::new(); // end bytes of open nesting nodes
+        let mut c = tree.walk();
+        let mut level = 0u32;
+        // Ancestors by depth: asking the tree for a parent is a search.
+        let mut path: Vec<Node> = Vec::new();
+        loop {
+            let n = c.node();
+            path.truncate(level as usize);
+            path.push(n);
+            let parent = path.len().checked_sub(2).map(|i| path[i]);
+            let at = n.start_byte() as u32;
+            while nest.last().is_some_and(|e| *e <= at) { nest.pop(); }
+            while open.last().is_some_and(|o| o.1 <= at) { open.pop(); }
+            while next < order.len() && f.defs[order[next] as usize].span.start <= at {
+                let i = order[next];
+                open.push((i, f.defs[i as usize].span.end, nest.len() as u32));
+                next += 1;
+            }
+            if n.is_named() && let Some(&(i, _, base)) = open.last() {
+                let k = n.kind();
+                let depth = (nest.len() as u32).saturating_sub(base);
+                let x = &mut m[i as usize];
+                if v.branches.contains(&k) && !is_default(n, src) { x.cyclomatic += 1; }
+                // The function's own node is not nesting inside itself.
+                let own = n.end_byte() as u32 >= f.defs[i as usize].span.end || v.functions.contains(&k) && depth == 0 && n.start_byte() as u32 <= f.defs[i as usize].name_span.end + 4;
+                if v.nesting.contains(&k) && !own {
+                    // `else if` continues a chain instead of nesting deeper.
+                    let chain = parent.is_some_and(|p| p.kind() == "else_clause" || p.kind() == k && p.child_by_field_name("alternative") == Some(n));
+                    let function = v.functions.contains(&k);
+                    if !function { x.cognitive += if chain { 1 } else { 1 + depth }; }
+                    if !chain { nest.push(n.end_byte() as u32); }
+                    x.depth = x.depth.max(depth + !chain as u32);
+                }
+                if v.binary.contains(&k) && let Some(op) = operator(n, v, src) {
+                    x.cyclomatic += 1;
+                    // A run of the same operator reads as one condition.
+                    if parent.filter(|p| v.binary.contains(&p.kind())).and_then(|p| operator(p, v, src)) != Some(op) { x.cognitive += 1; }
+                }
+            }
+            if level < nesting && c.goto_first_child() { level += 1; continue; }
+            loop {
+                if c.goto_next_sibling() { break; }
+                if !c.goto_parent() { finish(f, tree, v, &m.iter().map(|m| (m.cyclomatic, m.cognitive, m.depth)).collect::<Vec<_>>()); return; }
+                level -= 1;
+            }
+        }
+    }
+}
+fn operator(n: Node, v: &Vocabulary, src: &str) -> Option<usize> {
+    let mut c = n.walk();
+    
+    n.children(&mut c).find_map(|x| v.short_circuit.iter().position(|s| *s == x.kind() || !x.is_named() && src.get(x.byte_range()) == Some(*s)))
+}
+/// `_ =>` and `default:` are the fall-through path, not a decision.
+fn is_default(n: Node, src: &str) -> bool {
+    n.kind() == "match_arm" && n.child_by_field_name("pattern").and_then(|p| src.get(p.byte_range())) == Some("_")
+        || n.kind() == "case_clause" && src.get(n.byte_range()).is_some_and(|t| t.starts_with("case _"))
+}
+fn finish(f: &mut FileFacts, tree: &Tree, v: &Vocabulary, m: &[(u32, u32, u32)]) {
+    let starts = f.line_starts.clone();
+    for (d, (cy, co, depth)) in f.defs.iter_mut().zip(m) {
+        let lines = line_of(&starts, d.span.end.max(1) - 1) - line_of(&starts, d.span.start) + 1;
+        d.metrics.push(("lines".into(), lines as f64));
+        if !d.kind.is_callable() { continue; }
+        let params = tree.root_node().descendant_for_byte_range(d.name_span.start as usize, d.name_span.end as usize).and_then(|n| {
+            let mut n = Some(n);
+            for _ in 0..4 { let x = n?; if let Some(p) = x.child_by_field_name("parameters").or_else(|| x.child_by_field_name("value").and_then(|v| v.child_by_field_name("parameters"))) { return Some(p); } n = x.parent(); }
+            None
+        }).map_or(0, |p| { let mut c = p.walk(); p.named_children(&mut c).filter(|x| v.parameters.contains(&x.kind())).count() });
+        d.metrics.extend([("complexity".into(), *cy as f64 + 1.0), ("cognitive".into(), *co as f64), ("nesting".into(), *depth as f64), ("parameters".into(), params as f64)]);
+    }
+}
+
+const METRICS: [&str; 5] = ["complexity", "cognitive", "nesting", "parameters", "lines"];
+/// Ranks, buckets or maps the stored metrics.
+pub struct Complexity;
+impl Analysis for Complexity {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("complexity", "Which functions are hardest to test and follow, and how is complexity spread?")
+            .param("metric", "complexity, cognitive, nesting, parameters or lines", "complexity")
+            .param("view", "ranking, histogram or treemap", "ranking")
+            .param("path", "directory or glob", "").param("limit", "rows", 30u64)
+    }
+    fn run(&self, cx: &AnalysisContext) -> Result<Report> {
+        let name = cx.params.str("metric");
+        if !METRICS.contains(&name) { return Err(Error::invalid(format!("metric `{name}`; use one of {}", METRICS.join(", ")))); }
+        let ok = cx.scope()?;
+        let g = cx.graph()?;
+        let rows: Vec<(aperture_model::Node<'_>, f64)> = g.par_nodes().map(|n| n.1).filter(|n| n.kind == NodeKind::Symbol && SymbolKind::parse(n.sub()).is_some_and(|k| k.is_callable()) && ok(n)).filter_map(|n| Some((n, metric(&n, name)?))).collect();
+        match cx.params.str("view") {
+            "ranking" => Ok(Report::ranking(&format!("Functions by {name}"), name, rows.iter().map(|(n, v)| rank(n, *v, METRICS.into_iter().filter(|m| *m != name).filter_map(|m| Some((m, metric(n, m)?.into()))))), cx.params.usize("limit"))),
+            "histogram" => Ok(Report::histogram(&format!("Functions by {name}"), name, &rows.iter().map(|r| r.1).collect::<Vec<_>>())),
+            "treemap" => Ok(Report::new(format!("Code size, colored by highest {name}"), Shape::Tree { root: path_tree({
+                let mut by: std::collections::BTreeMap<&str, f64> = Default::default();
+                for (n, v) in &rows { let e = by.entry(n.path()).or_default(); *e = e.max(*v); }
+                g.files().filter(|(_, n)| ok(n) && !n.lang().is_empty()).map(|(_, n)| (n.path().to_string(), String::new(), n.end_line as f64, by.get(n.path()).copied().unwrap_or(0.0), location(&n))).collect()
+            }) })),
+            v => Err(Error::invalid(format!("view `{v}`; use ranking, histogram or treemap"))),
+        }
+    }
+}

@@ -1,0 +1,439 @@
+//! Rust: extraction and module resolution.
+
+mod flow;
+
+use aperture_model::*;
+use aperture_module_api::tree_sitter::{Node, Tree};
+use aperture_module_api::*;
+use aperture_syntax_kit::{self as kit, *};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub struct Rust;
+struct RustRules;
+
+impl LanguageModule for Rust {
+    fn id(&self) -> &'static str { "rust" }
+    fn version(&self) -> u32 { 4 }
+    fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "rust" | "rs").then_some("rs") }
+    /// `mod tests` beside the code it tests.
+    fn is_test(&self, n: &aperture_model::Node<'_>) -> bool { n.qname().split('.').rev().skip(1).any(|p| matches!(p, "tests" | "test")) || n.sub() == "module" && matches!(n.name(), "tests" | "test") }
+    fn matches(&self, path: &str) -> bool { path.ends_with(".rs") }
+    fn config_files(&self) -> &[&'static str] { &["Cargo.toml"] }
+    fn parse(&self, _: &str, src: &str) -> Option<Tree> { kit::parse(&tree_sitter_rust::LANGUAGE.into(), src) }
+    fn extract(&self, path: &str, src: &str, tree: &Tree, limits: &Limits) -> FileFacts { kit::extract(&RustRules, path, src, tree, limits) }
+    fn resolver(&self, p: &dyn ProjectView) -> std::sync::Arc<dyn ImportResolver> { std::sync::Arc::new(RustResolver::new(p)) }
+    fn tokens(&self, path: &str, src: &str) -> Vec<(Span, u64)> { self.parse(path, src).map(|t| kit::tokens(&RustRules, src, &t)).unwrap_or_default() }
+    fn frames(&self) -> &'static [(&'static str, &'static str)] { &[("", ""), ("fn _f() {\n", "\n}"), ("impl _T {\n", "\n}"), ("fn _f() { match _x {\n", "\n} }"), ("struct _S {\n", "\n}")] }
+    fn opaque(&self) -> Option<(&'static str, &'static [(&'static str, &'static str)])> { Some(("token_tree", &[("fn _f() { _m(", "\n) }"), ("fn _f() {\n", "\n}"), ("", "")])) }
+    fn vocabulary(&self) -> &'static Vocabulary { &VOCAB }
+    fn library(&self) -> &'static str { include_str!("library.txt") }
+}
+static VOCAB: Vocabulary = Vocabulary {
+    functions: &["function_item", "closure_expression"],
+    branches: &["if_expression", "for_expression", "while_expression", "loop_expression", "match_arm", "try_expression"],
+    nesting: &["if_expression", "for_expression", "while_expression", "loop_expression", "match_expression", "closure_expression"],
+    loops: &["for_expression", "while_expression", "loop_expression"],
+    binary: &["binary_expression", "let_chain"],
+    short_circuit: &["&&", "||"],
+    calls: &["call_expression", "macro_invocation"],
+    allocations: &[("call_expression", "Box::new"), ("call_expression", "Rc::new"), ("call_expression", "Arc::new"), ("call_expression", "with_capacity"),
+        ("call_expression", ".to_string"), ("call_expression", ".to_owned"), ("call_expression", ".to_vec"), ("call_expression", ".clone"),
+        ("call_expression", ".collect"), ("call_expression", "String::from"), ("macro_invocation", "vec!"), ("macro_invocation", "format!")],
+    parameters: &["parameter", "self_parameter"],
+    flow: &flow::FLOW,
+    models: include_str!("models.txt"),
+};
+
+fn is_pub(n: Node) -> bool { children(n).any(|c| c.kind() == "visibility_modifier") }
+/// `Vec<Foo>` → `Vec`, `a::B<T>` → `B`, `&mut C` → `C`.
+fn type_name<'t>(n: Node<'t>) -> Option<Node<'t>> {
+    match n.kind() {
+        "type_identifier" | "primitive_type" => Some(n),
+        "scoped_type_identifier" => n.child_by_field_name("name"),
+        _ => n.child_by_field_name("type").or_else(|| n.named_child(0)).and_then(type_name),
+    }
+}
+
+impl Rules for RustRules {
+    fn lang(&self) -> &'static str { "rust" }
+    fn types(&self) -> kit::Types {
+        use kit::Pat::*;
+        kit::Types {
+            dialect: kit::Dialect::Rust,
+            holds: &[("let_declaration", "pattern", "type", "value"), ("parameter", "pattern", "type", ""), ("field_declaration", "name", "type", ""), ("assignment_expression", "left", "", "right"), ("let_condition", "pattern", "", "value"),
+                ("const_item", "name", "type", ""), ("static_item", "name", "type", "")],
+            each: &[("for_expression", "pattern", "value")], arms: &[("match_arm", "pattern", "match_expression", "value")],
+            patterns: &[("mut_pattern", Same("")), ("ref_pattern", Same("")), ("reference_pattern", Same("")), ("match_pattern", Same("0")), ("or_pattern", Same("0")), ("captured_pattern", Same("0")),
+                ("tuple_pattern", Row), ("tuple_struct_pattern", Of("type")), ("struct_pattern", Of("type"))],
+            hands_on: &["Some", "Ok", "Arc::new", "Rc::new", "Box::new", "Mutex::new", "RwLock::new", "RefCell::new", "Cell::new", "Arc::clone", "Rc::clone", "Cow::Borrowed", "Cow::Owned", "std::mem::take", "mem::take"],
+            makes: &[("struct_expression", "name"), ("type_cast_expression", "type")], members: &[("field_expression", "value", "field"), ("scoped_identifier", "path", "name")], calls: &[("call_expression", "function", "arguments")],
+            elements: &[("index_expression", "0")], lists: &["array_expression"], settles: &["await_expression", "try_expression"],
+            choices: &[("if_expression", "consequence"), ("block", ""), ("unsafe_block", ""), ("else_clause", "")], aliases: &[("type_item", "type"), ("associated_type", ""), ("impl_item", "type")],
+            rows: &["ordered_field_declaration_list"], generics: &["type_parameters", "where_clause"], literals: &["closure_expression"],
+            functions: &["function_item", "closure_expression", "function_signature_item"], result: "return_type", returns: "return_expression", same: &["parenthesized_expression", "reference_expression", "unary_expression", "mut_pattern"],
+            gives: &["default"], this: &["self"], ..Default::default()
+        }
+    }
+    fn defs<'t>(&self, _: Path<'_, 't>, n: Node<'t>, _: &str, parent: Option<SymbolKind>, out: &mut Vec<Def<'t>>) {
+        let field = |f: &str| n.child_by_field_name(f);
+        let member = matches!(parent, Some(SymbolKind::Impl | SymbolKind::Trait));
+        let (kind, name) = match n.kind() {
+            "function_item" | "function_signature_item" => (if member { SymbolKind::Method } else { SymbolKind::Function }, field("name")),
+            "struct_item" | "union_item" => (SymbolKind::Struct, field("name")),
+            "enum_item" => (SymbolKind::Enum, field("name")),
+            "enum_variant" => (SymbolKind::EnumMember, field("name")),
+            "field_declaration" => (SymbolKind::Field, field("name")),
+            "trait_item" => (SymbolKind::Trait, field("name")),
+            "type_item" | "associated_type" => (SymbolKind::TypeAlias, field("name")),
+            "const_item" => (SymbolKind::Constant, field("name")),
+            "static_item" => (SymbolKind::Variable, field("name")),
+            "mod_item" => (SymbolKind::Module, field("name")),
+            "macro_definition" => (SymbolKind::Macro, field("name")),
+            "impl_item" => (SymbolKind::Impl, field("type").and_then(type_name)),
+            _ => return,
+        };
+        if let Some(name) = name {
+            let exported = is_pub(n) || matches!(kind, SymbolKind::EnumMember | SymbolKind::Impl | SymbolKind::Macro) || parent == Some(SymbolKind::Trait);
+            out.push(Def { kind, name, name_text: None, owner: None, outer: n, params: field("parameters"), body: field("body"), exported });
+        }
+    }
+    fn imports(&self, n: Node, src: &str, out: &mut Vec<ImportFact>) {
+        match n.kind() {
+            "mod_item" if n.child_by_field_name("body").is_none() => if let Some(name) = n.child_by_field_name("name") {
+                let t = kit::text(name, src).to_string();
+                // `#[path = "x.rs"] mod y;`
+                let path = n.prev_named_sibling().filter(|p| p.kind() == "attribute_item").and_then(|p| {
+                    let a = kit::text(p, src);
+                    a.contains("path").then(|| a.split('"').nth(1).map(String::from)).flatten()
+                });
+                out.push(ImportFact { specifier: path.unwrap_or_else(|| t.clone()), mechanism: ImportMechanism::Mod, names: vec![ImportedName { name: "*".into(), alias: t }], span: span(n), in_def: None, exported: true });
+            },
+            "use_declaration" => {
+                let mut leaves = Vec::new();
+                if let Some(a) = n.child_by_field_name("argument") { use_tree(a, String::new(), src, &mut leaves); }
+                // Child modules see private imports too (`use super::*`), and code
+                // elsewhere that names one does not compile, so follow them all.
+                let exported = ancestor(Path(&[]), n, &["function_item"]).is_none();
+                for (prefix, name, alias) in leaves {
+                    out.push(ImportFact { specifier: prefix, mechanism: ImportMechanism::Use, names: vec![ImportedName { name, alias }], span: span(n), in_def: None, exported });
+                }
+            }
+            _ => {}
+        }
+    }
+    fn locals<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, out: &mut Vec<Local>) {
+        let end = |s: Node| Span::new(n.end_byte(), s.end_byte());
+        let (pattern, scope) = match n.kind() {
+            "let_declaration" => (n.child_by_field_name("pattern"), at.parent(n).map(end)),
+            "parameter" => (n.child_by_field_name("pattern"), ancestor(at, n, VOCAB.functions).map(span)),
+            "closure_parameters" => (Some(n), at.parent(n).map(span)),
+            "for_expression" => (n.child_by_field_name("pattern"), n.child_by_field_name("body").map(span)),
+            // Not what the guard after `if` uses.
+            "match_arm" => (n.child_by_field_name("pattern").and_then(|p| children(p).next()), Some(span(n))),
+            "let_condition" => (n.child_by_field_name("pattern"), ancestor(at, n, &["if_expression", "while_expression", "match_arm"]).map(end)),
+            "type_parameter" | "constrained_type_parameter" | "optional_type_parameter" => (Some(n), at.parent(n).and_then(|p| at.parent(p)).map(span)),
+            "type_parameters" => {
+                if let Some(s) = at.parent(n) {
+                    let mut v = Vec::new();
+                    for c in children(n) { if c.kind() == "type_identifier" { v.push(c) } }
+                    out.extend(v.into_iter().map(|x| Local { name: kit::text(x, src).into(), scope: span(s) }));
+                }
+                return;
+            }
+            _ => return,
+        };
+        let (Some(p), Some(scope)) = (pattern, scope) else { return };
+        if n.kind().contains("type_parameter") {
+            if let Some(x) = p.child_by_field_name("name").or_else(|| p.named_child(0)) { out.push(Local { name: kit::text(x, src).into(), scope }); }
+            return;
+        }
+        let mut v = Vec::new();
+        leaves(p, &["identifier", "shorthand_field_identifier"], &mut v);
+        // In patterns, capitalized names are constants or variants, not bindings.
+        out.extend(v.into_iter().filter(|x| !kit::text(*x, src).starts_with(char::is_uppercase))
+            .filter(|x| at.parent(*x).is_none_or(|q| q.kind() != "scoped_identifier"))
+            .map(|x| Local { name: kit::text(x, src).into(), scope }));
+    }
+    fn reference<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref> {
+        let p = at.parent(n)?;
+        let callee = |x: Node| {
+            let mut x = x;
+            if let Some(g) = at.parent(x).filter(|g| g.kind() == "generic_function") { x = g; }
+            at.parent(x).is_some_and(|g| g.kind() == "call_expression" && g.child_by_field_name("function").is_some_and(|f| f.id() == x.id()))
+        };
+        // Bounds and the trait of an impl.
+        let role = |x: Node| {
+            let mut c = x;
+            while let Some(y) = at.parent(c) {
+                match y.kind() {
+                    "scoped_type_identifier" | "generic_type" => c = y,
+                    "impl_item" if y.child_by_field_name("trait").is_some_and(|t| t.id() == c.id()) => return RefKind::Implements,
+                    "trait_bounds" if at.parent(y).is_some_and(|g| g.kind() == "trait_item") => return RefKind::Extends,
+                    _ => break,
+                }
+            }
+            RefKind::Type
+        };
+        let path = |x: Node| x.child_by_field_name("path").map(|q| squash(kit::text(q, src)).split('<').next().unwrap_or("").trim_end_matches(':').to_string()).filter(|q| !q.is_empty());
+        match n.kind() {
+            "field_identifier" => {
+                if p.kind() != "field_expression" { return None; }
+                let v = kit::text(p.child_by_field_name("value")?, src);
+                let q = if v.len() <= 80 && v.chars().all(|c| c.is_alphanumeric() || "_.".contains(c)) { v.to_string() } else { "?".into() };
+                Some(Ref { kind: if callee(p) { RefKind::Call } else { RefKind::Read }, qualifier: Some(q) })
+            }
+            "type_identifier" => {
+                let scoped = p.kind() == "scoped_type_identifier" && p.child_by_field_name("name").is_some_and(|x| x.id() == n.id());
+                Some(Ref { kind: role(n), qualifier: if scoped { path(p) } else { None } })
+            }
+            "identifier" => match p.kind() {
+                "scoped_identifier" => {
+                    if p.child_by_field_name("name").is_some_and(|x| x.id() == n.id()) {
+                        Some(Ref { kind: if callee(p) { RefKind::Call } else { RefKind::Read }, qualifier: path(p) })
+                    } else { Some(Ref { kind: RefKind::Read, qualifier: None }) }
+                }
+                "macro_invocation" => Some(Ref { kind: RefKind::Call, qualifier: None }),
+                "attribute" | "meta_item" | "lifetime" => None,
+                // Inside macro arguments the grammar sees only tokens.
+                "token_tree" => {
+                    let next = n.next_sibling().map(|s| s.kind() == "token_tree" && kit::text(s, src).starts_with('('));
+                    let prev = n.prev_sibling().map(|s| kit::text(s, src));
+                    if prev == Some(".") { return (next == Some(true)).then(|| Ref { kind: RefKind::Call, qualifier: Some("?".into()) }); }
+                    let mut q = None;
+                    if prev == Some("::") { q = n.prev_sibling().and_then(|s| s.prev_sibling()).map(|s| kit::text(s, src).to_string()); }
+                    Some(Ref { kind: if next == Some(true) { RefKind::Call } else { RefKind::Read }, qualifier: q })
+                }
+                _ => Some(Ref { kind: if callee(n) { RefKind::Call } else { RefKind::Read }, qualifier: None }),
+            },
+            _ => None,
+        }
+    }
+    /// `let b: B = a.into()` runs `B::from`, and so does an `into` whose value
+    /// a function gives back that says it gives a `B`.
+    fn runs<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<(&'static str, String)> {
+        if kit::text(n, src) != "into" { return None; }
+        let call = ancestor(at, n, &["call_expression"])?;
+        let mut around = at.parent(call)?;
+        let of = match around.kind() {
+            "let_declaration" => around.child_by_field_name("type")?,
+            "return_expression" | "block" => {
+                if around.kind() == "block" && around.named_child(around.named_child_count().checked_sub(1)? as u32)?.id() != call.id() { return None; }
+                around = if around.kind() == "block" { at.parent(around)? } else { ancestor(at, around, VOCAB.functions)? };
+                around.child_by_field_name("return_type").filter(|_| around.kind() == "function_item")?
+            }
+            _ => return None,
+        };
+        (of.kind() == "type_identifier" && kit::text(of, src) != "Self").then(|| ("from", kit::text(of, src).to_string()))
+    }
+    fn spelled<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, out: &mut Vec<(Span, Ref)>) {
+        if !n.kind().ends_with("string_literal") { return; }
+        let Some(tokens) = at.parent(n).filter(|p| p.kind() == "token_tree") else { return };
+        let Some(around) = at.parent(tokens) else { return };
+        let (start, s) = (n.start_byte(), kit::text(n, src));
+        let mut add = |from: usize, name: &str, kind, qualifier: Option<String>| out.push((Span::new(start + from, start + from + name.len()), Ref { kind, qualifier }));
+        match around.kind() {
+            // `format!("{WIDTH:>width$}")`
+            "macro_invocation" if around.child_by_field_name("macro").is_some_and(|m| FORMATS.contains(&kit::text(m, src).rsplit("::").next().unwrap_or(""))) => for (from, name) in inline_arguments(s) { add(from, name, RefKind::Read, None); },
+            // `#[serde(default = "a::b")]`
+            "attribute" => {
+                let word = |n: Option<Node<'t>>| n.map_or("", |n| kit::text(n, src));
+                let eq = n.prev_sibling();
+                let kind = match word(eq.and_then(|e| e.prev_sibling())) { "default" | "with" | "serialize_with" | "deserialize_with" | "skip_serializing_if" | "getter" => RefKind::Read, "from" | "try_from" | "into" | "remote" => RefKind::Type, _ => return };
+                let path = s.trim_matches('"');
+                if word(eq) != "=" || path.is_empty() || !path.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | ':')) { return; }
+                let (of, name) = path.rsplit_once("::").map_or((None, path), |(a, b)| (Some(a.to_string()), b));
+                add(1 + path.len() - name.len(), name, kind, of);
+            }
+            _ => {}
+        }
+    }
+    fn is_attribute(&self, k: &str) -> bool { k == "attribute_item" }
+    fn is_identifier(&self, k: &str) -> bool { matches!(k, "identifier" | "type_identifier" | "field_identifier" | "shorthand_field_identifier") }
+}
+
+/// Macros whose text can name what it shows.
+const FORMATS: [&str; 26] = ["format", "print", "println", "eprint", "eprintln", "write", "writeln", "format_args", "panic", "assert", "assert_eq", "assert_ne", "debug_assert", "debug_assert_eq", "debug_assert_ne", "unreachable", "todo", "unimplemented", "trace", "debug", "info", "warn", "error", "bail", "anyhow", "ensure"];
+/// The names in `{name}`, `{name:?}` and `{:>name$}`, with where they start.
+fn inline_arguments(s: &str) -> Vec<(usize, &str)> {
+    let name = |x: &str| x.starts_with(|c: char| c.is_alphabetic() || c == '_') && x.chars().all(|c| c.is_alphanumeric() || c == '_');
+    let (mut out, mut at) = (vec![], 0);
+    while let Some(open) = s[at..].find('{').map(|i| at + i + 1) {
+        at = open;
+        if s[at..].starts_with('{') { at += 1; continue; }
+        let Some(end) = s[at..].find('}').map(|i| at + i) else { break };
+        let (first, how) = s[at..end].split_once(':').unwrap_or((&s[at..end], ""));
+        if name(first.trim_end()) { out.push((at, first.trim_end())); }
+        // Width and precision: `>width$.digits$`.
+        for (dollar, _) in how.match_indices('$') {
+            let from = how[..dollar].rfind(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(0, |i| i + how[i..].chars().next().map_or(1, char::len_utf8));
+            if name(&how[from..dollar]) { out.push((end - how.len() + from, &how[from..dollar])); }
+        }
+        at = end + 1;
+    }
+    out
+}
+
+fn use_tree(n: Node, prefix: String, src: &str, out: &mut Vec<(String, String, String)>) {
+    let t = |n: Node| kit::text(n, src).to_string();
+    let join = |a: &str, b: &str| if a.is_empty() { b.to_string() } else if b.is_empty() { a.to_string() } else { format!("{a}::{b}") };
+    match n.kind() {
+        "scoped_use_list" => {
+            let p = join(&prefix, &n.child_by_field_name("path").map(t).unwrap_or_default());
+            if let Some(l) = n.child_by_field_name("list") { children(l).for_each(|c| use_tree(c, p.clone(), src, out)); }
+        }
+        "use_list" => children(n).for_each(|c| use_tree(c, prefix.clone(), src, out)),
+        "use_wildcard" => out.push((join(&prefix, &n.named_child(0).map(t).unwrap_or_default()), "*".into(), String::new())),
+        "use_as_clause" => {
+            let full = join(&prefix, &n.child_by_field_name("path").map(t).unwrap_or_default());
+            // `use a::{self as b}`.
+            let full = full.strip_suffix("::self").map(String::from).unwrap_or(full);
+            let (p, name) = full.rsplit_once("::").map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((String::new(), full));
+            out.push((p, name, n.child_by_field_name("alias").map(t).unwrap_or_default()));
+        }
+        "self" if !prefix.is_empty() => {
+            let (p, name) = prefix.rsplit_once("::").map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((String::new(), prefix.clone()));
+            out.push((p, name.clone(), name));
+        }
+        _ => {
+            let full = join(&prefix, &t(n));
+            let (p, name) = full.rsplit_once("::").map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((String::new(), full));
+            out.push((p, name.clone(), name));
+        }
+    }
+}
+
+/// A folder and those around it, nearest first.
+fn up(dir: &str) -> impl Iterator<Item = &str> { std::iter::successors(Some(dir), |d| (!d.is_empty()).then(|| dir_of(d))) }
+
+struct RustResolver {
+    /// Crate name as written in code → crate root file.
+    crates: BTreeMap<String, String>,
+    /// What one crate calls another, where that is not its name: folder of the
+    /// manifest and name → crate root file.
+    called: BTreeMap<String, BTreeMap<String, String>>,
+    roots: Vec<String>,
+    /// Module file → the file that declares it.
+    parents: BTreeMap<String, String>,
+    /// `#[path = "x.rs"] mod y;`: declaring file and module name → file.
+    placed: BTreeMap<(String, String), String>,
+    /// Files loaded that way look for their own modules beside themselves.
+    beside: BTreeSet<String>,
+}
+impl RustResolver {
+    fn new(p: &dyn ProjectView) -> Self {
+        let mut r = RustResolver { crates: BTreeMap::new(), called: BTreeMap::new(), roots: vec![], parents: BTreeMap::new(), placed: BTreeMap::new(), beside: BTreeSet::new() };
+        let (mut manifests, mut packages) = (BTreeMap::new(), BTreeMap::new());
+        for path in p.paths().iter().filter(|x| x.as_str() == "Cargo.toml" || x.ends_with("/Cargo.toml")) {
+            let dir = dir_of(path);
+            let Some(v) = p.read(path).and_then(|s| s.parse::<toml::Table>().ok()) else { continue };
+            let v = &*manifests.entry(dir.to_string()).or_insert(v);
+            let Some(package) = v.get("package").and_then(|x| x.get("name")).and_then(|x| x.as_str()) else { continue };
+            let lib = v.get("lib");
+            let file = lib.and_then(|l| l.get("path")).and_then(|x| x.as_str()).unwrap_or("src/lib.rs");
+            let name = lib.and_then(|l| l.get("name")).and_then(|x| x.as_str()).unwrap_or(package).replace('-', "_");
+            if let Some(f) = join(dir, file).filter(|f| p.exists(f)) { packages.insert(dir.to_string(), (package.to_string(), f.clone())); r.crates.insert(name, f.clone()); r.roots.push(f); }
+        }
+        for (dir, v) in &manifests {
+            let shared = up(dir).find_map(|d| manifests.get(d)?.get("workspace")?.get("dependencies").map(|x| (d, x)));
+            let tables = std::iter::once(v).chain(v.get("target").and_then(|t| t.as_table()).into_iter().flat_map(|t| t.values().filter_map(|x| x.as_table())));
+            let mut called = BTreeMap::new();
+            for (name, d) in tables.flat_map(|t| ["dependencies", "dev-dependencies", "build-dependencies"].iter().filter_map(|k| t.get(*k)?.as_table()).flatten()) {
+                let (at, d) = match shared.and_then(|(at, s)| Some((at, s.get(name)?))) { Some(s) if d.get("workspace").is_some() => s, _ => (dir.as_str(), d) };
+                let get = |k: &str| d.get(k).and_then(|x| x.as_str());
+                let package = get("package").unwrap_or(name);
+                let there = get("path").and_then(|x| packages.get(&join(at, x)?)).filter(|x| x.0 == package);
+                if let Some((_, f)) = there.or_else(|| packages.values().find(|x| x.0 == package)) {
+                    // Without a new name it is called what its library is.
+                    let known = r.crates.iter().find(|c| c.1 == f).map(|c| c.0.clone());
+                    called.insert(if get("package").is_some() { name.replace('-', "_") } else { known.unwrap_or_else(|| name.replace('-', "_")) }, f.clone());
+                }
+            }
+            r.called.insert(dir.clone(), called);
+        }
+        for f in p.paths().iter().filter(|f| f.ends_with(".rs")) {
+            let (dir, name) = (dir_of(f), f.rsplit('/').next().unwrap_or(""));
+            let d = dir.rsplit('/').next().unwrap_or("");
+            // A folder of programs is one only where a package has it.
+            let of_package = |d: &str| manifests.contains_key(d);
+            if name == "main.rs" || name == "lib.rs" || name == "build.rs" && of_package(dir) || matches!(d, "tests" | "examples" | "benches") && of_package(dir_of(dir)) || d == "bin" && of_package(dir_of(dir_of(dir))) { r.roots.push(f.clone()); }
+        }
+        r.roots.sort();
+        r.roots.dedup();
+        for f in p.paths().iter().filter(|f| f.ends_with(".rs")) {
+            for i in p.imports(f).iter().filter(|i| i.mechanism == ImportMechanism::Mod && i.specifier.ends_with(".rs")) {
+                let (Some(to), Some(n)) = (join(dir_of(f), &i.specifier).filter(|t| t != f && p.exists(t)), i.names.first()) else { continue };
+                r.parents.entry(to.clone()).or_insert_with(|| f.clone());
+                r.beside.insert(to.clone());
+                r.placed.insert((f.clone(), n.alias.clone()), to);
+            }
+        }
+        for f in &r.beside.clone() {
+            for i in p.imports(f).iter().filter(|i| i.mechanism == ImportMechanism::Mod && !i.specifier.ends_with(".rs")) {
+                if let Some(to) = r.child(p, f, &i.specifier).filter(|t| t != f) { r.parents.entry(to).or_insert_with(|| f.clone()); }
+            }
+        }
+        // Everything else follows the usual layout.
+        for f in p.paths().iter().filter(|f| f.ends_with(".rs") && r.roots.binary_search(f).is_err()) {
+            let home = if f.ends_with("/mod.rs") { dir_of(dir_of(f)) } else { dir_of(f) };
+            let c = [format!("{home}/lib.rs"), format!("{home}/main.rs"), format!("{home}/mod.rs"), format!("{home}.rs")];
+            if let Some(x) = c.iter().find(|x| *x != f && p.exists(x)) { r.parents.entry(f.clone()).or_insert_with(|| x.clone()); }
+        }
+        r
+    }
+    fn child(&self, p: &dyn ProjectView, of: &str, name: &str) -> Option<String> {
+        if let Some(f) = self.placed.get(&(of.to_string(), name.to_string())) { return Some(f.clone()); }
+        let d = dir_of(of);
+        let stem = of.rsplit('/').next().unwrap_or("").trim_end_matches(".rs");
+        let base = if stem == "mod" || self.beside.contains(of) || self.roots.binary_search(&of.to_string()).is_ok() { d.to_string() } else { join(d, stem)? };
+        [join(&base, &format!("{name}.rs"))?, join(&base, &format!("{name}/mod.rs"))?].into_iter().find(|f| p.exists(f))
+    }
+    /// The crate that `from` calls by this name.
+    fn named(&self, from: &str, name: &str) -> Option<&String> {
+        up(dir_of(from)).find_map(|d| self.called.get(d)).and_then(|c| c.get(name)).or_else(|| self.crates.get(name))
+    }
+    fn root(&self, f: &str) -> String {
+        let mut f = f.to_string();
+        for _ in 0..64 { if self.roots.binary_search(&f).is_ok() { break; } match self.parents.get(&f) { Some(x) => f = x.clone(), None => break } }
+        f
+    }
+}
+impl ImportResolver for RustResolver {
+    fn from_top(&self, specifier: &str, depth: u32) -> String {
+        let segs: Vec<&str> = specifier.split("::").collect();
+        let up = segs.iter().take_while(|s| **s == "super").count();
+        if up == 0 { return specifier.into(); }
+        let cut = up.min(depth as usize);
+        let rest = segs[cut..].join("::");
+        if cut == up { if rest.is_empty() { "self".into() } else { format!("self::{rest}") } } else { rest }
+    }
+    fn resolve(&self, from: &str, i: &ImportFact, p: &dyn ProjectView) -> Vec<ImportTarget> {
+        if i.mechanism == ImportMechanism::Mod {
+            let f = if i.specifier.ends_with(".rs") { join(dir_of(from), &i.specifier).filter(|f| p.exists(f)) } else { self.child(p, from, &i.specifier) };
+            return f.map(ImportTarget::File).into_iter().collect();
+        }
+        let mut segs: Vec<&str> = i.specifier.split("::").filter(|s| !s.is_empty()).collect();
+        // `use foo;` or `use foo::{self}`: the crate is the name itself.
+        if segs.is_empty() && let Some(n) = i.names.first() { segs.push(&n.name); }
+        let Some(first) = segs.first().copied() else { return vec![] };
+        let mut cur = match first {
+            "crate" | "$crate" => self.root(from),
+            "self" => from.to_string(),
+            "super" => self.parents.get(from).cloned().unwrap_or_else(|| from.to_string()),
+            c => match self.named(from, c) {
+                Some(f) => f.clone(),
+                None => match self.child(p, from, c) {
+                    Some(f) => f,
+                    None if matches!(c, "std" | "core" | "alloc") => return vec![ImportTarget::Package { manager: "std".into(), name: c.into() }],
+                    None if c.starts_with(char::is_lowercase) => return vec![ImportTarget::Package { manager: "cargo".into(), name: c.into() }],
+                    None => return vec![ImportTarget::Within { file: from.into(), path: segs.iter().map(|s| s.to_string()).collect() }],
+                },
+            },
+        };
+        for (k, s) in segs.iter().enumerate().skip(1) {
+            let next = if *s == "super" { self.parents.get(&cur).cloned() } else { self.child(p, &cur, s) };
+            match next { Some(f) => cur = f, None => return vec![ImportTarget::Within { file: cur, path: segs[k..].iter().map(|s| s.to_string()).collect() }] }
+        }
+        // The imported name may itself be a module.
+        vec![ImportTarget::File(cur)]
+    }
+}

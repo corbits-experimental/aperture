@@ -1,0 +1,817 @@
+=== Ana | 400 | Start the shop | 
+--- package.json
+{ "name": "shop", "version": "1.0.0" }
+--- tsconfig.json
+{ "compilerOptions": { "target": "es2022", "module": "es2022", "moduleResolution": "bundler", "strict": true } }
+--- src/config.ts
+export interface Config { port: number; rates: string }
+
+export function parseConfig(text: string): Config {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { port: 80, rates: "" };
+  }
+}
+--- tools/config.ts
+function parseConfig(text: string) {
+  return JSON.parse(text);
+}
+
+console.log(parseConfig("{}"));
+--- src/db/client.ts
+export const db = {
+  query(sql: string): string[] { return [sql]; },
+};
+
+export function openPool(size: number) {
+  return { size };
+}
+--- src/cache/client.ts
+const store = new Map<string, string>();
+
+export function remember(key: string, value: string) {
+  store.set(key, value);
+}
+
+export function recall(key: string) {
+  return store.get(key);
+}
+--- src/db/orders.ts
+import { db } from "./client";
+
+export function insertOrder(id: string) {
+  return writeRow("orders", id);
+}
+
+function writeRow(table: string, id: string) {
+  return db.query(`insert into ${table} values (${id})`);
+}
+
+export function dropOrder(id: string) {
+  return db.query("delete from orders where id = " + id);
+}
+--- src/db/repository.ts
+import { db } from "./client";
+import { insertOrder } from "./orders";
+
+export interface Repository {
+  save(id: string): void;
+}
+
+export class OrderRepository implements Repository {
+  save(id: string) { insertOrder(id); }
+}
+
+export class AuditRepository implements Repository {
+  save(id: string) { db.query("audit " + id); }
+}
+
+export class GhostRepository implements Repository {
+  save(id: string) { db.query("ghost " + id); }
+}
+--- src/models/cart.ts
+export interface Line { price: number; count: number }
+
+export interface Cart { lines: Line[]; note?: Note }
+
+export interface Note { text: string }
+
+export type Draft = { cart: Cart };
+--- src/models/user.ts
+export interface User { id: string; name: string }
+
+export type Nickname = string;
+--- src/util/money.ts
+export function formatMoney(amount: number, currency: string, digits: number, sign: boolean, locale: string, group: boolean) {
+  return [amount, currency, digits, sign, locale, group].join(" ");
+}
+
+export function legacyRound(x: number) {
+  return Math.round(x);
+}
+
+export function legacyFloor(x: number) {
+  return Math.floor(x);
+}
+
+export function sumPrices(items: { price: number }[]) {
+  let total = 0;
+  for (const item of items) {
+    if (item.price > 0) total += item.price;
+  }
+  return total;
+}
+--- src/ui/labels.ts
+import { formatMoney } from "../util/money";
+
+export function labelOne(x: number) { return "One" + formatMoney(x, "usd", 2, true, "en", false); }
+export function labelTwo(x: number) { return "Two" + formatMoney(x, "usd", 2, true, "en", false); }
+export function labelThree(x: number) { return "Three" + formatMoney(x, "usd", 2, true, "en", false); }
+export function labelFour(x: number) { return "Four" + formatMoney(x, "usd", 2, true, "en", false); }
+export function labelFive(x: number) { return "Five" + formatMoney(x, "usd", 2, true, "en", false); }
+export function labelSix(x: number) { return "Six" + formatMoney(x, "usd", 2, true, "en", false); }
+export function labelSeven(x: number) { return "Seven" + formatMoney(x, "usd", 2, true, "en", false); }
+export function labelEight(x: number) { return "Eight" + formatMoney(x, "usd", 2, true, "en", false); }
+export function labelNine(x: number) { return "Nine" + formatMoney(x, "usd", 2, true, "en", false); }
+--- src/ui/total.ts
+import type { Cart } from "../models/cart";
+import { formatMoney } from "../util/money";
+import { fetchOrders } from "../api/orders";
+
+export function cartTotal(items: { price: number }[]) {
+  let sum = 0;
+  for (const it of items) {
+    if (it.price > 0) sum += it.price;
+  }
+  return sum;
+}
+
+export function showTotal(cart: Cart) {
+  fetchOrders("me");
+  return formatMoney(cartTotal(cart.lines), "usd", 2, true, "en", false);
+}
+--- src/ui/theme.ts
+export function darkMode(on: boolean) { return on ? "dark" : "light"; }
+--- src/api/orders.ts
+import { insertOrder } from "../db/orders";
+import type { User } from "../models/user";
+
+export function fetchOrders(user: string) {
+  return insertOrder(user);
+}
+
+export function cancelOrder(user: User) {
+  return user.id;
+}
+
+export function onlyTested() {
+  return 1;
+}
+
+function hidden() {
+  return 2;
+}
+
+export const all = [hidden];
+--- src/billing/charge.ts
+import { insertOrder } from "../db/orders";
+
+// TODO: retry when the bank is down
+export async function chargeCard(card: string, amount: number) {
+  const r = await fetch("https://bank.example/charge?" + card + amount);
+  return r.ok;
+}
+
+export async function handlePayment(card: string) {
+  const ok = await chargeCard(card, 10);
+  if (ok) record(card);
+  return ok;
+}
+
+function record(id: string) {
+  // TODO: say who paid
+  // keep this short
+  insertOrder(id);
+}
+
+export async function refund(card: string) {
+  return chargeCard(card, -10);
+}
+--- src/auth/login.ts
+export function login(name: string) {
+  return check(name, 3);
+}
+
+function check(name: string, tries: number): boolean {
+  if (tries === 0) return false;
+  return retry(name, tries);
+}
+
+function retry(name: string, tries: number): boolean {
+  return check(name, tries - 1);
+}
+
+export function countDown(n: number): number {
+  return n === 0 ? 0 : countDown(n - 1);
+}
+--- src/auth/session.ts
+export function openSession(user: string) {
+  return "s-" + user;
+}
+--- src/payments/pay.ts
+export function payStep(x: number) {
+  return x + 3;
+}
+--- src/payments/bank.ts
+export function bankStep(x: number) {
+  return x + 4;
+}
+--- src/payments/fees.ts
+export function feesStep(x: number) {
+  return x + 4;
+}
+--- src/payments/audit.ts
+export function auditStep(x: number) {
+  return x + 5;
+}
+--- src/main.ts
+import { parseConfig } from "./config";
+import { handlePayment } from "./billing/charge";
+import { login } from "./auth/login";
+import { openPool } from "./db/client";
+import { dropOrder } from "./db/orders";
+
+export function main() {
+  const c = parseConfig("{}");
+  openPool(c.port);
+  dropOrder("1");
+  login("ana");
+  return handlePayment("4242");
+}
+
+main();
+--- src/api/orders.test.ts
+import { fetchOrders, onlyTested } from "./orders";
+import { OrderRepository } from "../db/repository";
+
+function build() {
+  return new OrderRepository();
+}
+
+test("orders", () => {
+  fetchOrders("a");
+  onlyTested();
+  build().save("x");
+  JSON.parse("{}");
+});
+=== Bob | 390 | Name the first release | v1.0
+--- CHANGELOG.md
+1.0
+=== Bob | 380 | Tune payments 0 | 
++++ src/payments/pay.ts
++++ src/payments/bank.ts
++++ src/payments/fees.ts
+=== Bob | 379 | Tune payments 1 | 
++++ src/payments/pay.ts
++++ src/payments/bank.ts
++++ src/payments/fees.ts
+=== Bob | 378 | Tune payments 2 | 
++++ src/payments/pay.ts
++++ src/payments/bank.ts
++++ src/payments/fees.ts
+=== Bob | 377 | Tune payments 3 | 
++++ src/payments/pay.ts
++++ src/payments/bank.ts
++++ src/payments/fees.ts
+=== Ana | 375 | Fix rounding of totals | 
++++ src/util/money.ts
+=== Ana | 200 | Fix crash 0 in totals | 
++++ src/util/money.ts
++++ src/ui/total.ts
+=== Ana | 190 | Fix crash 1 in totals | 
++++ src/util/money.ts
++++ src/ui/total.ts
+=== Ana | 180 | Fix crash 2 in totals | 
++++ src/util/money.ts
++++ src/ui/total.ts
+=== Ana | 170 | Fix crash 3 in totals | 
++++ src/util/money.ts
++++ src/ui/total.ts
+=== Ana | 160 | Fix crash 4 in totals | 
++++ src/util/money.ts
+=== Bob | 145 | Router and models | v2.0
+--- src/server/routes.ts
+import { db } from "../db/client";
+import { remember } from "../cache/client";
+import { showTotal } from "../ui/total";
+import { refund } from "../billing/charge";
+
+declare const router: any;
+
+function syncAll(ids: string[]) {
+  for (const id of ids) {
+    fetch("/sync/" + id);
+  }
+  remember("last", ids[0]);
+}
+
+function readOne(id: string) {
+  fetch("/one/" + id);
+  return db.query("select " + id);
+}
+
+function pollForever() {
+  while (true) {
+    fetch("/poll");
+  }
+}
+
+router.post("/sync", syncAll);
+router.get("/one", readOne);
+export const extra = [showTotal, refund, pollForever];
+--- src/server/jobs.ts
+import { Job } from "./queue";
+import { chargeCard } from "../billing/charge";
+import { insertOrder } from "../db/orders";
+
+export async function flush(jobs: Job[]) {
+  for (const job of jobs) {
+    await job.save();
+  }
+  const first = jobs[0];
+  await first.save();
+}
+
+export async function settle(id: string) {
+  await chargeCard(id, 1);
+  insertOrder(id);
+}
+--- src/server/queue.ts
+import { flush } from "./jobs";
+
+export class Job {
+  async save() { return true; }
+}
+
+export function drain() {
+  return flush([new Job()]);
+}
+--- src/server/jobs.test.ts
+import { drain } from "./queue";
+
+test("drain", async () => {
+  drain();
+  for (const j of []) await (j as any).save();
+});
+--- src/admin/panel.ts
+import { darkMode } from "../ui/theme";
+
+export function panel() { return darkMode(true); }
+--- src/ui/admin.ts
+import { panel } from "../admin/panel";
+
+export function adminLink() { return panel(); }
+=== Cleo | 120 | Payment texts 0 | 
++++ src/payments/pay.ts
+=== Cleo | 119 | Payment texts 1 | 
++++ src/payments/bank.ts
+=== Cleo | 118 | Payment texts 2 | 
++++ src/payments/fees.ts
+=== Cleo | 117 | Payment texts 3 | 
++++ src/payments/pay.ts
+=== Cleo | 116 | Payment texts 4 | 
++++ src/payments/bank.ts
+=== Cleo | 115 | Payment texts 5 | 
++++ src/payments/fees.ts
+=== Cleo | 114 | Payment texts 6 | 
++++ src/payments/pay.ts
+=== Cleo | 113 | Payment texts 7 | 
++++ src/payments/bank.ts
+=== Cleo | 112 | Payment texts 8 | 
++++ src/payments/fees.ts
+=== Cleo | 111 | Payment texts 9 | 
++++ src/payments/pay.ts
+=== Cleo | 110 | Payment texts 10 | 
++++ src/payments/bank.ts
+=== Dan | 105 | Audit rules 0 | 
++++ src/payments/audit.ts
+=== Dan | 104 | Audit rules 1 | 
++++ src/payments/audit.ts
+=== Dan | 103 | Audit rules 2 | 
++++ src/payments/audit.ts
+=== Dan | 102 | Audit rules 3 | 
++++ src/payments/audit.ts
+=== Dan | 101 | Audit rules 4 | 
++++ src/payments/audit.ts
+=== Dan | 100 | Audit rules 5 | 
++++ src/payments/audit.ts
+=== Dan | 99 | Audit rules 6 | 
++++ src/payments/audit.ts
+=== Dan | 98 | Audit rules 7 | 
++++ src/payments/audit.ts
+=== Dan | 97 | Audit rules 8 | 
++++ src/payments/audit.ts
+=== Dan | 96 | Audit rules 9 | 
++++ src/payments/audit.ts
+=== Dan | 95 | Audit rules 10 | 
++++ src/payments/audit.ts
+=== Dan | 94 | Audit rules 11 | 
++++ src/payments/audit.ts
+=== Ana | 60 | Session length 0 | 
++++ src/auth/session.ts
+=== Ana | 50 | Session length 1 | 
++++ src/auth/session.ts
++++ src/auth/login.ts
+=== Cleo | 40 | Session length 2 | 
++++ src/auth/session.ts
+=== Bob | 20 | Price rules | main
+--- src/util/rules.ts
+export function priceRule(k: string, a: number) {
+  if (k === "0") {
+    a += 0;
+  }
+  if (k === "1") {
+    a += 1;
+  }
+  if (k === "2") {
+    a += 2;
+  }
+  if (k === "3") {
+    a += 3;
+  }
+  if (k === "4") {
+    a += 4;
+  }
+  if (k === "5") {
+    a += 5;
+  }
+  if (k === "6") {
+    a += 6;
+  }
+  if (k === "7") {
+    a += 7;
+  }
+  if (k === "8") {
+    a += 8;
+  }
+  if (k === "9") {
+    a += 9;
+  }
+  if (k === "10") {
+    a += 10;
+  }
+  if (k === "11") {
+    a += 11;
+  }
+  if (k === "12") {
+    a += 12;
+  }
+  if (k === "13") {
+    a += 13;
+  }
+  if (k === "14") {
+    a += 14;
+  }
+  if (k === "15") {
+    a += 15;
+  }
+  if (k === "16") {
+    a += 16;
+  }
+  if (k === "17") {
+    a += 17;
+  }
+  return a;
+}
+
+export function taxRule(k: string, a: number) {
+  if (k === "0") {
+    a += 0;
+  }
+  if (k === "1") {
+    a += 1;
+  }
+  if (k === "2") {
+    a += 2;
+  }
+  if (k === "3") {
+    a += 3;
+  }
+  if (k === "4") {
+    a += 4;
+  }
+  if (k === "5") {
+    a += 5;
+  }
+  if (k === "6") {
+    a += 6;
+  }
+  if (k === "7") {
+    a += 7;
+  }
+  if (k === "8") {
+    a += 8;
+  }
+  if (k === "9") {
+    a += 9;
+  }
+  if (k === "10") {
+    a += 10;
+  }
+  if (k === "11") {
+    a += 11;
+  }
+  return a;
+}
+
+export function shipRule(k: string, a: number) {
+  if (k === "0") {
+    a += 0;
+  }
+  if (k === "1") {
+    a += 1;
+  }
+  if (k === "2") {
+    a += 2;
+  }
+  if (k === "3") {
+    a += 3;
+  }
+  if (k === "4") {
+    a += 4;
+  }
+  if (k === "5") {
+    a += 5;
+  }
+  if (k === "6") {
+    a += 6;
+  }
+  if (k === "7") {
+    a += 7;
+  }
+  if (k === "8") {
+    a += 8;
+  }
+  if (k === "9") {
+    a += 9;
+  }
+  if (k === "10") {
+    a += 10;
+  }
+  if (k === "11") {
+    a += 11;
+  }
+  if (k === "12") {
+    a += 12;
+  }
+  if (k === "13") {
+    a += 13;
+  }
+  if (k === "14") {
+    a += 14;
+  }
+  if (k === "15") {
+    a += 15;
+  }
+  if (k === "16") {
+    a += 16;
+  }
+  if (k === "17") {
+    a += 17;
+  }
+  if (k === "18") {
+    a += 18;
+  }
+  if (k === "19") {
+    a += 19;
+  }
+  if (k === "20") {
+    a += 20;
+  }
+  if (k === "21") {
+    a += 21;
+  }
+  // a hack until the carrier answers
+  return a;
+}
+
+// another hack, but outside
+=== Ana | 3 | Tax by region; drop the pool | 
+--- src/util/rules.ts
+export function priceRule(k: string, a: number) {
+  if (k === "0") {
+    a += 0;
+  }
+  if (k === "1") {
+    a += 1;
+  }
+  if (k === "2") {
+    a += 2;
+  }
+  if (k === "3") {
+    a += 3;
+  }
+  if (k === "4") {
+    a += 4;
+  }
+  if (k === "5") {
+    a += 5;
+  }
+  if (k === "6") {
+    a += 6;
+  }
+  if (k === "7") {
+    a += 7;
+  }
+  if (k === "8") {
+    a += 8;
+  }
+  if (k === "9") {
+    a += 9;
+  }
+  if (k === "10") {
+    a += 10;
+  }
+  if (k === "11") {
+    a += 11;
+  }
+  if (k === "12") {
+    a += 12;
+  }
+  if (k === "13") {
+    a += 13;
+  }
+  if (k === "14") {
+    a += 14;
+  }
+  if (k === "15") {
+    a += 15;
+  }
+  if (k === "16") {
+    a += 16;
+  }
+  if (k === "17") {
+    a += 17;
+  }
+  return a;
+}
+
+export function taxRule(k: string, a: number) {
+  if (k === "0") {
+    a += 0;
+  }
+  if (k === "1") {
+    a += 1;
+  }
+  if (k === "2") {
+    a += 2;
+  }
+  if (k === "3") {
+    a += 3;
+  }
+  if (k === "4") {
+    a += 4;
+  }
+  if (k === "5") {
+    a += 5;
+  }
+  if (k === "6") {
+    a += 6;
+  }
+  if (k === "7") {
+    a += 7;
+  }
+  if (k === "8") {
+    a += 8;
+  }
+  if (k === "9") {
+    a += 9;
+  }
+  if (k === "10") {
+    a += 10;
+  }
+  if (k === "11") {
+    a += 11;
+  }
+  if (k === "12") {
+    a += 12;
+  }
+  if (k === "13") {
+    a += 13;
+  }
+  if (k === "14") {
+    a += 14;
+  }
+  if (k === "15") {
+    a += 15;
+  }
+  if (k === "16") {
+    a += 16;
+  }
+  return a;
+}
+
+export function shipRule(k: string, a: number) {
+  if (k === "0") {
+    a += 0;
+  }
+  if (k === "1") {
+    a += 1;
+  }
+  if (k === "2") {
+    a += 2;
+  }
+  if (k === "3") {
+    a += 3;
+  }
+  if (k === "4") {
+    a += 4;
+  }
+  if (k === "5") {
+    a += 5;
+  }
+  if (k === "6") {
+    a += 6;
+  }
+  if (k === "7") {
+    a += 7;
+  }
+  if (k === "8") {
+    a += 8;
+  }
+  if (k === "9") {
+    a += 9;
+  }
+  if (k === "10") {
+    a += 10;
+  }
+  if (k === "11") {
+    a += 11;
+  }
+  if (k === "12") {
+    a += 12;
+  }
+  if (k === "13") {
+    a += 13;
+  }
+  if (k === "14") {
+    a += 14;
+  }
+  if (k === "15") {
+    a += 15;
+  }
+  if (k === "16") {
+    a += 16;
+  }
+  if (k === "17") {
+    a += 17;
+  }
+  if (k === "18") {
+    a += 18;
+  }
+  if (k === "19") {
+    a += 19;
+  }
+  if (k === "20") {
+    a += 20;
+  }
+  if (k === "21") {
+    a += 21;
+  }
+  // a hack until the carrier answers
+  return a;
+}
+
+// another hack, but outside
+--- src/cache/client.ts
+const store = new Map<string, string>();
+
+export function remember(key: string, value: string, ttl = 60) {
+  store.set(key, value + ttl);
+}
+
+export function recall(key: string) {
+  return store.get(key);
+}
+--- src/api/orders.ts
+import { insertOrder } from "../db/orders";
+import type { User } from "../models/user";
+
+export function fetchOrders(user: string) {
+  return insertOrder(user.trim());
+}
+
+export function cancelOrder(user: User) {
+  return user.id;
+}
+
+export function onlyTested() {
+  return 1;
+}
+
+function hidden() {
+  return 2;
+}
+
+export const all = [hidden];
+--- src/main.ts
+import { parseConfig } from "./config";
+import { handlePayment } from "./billing/charge";
+import { login } from "./auth/login";
+import { roundAll } from "./util/round";
+
+export function main() {
+  parseConfig("{}");
+  roundAll([1]);
+  login("ana");
+  return handlePayment("4242");
+}
+
+main();
+--- src/util/round.ts
+import { legacyRound } from "./money";
+
+export function roundAll(xs: number[]) {
+  return xs.map((x) => legacyRound(x));
+}

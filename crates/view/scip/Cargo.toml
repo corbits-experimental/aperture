@@ -1,0 +1,12 @@
+[package]
+name = "aperture-view-scip"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+aperture-module-api.workspace = true
+rustc-hash.workspace = true
+scip = "0.10"
+protobuf = "3.7"

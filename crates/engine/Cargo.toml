@@ -1,0 +1,23 @@
+[package]
+name = "aperture-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+aperture-store-api.workspace = true
+aperture-module-api.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rayon.workspace = true
+bytemuck.workspace = true
+tracing.workspace = true
+rustc-hash.workspace = true
+regex.workspace = true
+postcard.workspace = true
+globset.workspace = true
+ignore = "0.4"
+grep-searcher = "0.1"
+grep-regex = "0.1"
+grep-matcher = "0.1"

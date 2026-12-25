@@ -1,0 +1,33 @@
+=== go.mod
+module example.com/shop
+=== store/store.go
+package store
+type Base struct { Name string }
+func (b *Base) Open() error { return nil }
+type Item struct { Price, Count int }
+type Store struct { *Base; items map[string]*Item }
+type Reader interface { Read() *Item }
+func New() (*Store, error) { return &Store{Base: &Base{Name: "a"}, items: nil}, nil } //> Name=store/store.go items=store/store.go
+func (s *Store) All() []*Item { return nil }
+=== app/main.go
+package main
+import (
+	"errors"
+	st "example.com/shop/store"
+)
+type named struct { st.Reader; size int }
+func run(n named, x any) {
+	s, err := st.New() //> New=store/store.go
+	_ = errors.New("x") //> New=-
+	s.Open() //> Open=store/store.go
+	s.Name = "b" //> Name=store/store.go
+	for _, i := range s.All() { i.Price++ } //> All=store/store.go Price=store/store.go
+	n.Read().Count = 1 //> Read=store/store.go Count=store/store.go
+	d := new(st.Item)
+	d.Count = 2 //> Count=store/store.go
+	switch v := x.(type) {
+	case *st.Item: v.Price = 1 //> Price=store/store.go
+	}
+	_ = []st.Item{{Price: 1}} //> Price=store/store.go
+	_ = err
+}

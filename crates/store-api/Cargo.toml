@@ -1,0 +1,10 @@
+[package]
+name = "aperture-store-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,202 @@
+# The questions of `trial.txt` in the words of an earlier language, in which
+# most things could be said in several ways.
+
+@ 1. functions named parseConfig
+find functions where name = "parseConfig"
+
+@ 2. exported functions in src/api
+find functions where exported and in "src/api"
+
+@ 3. files that import a file
+find importers of "src/db/client.ts"
+
+@ 4. direct callers
+find callers of "chargeCard"
+
+@ 5. TODO comments
+find comments where text like "*TODO*" and in "src/billing"
+
+@ 6. JSON.parse outside tests
+find `JSON.parse($$$)` where not is_test
+
+@ 7. complex and long
+find functions where lines > 50 sort by complexity limit 20 show name, complexity
+
+@ 8. exported and unused
+find functions f where exported and no users of f and not in "src/payments" and not in "src/ui/labels.ts" show f.qname
+
+@ 9. directories with most functions
+find functions group by directory sort by count limit 3 show directory, count
+
+@ 10. many parameters, many callers
+find functions f where parameters > 5 and count(callers of f) >= 10
+
+@ 11. implementations that no test reaches
+find implementations of "Repository" where not reached by tests
+
+@ 12. JSON.parse outside try
+find `JSON.parse($$$)` where not inside tries
+
+@ 13. what a function ends up calling
+find functions where in "src/db" and reached by "handlePayment"
+
+@ 14. indirect dependence
+find files f where in "src/ui" and some (all imports of f and (files where in "src/db"))
+
+@ 15. changed and untested
+find functions where changed since main and not reached by tests
+
+@ 16. changed signatures, callers left alone
+find functions f, callers of f c where f signature changed since main and not c.file changed since main
+
+@ 17. who changed a directory lately
+find commits of "src/auth" where date >= 90 days ago group by author
+
+@ 18. files with many fixes
+find files f where count(commits of f where is_fix and date >= 330 days ago) >= 5
+show f, count(commits of f where is_fix and date >= 330 days ago)
+
+@ 19. handlers that fetch in a loop
+define handlers = $H of `router.$_($_, $H)`
+find `fetch($$$)` where inside loops and inside (functions where reached by handlers)
+
+@ 20. same shape elsewhere
+find functions a, functions b where a.shape = b.shape and a.directory < b.directory and a.lines > 3
+
+@ 21. directories that import each other
+find directories a, directories b where a imports b and b imports a and a.path < b.path
+
+@ 22. callers from outside, zeros too
+find functions f where exported and in "src/api"
+show f.name, count(callers of f where not in "src/api")
+
+@ 23. grown complex
+find functions where complexity > 15 and complexity at main <= 15
+
+@ 24. calls itself through another
+find functions f where some ((all callees of f except f) and all callers of f)
+
+@ 25. request data in a query
+find data path from `req.query.$_` to $SQL of `db.query($SQL, $$$)` avoiding `escape($$$)`
+
+@ 26. lock without unlock
+find `$L.lock()` where some execution path to exit avoiding `$L.unlock()`
+
+@ 27. used before the check for null
+find `$X = findUser($$$)` c where some execution path from c to `$X.$_` avoiding `$X == null`
+
+@ 28. environment in logs
+find data path from `process.env.$_` to $A of `logger.$_($A)` where changed since main
+
+@ 29. new flows
+find data path from `req.body` to $C of `exec($C, $$$)` new since main
+
+@ 30. fetch within a transaction
+find `db.begin()` b, `db.commit()` c where some execution path from b to `fetch($$$)` avoiding c
+
+@ 31. types used only at home
+find types t where in "src/models" and no (users of t where file != t.file)
+
+@ 32. hacks in complex functions
+find comments where text like "*hack*" and inside (functions where complexity > 20)
+
+@ 33. files that import both
+find files where imports "src/db/client.ts" and imports "src/cache/client.ts"
+
+@ 34. untested by directory
+find functions where exported and not reached by tests group by directory sort by count limit 2
+
+@ 35. called only by tests
+find functions f where in "src/api" and not is_test and some callers of f and no (callers of f where not is_test)
+
+@ 36. commits without ownership
+find people p
+where count(commits of p where date >= 200 days ago and touches "src/payments") > 10 and no (files where in "src/payments" and owned by p)
+
+@ 37. saving in a loop
+find `await $X.save()` where inside loops and not is_test
+
+@ 38. reaches both
+find functions where reaches (function of `db.query($$$)`) and reaches (function of `fetch($$$)`)
+
+@ 39. files that use what changed
+find functions f where exported and changed since v2.0 sort by count(file of users of f), name up show f.name, count(file of users of f)
+
+@ 40. no longer reached
+find functions where reached by "main" gone since v1.0
+
+@ 41. parameters that reach the disk
+find data path from (parameters of (functions where exported)) to $P of `fs.readFile($P, $$$)` avoiding `path.basename($$$)`
+
+@ 42. opened, never closed
+find `$H = openFile($$$)` where some execution path to exit avoiding `$H.close($$$)`
+
+@ 43. saved before it is validated
+find `save($X)` s where some execution path from entry to s avoiding `validate($X)`
+
+@ 44. legacy calls in new functions
+find calls where name like "legacy*" and inside (functions where added since main)
+
+@ 45. secrets in answers
+find data path from `process.env.$NAME` to $X of `res.send($X)`
+
+@ a path, shown
+find call path from "main" to "insertOrder"
+
+@ a path that must avoid its only way
+find call path from "main" to "insertOrder" avoiding "record"
+
+@ an old version
+find callers of "dropOrder" at v1.0
+
+@ new since
+find functions where in "src/util" new since v2.0 show name
+
+@ a definition through itself
+define inner = "handlePayment" or callees of inner
+find inner where in "src/db"
+
+@ groups, sums and conditions on them
+find functions where in "src/util" group by path having sum(lines) > 100 show path, count, max(complexity)
+
+@ parts of code
+find $K of `store.set($K, $V)` show text, function of `store.set($K, $V)`
+
+@ what calls lead to
+find callees of (calls where in "src/admin")
+
+@ all code in a file counts, also in its functions
+find files where not is_test and calls "handlePayment"
+
+@ and from the other side
+find functions where called by "src/billing/charge.ts"
+
+@ a file reaches what its functions reach
+find files x where x reaches "writeRow" and x in "src/billing"
+
+@ what a file's functions reach
+find functions f where f reached by "src/billing/charge.ts" and in "src/db"
+
+@ but a caller that is a file is only the code outside its functions
+find callers of "handlePayment" where not is_test
+
+@ code that has other code
+find functions where has `db.query($$$)`
+
+@ no path
+find functions f where in "src/db" and no call path from "main" to f and not is_test
+
+@ another thing of the same kind
+find functions f, functions g where f calls g and g reaches f and g != f show f
+
+@ a name before its relation
+find callers c of "chargeCard" where c.exported show c
+
+@ a version by its age
+find callers of "dropOrder" at 30 days ago
+
+@ files that use what only their functions use
+find files where uses "remember" and not is_test
+
+@ what kind of thing a row is
+find callers of "chargeCard" show name, path, kind

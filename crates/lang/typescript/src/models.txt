@@ -1,0 +1,110 @@
+# Text
+$S.trim(): $S -> result
+$S.trimStart(): $S -> result
+$S.trimEnd(): $S -> result
+$S.toLowerCase(): $S -> result
+$S.toUpperCase(): $S -> result
+$S.normalize($_): $S -> result
+$S.toString($_): $S -> result
+$S.substring($_, $_): $S[?] -> result
+$S.substr($_, $_): $S[?] -> result
+$S.charAt($_): $S[?] -> result
+$S.repeat($_): $S -> result
+$S.padStart($_, $P): $S -> result, $P -> result
+$S.padEnd($_, $P): $S -> result, $P -> result
+$S.split($_, $_): $S -> result[]
+$S.replace($_, $T): $S -> result, $T -> result, $T() -> result
+$S.replaceAll($_, $T): $S -> result, $T -> result, $T() -> result
+$S.match($_): $S[?] -> result[]
+$S.startsWith($_, $_): none
+$S.endsWith($_, $_): none
+$S.charCodeAt($_): none
+$S.localeCompare($_, $_, $_): none
+# Lists
+$L.push($$$X): $X -> $L[]
+$L.unshift($$$X): $X -> $L[]
+$L.pop(): $L[] -> result
+$L.shift(): $L[] -> result
+$L.join($S): $L[] -> result, $S -> result
+$L.slice($_, $_): $L -> result
+$L.map($F, $_): $L[] -> $F(1), $L -> $F(3), $F() -> result[]
+$L.flatMap($F, $_): $L[] -> $F(1), $L -> $F(3), $F()[] -> result[]
+$L.filter($F, $_): $L[] -> $F(1), $L -> $F(3), $L -> result
+$L.forEach($F, $_): $L[] -> $F(1), $L -> $F(3)
+$L.some($F, $_): $L[] -> $F(1), $L -> $F(3)
+$L.every($F, $_): $L[] -> $F(1), $L -> $F(3)
+$L.find($F, $_): $L[] -> $F(1), $L[?] -> result
+$L.findLast($F, $_): $L[] -> $F(1), $L[?] -> result
+$L.findIndex($F, $_): $L[] -> $F(1)
+$L.reduce($F, $I): $L[] -> $F(2), $I -> $F(1), $F() -> $F(1), $I -> result, $F() -> result
+$L.includes($_, $_): none
+$L.indexOf($_, $_): none
+$L.lastIndexOf($_, $_): none
+Array.isArray($_): none
+Array.from($X, $F): $X[] -> result[], $X[] -> $F(1), $F() -> result[]
+Array.of($$$X): $X -> result[#]
+$L.sort($_): $L -> result
+$L.toSorted($_): $L -> result
+$L.reverse(): $L -> result
+$L.concat($$$X): $L -> result, $X -> result, $X[] -> result[]
+$L.fill($X): $X -> result[], $X -> $L[]
+$L.at($_): $L[?] -> result
+# Maps and sets
+Map($L): pairs $L -> result
+Object.fromEntries($L): pairs $L -> result
+$M.get($K): $M[$K] -> result
+$M.set($K, $V): none -> $M[$K], $V -> $M[$K], $M -> result
+$M.has($_): none
+$M.delete($K): none -> $M[$K]
+$M.clear(): none -> $M
+$M.add($X): $X -> $M[], $M -> result
+$M.keys(): none
+$M.values(): $M[] -> result[]
+# Promises
+$P.then($F, $E): $P -> $F(1), $F() -> result, $E() -> result
+$P.catch($E): $P -> result, $E() -> result
+$P.finally($_): $P -> result
+Promise.resolve($X): $X -> result
+Promise.all($L): $L -> result
+Promise.allSettled($L): $L[] -> result[][]
+Promise.race($L): $L[?] -> result
+Promise.any($L): $L[?] -> result
+# Values and objects
+String($X): $X[**] -> result
+Number($X): $X -> result
+Boolean($X): none
+BigInt($X): $X -> result
+parseInt($X, $_): $X -> result
+parseFloat($X): $X -> result
+isNaN($_): none
+Number.isInteger($_): none
+Number.isFinite($_): none
+Number.isNaN($_): none
+Object.keys($_): none
+Object.values($O): $O[] -> result[]
+Object.entries($O): $O[] -> result[][1]
+Object.freeze($O): $O => result
+JSON.stringify($X, $_, $_): $X -> result
+JSON.parse($S, $_): $S -> result
+structuredClone($X): $X -> result
+encodeURIComponent($S): $S -> result
+encodeURI($S): $S -> result
+decodeURIComponent($S): $S -> result
+decodeURI($S): $S -> result
+# Nothing comes back
+console.log($$$_): none
+console.info($$$_): none
+console.warn($$$_): none
+console.error($$$_): none
+console.debug($$$_): none
+clearTimeout($_): none
+clearInterval($_): none
+# Node
+path.join($$$X): $X -> result
+path.resolve($$$X): $X -> result
+path.normalize($X): $X -> result
+path.basename($X, $_): $X[?] -> result
+path.dirname($X): $X[?] -> result
+path.extname($X): $X[?] -> result
+# Functions
+$F.bind($T, $$$X): $T.$F($$$X) -> result

@@ -1,0 +1,14 @@
+[package]
+name = "aperture-store-duckdb"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+aperture-store-api.workspace = true
+duckdb = { version = "1", features = ["bundled"] }
+
+[dev-dependencies]
+aperture-testkit.workspace = true
+tempfile.workspace = true

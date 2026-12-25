@@ -1,0 +1,13 @@
+[package]
+name = "aperture-watch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+aperture-module-api.workspace = true
+notify = "9"
+
+[dev-dependencies]
+tempfile.workspace = true

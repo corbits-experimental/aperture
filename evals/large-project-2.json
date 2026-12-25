@@ -1,0 +1,530 @@
+{
+ "name": "large-project-2",
+ "description": "20 questions about corbits-builder, answers worked out without Aperture. `loose` marks a question for which more than one answer is right; the exact comparison accepts only the first.",
+ "cases": [
+  {
+   "id": "large-project-2-01",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhere is the function `against` defined? Answer with `path:line`. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "apps/server/src/projects/app-folder.ts:325"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-02",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich files import `packages/plugin-ui/src/comment-layer.tsx` directly? Answer with paths. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "apps/web/src/pages/workspace/design/device-preview.test.tsx",
+      "apps/web/src/pages/workspace/design/device-preview.tsx",
+      "apps/web/src/pages/workspace/pane/ready-document.tsx",
+      "apps/web/src/pages/workspace/screens/comment-layer.stories.tsx",
+      "plugins/designer/src/aesthetic/scorecard.tsx",
+      "plugins/designer/src/aesthetic/trait-card.tsx",
+      "plugins/designer/src/review/opened.tsx"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-03",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich functions outside test files directly call `Fault` from `plugins/stakeholder-approvals/src/notes.tsx`? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "Deck",
+      "PickReviewers",
+      "Responses",
+      "SignOffScreen"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-04",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich functions in `apps/web`, outside test files, are longer than 250 lines? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "useDictation"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-05",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich functions and methods in `packages` and `plugins`, outside test files, take more than 4 parameters? Arrow functions that are values of an object's keys do not count. Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "addBlocks",
+      "addFreeElement",
+      "buildGoogleBody",
+      "call",
+      "callExaTool",
+      "callOnce",
+      "constructor",
+      "finish",
+      "formatLookResult",
+      "lacking",
+      "listRuns",
+      "publishTo",
+      "query",
+      "renderBlock",
+      "resolveContainerHostPath",
+      "restoreArrowFocus",
+      "runSignInAttempt",
+      "shipped",
+      "stillUp",
+      "uploadScript",
+      "workflowHttpMessage"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-06",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich exported functions in `apps/web/src` (defined outside test files) does nothing in the project use? Importing or re-exporting one is not a use; a use in its own file or in a test is. Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "clock",
+      "documentsForPane",
+      "useRailOpen"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-07",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich exported functions in `apps/server/src/projects` (defined outside test files) are used, but only in test files? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "assertStateMachineInvariants",
+      "attachRunEndInvariant",
+      "openTestSession",
+      "runMbtStep"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-08",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich functions in `apps`, outside test files, call themselves directly? A call from an unnamed function or an object's method inside the function counts as its own. Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "ChecklistRow",
+      "FileItem",
+      "adapter",
+      "connect",
+      "countItems",
+      "ensureDrive",
+      "expandPlanSteps",
+      "filled",
+      "json",
+      "launch",
+      "removeOthers",
+      "renewIn",
+      "visit",
+      "waitedScreen",
+      "walk"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-09",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich functions outside test files end up calling `LofiPageHeader`, directly or through other functions? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "DecideLayout",
+      "LofiCardsScreen",
+      "LofiSidebarListScreen",
+      "LofiTableScreen",
+      "LofiTopBarListScreen",
+      "recordsOptions"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-10",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich exported functions in `apps/server/src/auth` and `apps/server/src/credentials`, outside test files, existed at tag `v0.4.0` in the same file and have different parameters or a different written return type now? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "refuse",
+      "writeSshConfig"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-11",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich exported functions below `apps/web/src/queries`, outside test files, are new in their file since tag `v0.4.0`? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "appFolderInspectionQuery",
+      "defaultIsolation",
+      "projectArtifactsQuery",
+      "useAppFolders",
+      "useServerFeatures"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-12",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nHow many commits, merges left out, did each person make that touched `packages/ai` since 2026-11-15 (UTC)? Answer with `author name=count`, names as Git gives them. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "Sawyer Cutler=1",
+      "Sawyer=22",
+      "etodanik=1"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-13",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich 3 files (that still exist) were touched by the most commits since 2026-11-01 (UTC) whose message starts with `refactor` or `Refactor`, merges left out, and by how many? Count commits that touched the file's present path; do not follow renames. Answer with `path=count`. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      ".dependency-cruiser.cjs=13",
+      "apps/web/src/config.ts=24",
+      "packages/plugin/src/index.ts=15"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-14",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich top-level functions exist in two or more files of `apps/web`, outside test files, with the same name and the same body? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "escapeRegExp",
+      "rejectionText"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-15",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich functions of this project does the method `run` in `packages/ai/src/search.ts` (line 137) call directly? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "boundedInt",
+      "callExaTool"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-16",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich files outside test files mention the type `PublishKeep`, apart from importing or re-exporting it? The constant of the same name counts as well, and so does the file that declares them. Answer with paths. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "packages/publish-contract/src/publish.ts",
+      "plugins/cloudflare/src/account/definition.ts",
+      "plugins/cloudflare/src/cloudflare.ts",
+      "plugins/publish/src/confirm/definition.ts",
+      "plugins/publish/src/published/state.ts",
+      "plugins/publish/src/removal.ts"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-17",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich 4 functions of the project are called from the most different files, test files left out (calls outside any function do not count; rendering a component is calling it), and from how many? A call in an unnamed function that is not inside a named one counts as outside any function. Answer with `name=count`. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "Button=26",
+      "json=16",
+      "refuse=18",
+      "workspaceTenantId=21"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-18",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nIn which files of `apps/web/src`, outside test files, is there a `catch` block with no statements in it? Answer with paths. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "apps/web/src/api/dictation.ts",
+      "apps/web/src/lib/use-notifications.ts",
+      "apps/web/src/pages/model-setup.model.ts",
+      "apps/web/src/pages/settings/secrets.model.ts",
+      "apps/web/src/pages/workspace/room/room.model.ts",
+      "apps/web/src/pages/workspace/sidebar/rail-setting.ts"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-19",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nWhich files does no file of the project import, among the `.ts` and `.tsx` files below `apps/web/src`, test files left out? Imports by test files count. Answer with paths. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "apps/web/src/lib/build-version.d.ts",
+      "apps/web/src/main.tsx"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "large-project-2-20",
+   "head_sha": "b01c3d55d343a34a5cbf0d746a582de5bbf44356",
+   "trials": 3,
+   "tags": [
+    "query"
+   ],
+   "input": "Test files here are those with `.test.`, `.stories.`, `.testing.`, `.fixtures.` or `.tear.` in their name, and all files below a directory called `test` or `fixtures`.\n\nOf the functions outside test files that call `requireWorkspaceChange` from `apps/server/src/auth/auth.ts` directly, which are longer than 40 lines? Answer with names. Write {\"answer\": [...]} to the file named by $CEVAL_OUTPUT_FILE, as a list of strings sorted by code point, each once; {\"answer\": null} if you cannot tell.",
+   "assertions": [
+    {
+     "kind": "exit_code",
+     "expected": 0
+    },
+    {
+     "kind": "json_path_eq",
+     "path": "answer",
+     "expected": [
+      "importProjectResponse",
+      "mountDiagnostics",
+      "mountLogins",
+      "mountUserSecrets",
+      "mountVaultCatalog",
+      "mountVaultCredentials",
+      "mountVaultProviders"
+     ]
+    }
+   ]
+  }
+ ]
+}

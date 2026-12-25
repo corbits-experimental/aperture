@@ -1,0 +1,12 @@
+[package]
+name = "aperture-lang-go"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+aperture-module-api.workspace = true
+aperture-syntax-kit.workspace = true
+tree-sitter.workspace = true
+tree-sitter-go = "0.25"

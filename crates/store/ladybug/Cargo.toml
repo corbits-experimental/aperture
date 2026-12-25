@@ -1,0 +1,19 @@
+[package]
+name = "aperture-store-ladybug"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+aperture-store-api.workspace = true
+serde_json.workspace = true
+rustc-hash.workspace = true
+rayon.workspace = true
+lbug = { version = "=0.24.0", features = ["arrow"] }
+parquet = { version = "55", default-features = false, features = ["arrow"] }
+arrow = { version = "55", default-features = false, features = ["ffi"] }
+
+[dev-dependencies]
+aperture-testkit.workspace = true
+tempfile.workspace = true

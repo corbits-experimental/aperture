@@ -1,0 +1,59 @@
+# What the standard library's types hold and give back; see `library` in
+# `crates/module-api/src/lib.rs`.
+Dicts : Dict,dict,Mapping,MutableMapping,defaultdict,DefaultDict,OrderedDict
+Optional,Annotated,Final,ClassVar,Required,NotRequired,ReadOnly = 0
+Awaitable,Coroutine .? = 0
+List,list,Sequence,MutableSequence,Iterable,Iterator,Set,set,frozenset,FrozenSet,Collection,AbstractSet,deque,Deque,Generator,AsyncIterator,AsyncIterable .[] .[*] .pop .popleft = 0
+List,list,Set,set,deque,Deque .copy .union .difference .intersection = Self
+Dicts .[] = 0
+Dicts .[*] .get .pop .setdefault = 1
+Dicts .values = List<1>
+Dicts .keys = List<0>
+Dicts .items = List<(0,1)>
+Dict,dict,defaultdict,OrderedDict .copy = Self
+Type,type = 0
+List,list,Sequence,Iterable,Iterator,Set,set,deque .enumerate = List<(?,0)>
+# Names that so many things have that they tell nothing.
+- .Close .Error .Len .Lock .Read .String .Unlock .Write .abs .absolute .accept .acquire .acquire_lock .add .add_done_callback
+- .add_reader .add_signal_handler .add_writer .all .anchor .and_then .any .append .appendleft .apply .as_integer_ratio .as_mut
+- .as_posix .as_ref .as_str .as_uri .astimezone .at .at_eof .bind .bit_count .bit_length .block_size .borrow .borrow_mut .buffer
+- .c_contiguous .call .call_at .call_exception_handler .call_later .call_soon .call_soon_threadsafe .can_write_eof .cancel
+- .cancelled .cancelling .capitalize .casefold .cast .catch .center .chain .chmod .clear .clone .close .closed .cmp .collect
+- .combine .communicate .concat .conjugate .connect .connect_accepted_socket .connect_ex .connect_read_pipe .connect_write_pipe
+- .contains .contains_key .contiguous .copy .copy_into .count .create_connection .create_datagram_endpoint .create_future
+- .create_server .create_task .create_unix_connection .create_unix_server .ctime .cwd .daemon .date .day .days .debug .decode
+- .default .default_exception_handler .delete .denominator .detach .difference .difference_update .digest .digest_size .discard
+- .done .drain .drive .drop .dst .dup .elements .emit .empty .encode .encoding .end .endpos .endswith .entries .eq .err .error
+- .errors .every .exception .exec .exists .expand .expandtabs .expanduser .expect .extend .extendleft .f_contiguous .family
+- .feed_data .feed_eof .fileno .filter .finally .find .findIndex .findall .finditer .first .flags .flush .fmt .fold .forEach .format
+- .format_map .from .from_bytes .from_number .from_uri .fromhex .fromisocalendar .fromisoformat .fromkeys .fromordinal
+- .fromtimestamp .full .full_match .fullmatch .get .getName .get_context .get_coro .get_debug .get_exception_handler .get_extra_info
+- .get_inheritable .get_loop .get_name .get_nowait .get_stack .get_task_factory .getaddrinfo .getblocking .getbuffer .getnameinfo
+- .getpeername .getsockname .getsockopt .gettimeout .getvalue .glob .group .groupdict .groupindex .groups .hardlink_to .has .hash
+- .hex .hexdigest .home .hour .id .ident .imag .includes .index .indexOf .info .insert .intersection .intersection_update .into
+- .isDaemon .isSet .is_absolute .is_alive .is_block_device .is_char_device .is_closed .is_closing .is_dir .is_empty .is_fifo
+- .is_file .is_integer .is_junction .is_mount .is_none .is_relative_to .is_running .is_set .is_socket .is_some .is_symlink .isalnum
+- .isalpha .isascii .isatty .isdecimal .isdigit .isdisjoint .isidentifier .islower .isnumeric .isocalendar .isoformat .isoweekday
+- .isprintable .isspace .issubset .issuperset .istitle .isupper .items .itemsize .iter .iterdir .join .joinpath .keys .kill .last
+- .lastgroup .lastindex .lchmod .len .length .line_buffering .listen .ljust .lock .locked .locked_lock .log .lower .lstat .lstrip
+- .makefile .maketrans .map .match .max .maxlen .maxsize .microsecond .microseconds .min .minute .mkdir .mode .month .most_common
+- .move .move_into .move_to_end .name .native_id .nbytes .ndim .new .newlines .next .notify .notifyAll .notify_all .now .numerator
+- .obj .off .ok .on .once .open .or_else .owner .parent .parents .parser .partition .parts .pattern .peek .poll .pop .popitem
+- .popleft .pos .prefixmatch .print_stack .proto .push .put .put_nowait .qsize .raw .re .read .read1 .read_bytes .read_text
+- .readable .readexactly .readinto .readinto1 .readline .readlines .readlink .readonly .readuntil .real .reconfigure .recv
+- .recv_into .recvfrom .recvfrom_into .recvmsg .recvmsg_into .reduce .regs .reject .relative_to .release .release_lock .remove
+- .remove_done_callback .remove_reader .remove_signal_handler .remove_writer .removeprefix .removesuffix .rename .render .replace
+- .resize .resolution .resolve .result .rev .reverse .rfind .rglob .rindex .rjust .rmdir .root .rotate .rpartition .rsplit .rstrip
+- .run .run_forever .run_in_executor .run_until_complete .running .samefile .scanner .search .second .seconds .seek .seekable .send
+- .send_signal .sendall .sendfile .sendmsg .sendto .set .setDaemon .setName .set_debug .set_default_executor .set_exception
+- .set_exception_handler .set_inheritable .set_name .set_result .set_running_or_notify_cancel .set_task_factory .set_transport
+- .setblocking .setdefault .setsockopt .settimeout .shape .shift .shutdown .shutdown_asyncgens .shutdown_default_executor .size
+- .skip .slice .sock_accept .sock_connect .sock_recv .sock_recv_into .sock_recvfrom .sock_recvfrom_into .sock_sendall .sock_sendfile
+- .sock_sendto .some .sort .span .splice .split .splitlines .start .start_tls .startswith .stat .stem .stop .strftime .strides
+- .string .strip .strptime .sub .submit .subn .suboffsets .subprocess_exec .subprocess_shell .subtract .suffix .suffixes .swapcase
+- .symlink_to .symmetric_difference .symmetric_difference_update .take .take_bytes .task_done .tell .terminate .test .then .time
+- .timeout .timestamp .timetuple .timetz .title .toString .to_bytes .to_owned .to_string .tobytes .today .tolist .toordinal
+- .toreadonly .total .total_seconds .touch .translate .transport .trim .truncate .type .tzinfo .tzname .uncancel .union
+- .universal_newlines .unlink .unwrap .unwrap_or .update .upper .utcfromtimestamp .utcnow .utcoffset .utctimetuple .values .wait
+- .wait_closed .wait_for .walk .warn .weekday .with .with_name .with_segments .with_stem .with_suffix .writable .write .write_bytes
+- .write_eof .write_text .write_through .writelines .year .zfill .zip

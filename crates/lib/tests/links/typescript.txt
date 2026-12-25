@@ -1,0 +1,94 @@
+=== package.json
+{ "name": "root", "private": true, "workspaces": ["apps/*", "packages/*"] }
+=== packages/ui/package.json
+{ "name": "@repo/ui", "exports": { ".": { "types": "./dist/index.d.ts", "import": "./src/index.ts" }, "./button": "./src/parts/button.tsx", "./parts/*": { "import": { "default": "./src/parts/*.tsx" } }, "./hidden": null } }
+=== packages/ui/src/index.ts
+export * from "./parts/button.js";
+export * as parts from "./parts/card";
+export { Card as Panel } from "./parts/card";
+export { default as makeTheme } from "./theme";
+export type { Theme } from "./theme";
+=== packages/ui/src/theme.ts
+export type Theme = { name: string; colors: { main: string } };
+export default function make(): Theme { return { name: "a", colors: { main: "b" } }; }
+=== packages/ui/src/parts/card.tsx
+export class Card { title = "x"; open() { return this.title; } } //> title=packages/ui/src/parts/card.tsx
+=== packages/ui/src/parts/button.tsx
+export type ButtonProps = { label: string; onPress(): void };
+export function Button(p: ButtonProps) { p.onPress(); return p.label; } //> onPress=packages/ui/src/parts/button.tsx label=packages/ui/src/parts/button.tsx
+=== packages/core/package.json
+{ "name": "@repo/core", "main": "src/main.ts", "imports": { "#db": "./src/db.ts", "#x/*": "./src/*.ts" } }
+=== packages/core/src/main.ts
+import { connect } from "#db"; //> connect=packages/core/src/db.ts
+import { util } from "#x/util"; //> util=packages/core/src/util.ts
+export const { read, write } = connect(); //> connect=packages/core/src/db.ts
+export const db = connect();
+util(); //> util=packages/core/src/util.ts
+=== packages/core/src/util.ts
+export const util = () => 1;
+=== packages/core/src/db.ts
+export function connect() { return { read() { return 1; }, write() {} }; }
+=== packages/tsconfig/package.json
+{ "name": "@repo/tsconfig" }
+=== packages/tsconfig/base.json
+{ "compilerOptions": { "strict": true } }
+=== apps/web/package.json
+{ "name": "web", "dependencies": { "@repo/ui": "workspace:*", "core": "workspace:@repo/core@*" } }
+=== apps/web/tsconfig.json
+{ "files": [], "references": [{ "path": "./tsconfig.app.json" }] }
+=== apps/web/tsconfig.app.json
+{ "extends": "@repo/tsconfig/base.json", "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }
+=== apps/web/src/lib/help.ts
+export const help = 1;
+export default class Helper { run() {} }
+=== apps/web/src/words.ts
+const first = { shell: { back: "Back" } } as const;
+const second = { menu: { open: "Open" } } satisfies object;
+export const words = { ...first, ...second } as const;
+=== apps/web/src/store.ts
+export type Member = { id: string; role: string };
+export type State = { members: Member[]; byName: Map<string, Member> };
+export class Store {
+  private constructor(readonly state: State) {}
+  static async open(): Promise<Store> { return new Store({ members: [], byName: new Map() }); }
+}
+export function useStore() { const close = () => 1; const count = 2; return { close, count }; }
+=== apps/web/src/deep/app.tsx
+import Helper, { help } from "@/lib/help"; //> help=apps/web/src/lib/help.ts
+import { Button, Panel, parts, makeTheme, type Theme } from "@repo/ui"; //> Button=packages/ui/src/parts/button.tsx makeTheme=packages/ui/src/theme.ts
+import { Button as B2 } from "@repo/ui/button";
+import { Card } from "@repo/ui/parts/card"; //> Card=packages/ui/src/parts/card.tsx
+import { read, db } from "core"; //> db=packages/core/src/main.ts
+import * as ui from "@repo/ui";
+import { words } from "@/words";
+import { Store, useStore } from "@/store";
+new Helper().run(); //> Helper=apps/web/src/lib/help.ts run=apps/web/src/lib/help.ts
+B2; //> B2=packages/ui/src/parts/button.tsx
+new Card().open(); //> open=packages/ui/src/parts/card.tsx
+new Panel().open(); //> Panel=packages/ui/src/parts/card.tsx open=packages/ui/src/parts/card.tsx
+new parts.Card().open(); //> open=packages/ui/src/parts/card.tsx
+const t: Theme = makeTheme(); //> Theme=packages/ui/src/theme.ts makeTheme=packages/ui/src/theme.ts
+t.colors.main; //> colors=packages/ui/src/theme.ts main=packages/ui/src/theme.ts
+makeTheme().name; //> name=packages/ui/src/theme.ts
+db.write(); //> write=packages/core/src/db.ts
+ui.Button; //> Button=packages/ui/src/parts/button.tsx
+words.shell.back; //> shell=apps/web/src/words.ts back=apps/web/src/words.ts
+words.menu.open; //> menu=apps/web/src/words.ts open=apps/web/src/words.ts
+async function app(w: ReturnType<typeof useStore>) {
+  const s = await Store.open(); //> open=apps/web/src/store.ts
+  s.state.members.find((m) => m.id === "1")?.role; //> state=apps/web/src/store.ts members=apps/web/src/store.ts id=apps/web/src/store.ts role=apps/web/src/store.ts
+  for (const [, m] of s.state.byName) m.role; //> byName=apps/web/src/store.ts role=apps/web/src/store.ts
+  s.state.members.map(({ role }) => role).filter((x) => x.length); //> members=apps/web/src/store.ts length=-
+  w.close(); //> close=apps/web/src/store.ts
+  w.count; //> count=apps/web/src/store.ts
+  (await fetch("/")).json(); //> json=-
+}
+=== packages/core/src/itself.ts
+// Types that lead back to themselves must come to an end.
+declare const Decimal: Decimal.Constructor;
+declare const left: right.A;
+declare const right: left.B;
+Decimal.set;
+left.x;
+right.y;
+util(); //> util=-

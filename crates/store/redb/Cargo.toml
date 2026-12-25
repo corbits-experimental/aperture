@@ -1,0 +1,15 @@
+[package]
+name = "aperture-store-redb"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+aperture-store-api.workspace = true
+redb = "5"
+zstd = "0.13"
+
+[dev-dependencies]
+aperture-testkit.workspace = true
+tempfile.workspace = true

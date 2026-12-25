@@ -1,0 +1,481 @@
+//! The shipped program, from the outside.
+
+use protobuf::Message;
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+
+struct P(tempfile::TempDir);
+impl P {
+    fn new(files: &[(&str, &str)]) -> Self { let p = P(tempfile::tempdir().unwrap()); p.write(files); p }
+    fn root(&self) -> &Path { self.0.path() }
+    fn write(&self, files: &[(&str, &str)]) {
+        for (f, s) in files { let f = self.root().join(f); std::fs::create_dir_all(f.parent().unwrap()).unwrap(); std::fs::write(f, s).unwrap(); }
+    }
+    fn cmd(&self, args: &[&str]) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_aperture"));
+        // Never read or change the real list of trusted projects.
+        c.arg("-C").arg(self.root()).args(args).env("XDG_CONFIG_HOME", self.root().join(".aperture/cfg")).stdin(Stdio::null());
+        c
+    }
+    fn raw(&self, args: &[&str]) -> (i32, String, String) {
+        let o = self.cmd(args).output().unwrap();
+        (o.status.code().unwrap_or(-1), String::from_utf8(o.stdout).unwrap(), String::from_utf8_lossy(&o.stderr).into())
+    }
+    fn json(&self, args: &[&str]) -> Value {
+        let (c, o, e) = self.raw(&[&["--bare"], args].concat());
+        assert!(c == 0, "{args:?}: exit {c}: {e}");
+        serde_json::from_str(&o).unwrap_or_else(|x| panic!("{args:?}: {x}: {o}"))
+    }
+    fn git(&self, args: &[&str]) {
+        let o = Command::new("git").arg("-C").arg(self.root()).args(["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]).args(args).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    }
+    fn commit(&self, m: &str) { self.git(&["add", "-A", "--", ".", ":!.aperture"]); self.git(&["commit", "-qm", m]); }
+}
+fn strs(v: &Value, k: &str) -> Vec<String> { v.as_array().unwrap().iter().map(|x| x[k].as_str().unwrap_or("").to_string()).collect() }
+
+const LIB: &str = "pub fn alpha(a: u32) -> u32 {\n    // TODO: check overflow\n    a + 1\n}\npub fn beta() -> u32 { alpha(2) }\n";
+
+#[test]
+fn annotations_follow_the_code() {
+    let p = P::new(&[("src/lib.rs", LIB)]);
+    let a = p.json(&["annotate", "--kind", "invariant", "alpha", "never called with MAX"]);
+    let id = a["id"].as_str().unwrap();
+    p.json(&["annotate", "--kind", "note", "src/lib.rs", "file note"]);
+    p.json(&["annotate", "--kind", "note", "src/lib.rs:2-3", "range note"]);
+    p.json(&["annotate", "--kind", "note", ".", "project note"]);
+    let status = |t: &str| p.json(&["annotations", t])[0]["status"].as_str().unwrap().to_string();
+    assert_eq!(strs(&p.json(&["annotations"]), "status"), ["fresh"; 4]);
+    assert_eq!(p.json(&["search", "never called"])[0]["line"], 1);
+    // Reformatting and comments do not make a note stale; new behaviour does.
+    p.write(&[("src/lib.rs", &LIB.replace("a + 1", "a  +  1 // plus").replace("pub fn beta", "\n\n\npub fn beta"))]);
+    assert_eq!(status("alpha"), "fresh");
+    p.write(&[("src/lib.rs", &LIB.replace("a + 1", "a + 2"))]);
+    assert_eq!(status("alpha"), "stale");
+    p.json(&["annotations", "--confirm", id]);
+    assert_eq!(status("alpha"), "fresh");
+    // Renamed, and moved to another file.
+    p.write(&[("src/lib.rs", "pub fn beta() -> u32 { gamma(2) }\n"), ("src/m.rs", &LIB.replace("alpha", "gamma").replace("a + 1", "a + 2").replace("pub fn beta() -> u32 { gamma(2) }\n", ""))]);
+    let g = p.json(&["annotations", "gamma"]);
+    assert_eq!((g[0]["status"].as_str(), g[0]["path"].as_str()), (Some("moved"), Some("src/m.rs")));
+    // Notes are not derived data: they outlive the index, and removal lasts.
+    std::fs::remove_dir_all(p.root().join(".aperture/index")).unwrap();
+    assert_eq!(p.json(&["annotations", "gamma"])[0]["body"], "never called with MAX");
+    p.write(&[("src/m.rs", "")]);
+    let all = p.json(&["annotations"]);
+    assert_eq!(all.as_array().unwrap().iter().find(|x| x["id"] == id).unwrap()["status"], "orphaned");
+    p.json(&["annotations", "--remove", id]);
+    assert_eq!(p.json(&["annotations"]).as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn history_follows_renames_and_moves() {
+    let p = P::new(&[("src/lib.rs", LIB)]);
+    p.git(&["init", "-q"]);
+    p.commit("one");
+    p.write(&[("src/lib.rs", &LIB.replace("a + 1", "a + 2"))]);
+    p.commit("two");
+    p.write(&[("src/lib.rs", "pub fn beta() -> u32 { gamma(2) }\n"), ("src/m.rs", &LIB.replace("alpha", "gamma").replace("a + 1", "a + 2").replace("pub fn beta() -> u32 { gamma(2) }\n", ""))]);
+    p.commit("three");
+    let h = p.json(&["history", "gamma"]);
+    assert_eq!((strs(&h, "summary"), strs(&h, "change")), (["three", "two", "one"].map(String::from).to_vec(), ["moved", "modified", "added"].map(String::from).to_vec()), "{h}");
+    assert_eq!(p.json(&["blame", "src/lib.rs"])["commits"], 1);
+    let d = p.json(&["diff", "HEAD~1", "HEAD"]);
+    assert!(d.as_array().unwrap().iter().any(|x| x["change"] == "moved" && x["old_name"] == "alpha"), "{d}");
+    let b = p.json(&["backfill"]);
+    assert_eq!(b["commits"], 3);
+    assert_eq!(p.json(&["analyze", "trend"])["lines"][0]["points"].as_array().unwrap().len(), 3);
+    p.json(&["backfill"]);
+    assert_eq!(p.json(&["analyze", "trend"])["lines"][0]["points"].as_array().unwrap().len(), 3, "measuring again replaces");
+    // A name that looks like an option must not reach git as one.
+    assert_ne!(p.raw(&["diff", "--", "--output=/tmp/x", "HEAD"]).0, 0);
+}
+
+/// `line, from, to, symbol, definition`
+fn scip_index(docs: &[(&str, &[(i32, i32, i32, &str, bool)])]) -> Vec<u8> {
+    use scip::types as s;
+    let mut ix = s::Index::new();
+    for (p, os) in docs {
+        let mut d = s::Document::new();
+        d.relative_path = p.to_string();
+        for (l, a, b, sym, def) in *os {
+            let mut o = s::Occurrence::new();
+            // A negative line stands for the whole file of that many lines.
+            (o.range, o.symbol, o.symbol_roles) = (if *l < 0 { vec![0, 0, -l, 0] } else { vec![*l, *a, *b] }, sym.to_string(), *def as i32);
+            d.occurrences.push(o);
+            if *def { let mut i = s::SymbolInformation::new(); i.symbol = sym.to_string(); d.symbols.push(i); }
+        }
+        ix.documents.push(d);
+    }
+    ix.write_to_bytes().unwrap()
+}
+
+#[test]
+fn a_precise_index_joins_the_same_nodes() {
+    // Both classes have `run`, so syntax cannot tell which one `x` is.
+    let main = "import { mk } from './lib'\nconst x = mk()\nx.run()\n";
+    let p = P::new(&[("lib.ts", "export class A { run() {} }\nexport class B { run() {} }\nexport function mk(): A { return new A() }\n"), ("main.ts", main)]);
+    let before = p.json(&["refs", "A.run"]);
+    let id = p.json(&["symbol", "A.run"])["symbol"]["id"].clone();
+    let sym = "scip-typescript npm z 1 `lib.ts`/A#run().";
+    std::fs::write(p.root().join("i.scip"), scip_index(&[("lib.ts", &[(0, 17, 20, sym, true)]), ("main.ts", &[(2, 2, 5, sym, false)])])).unwrap();
+    let file = p.root().join("i.scip");
+    p.json(&["import", file.to_str().unwrap()]);
+    let after = p.json(&["refs", "A.run"]);
+    assert!(before["by_confidence"]["exact"].is_null() && after["by_confidence"]["exact"] == 1, "{before}\n{after}");
+    let s = p.json(&["symbol", "A.run"]);
+    assert_eq!(s["symbol"]["id"], id, "one symbol seen twice, not two symbols");
+    assert_eq!(s["views"], json!(["syntax", "scip"]));
+    assert_eq!(p.json(&["refs", "B.run"])["total"], 0, "the exact answer replaces the guess");
+    assert_eq!(p.json(&["goto", "main.ts:3:3"])[0]["qualified_name"], "A.run");
+    // A module that is a file is that file, not one more symbol.
+    std::fs::write(&file, scip_index(&[("lib.ts", &[(-3, 0, 0, "scip-typescript npm z 1 `lib.ts`/", true), (0, 17, 20, sym, true)]), ("main.ts", &[(2, 2, 5, sym, false), (0, 19, 26, "scip-typescript npm z 1 `lib.ts`/", false)])])).unwrap();
+    p.json(&["import", file.to_str().unwrap()]);
+    assert!(p.json(&["query", "MATCH (n:Node) WHERE n.kind = 1 AND n.views = 4 RETURN n.qname AS q"]).as_array().unwrap().is_empty());
+    assert_eq!(p.json(&["query", "MATCH (a)-[r:REFERENCES]->(b:Node) WHERE b.kind = 0 AND r.view = 2 RETURN b.path AS p"])[0]["p"], "lib.ts");
+    // An edit retires that file's precise facts instead of misplacing them.
+    p.write(&[("main.ts", &format!("\n\n{main}"))]);
+    assert!(p.json(&["refs", "A.run"])["by_confidence"]["exact"].is_null());
+    std::fs::write(&file, b"not an index").unwrap();
+    assert_ne!(p.raw(&["import", file.to_str().unwrap()]).0, 0);
+}
+
+/// Ends the server even when the test fails.
+struct Running(Child);
+impl Drop for Running { fn drop(&mut self) { let _ = self.0.kill(); let _ = self.0.wait(); } }
+
+#[test]
+fn a_server_keeps_precise_data_fresh_without_making_anyone_wait() {
+    let sym = "scip-typescript npm z 1 `lib.ts`/A#run().";
+    let lib = "export class A { run() {} }\nexport class B { run() {} }\nexport function mk(): A { return new A() }\n";
+    let main = "import { mk } from './lib'\nexport function go() {\n  const x = mk()\n  x.run()\n}\n";
+    // Stands in for a compiler that needs a while.
+    let toml = "[precise]\nquiet_seconds = 0\n[[indexer]]\nname = \"fake\"\ncommand = [\"sh\", \"-c\", \"echo x >> .aperture/runs; sleep 1.5; cp .aperture/next.scip {output}\"]\nextensions = [\"ts\"]\n";
+    let p = P::new(&[("lib.ts", lib), ("main.ts", main), ("aperture.toml", toml), (".aperture/runs", "")]);
+    let next = |line: i32| std::fs::write(p.root().join(".aperture/next.scip"), scip_index(&[("lib.ts", &[(0, 17, 20, sym, true)]), ("main.ts", &[(line, 4, 7, sym, false)])])).unwrap();
+    next(3);
+    let runs = || std::fs::read_to_string(p.root().join(".aperture/runs")).unwrap().lines().count();
+    // Without trust nothing of the project runs.
+    assert_ne!(p.raw(&["precise"]).0, 0);
+    let _s = Running(p.cmd(&["--trust", "serve"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+    let wait = |what: &str, ok: &dyn Fn() -> bool| { let t = std::time::Instant::now(); while !ok() { assert!(t.elapsed().as_secs() < 40, "waited too long until {what}: {}", p.json(&["status"])["indexers"]); std::thread::sleep(std::time::Duration::from_millis(50)); } };
+    let state = || p.json(&["status"])["indexers"][0]["state"].as_str().unwrap_or("").to_string();
+    wait("it runs", &|| state() == "running");
+    assert!(p.json(&["refs", "A.run"])["total"].as_u64().is_some());
+    assert_eq!(state(), "running", "the question did not wait for it");
+    wait("it is done", &|| state() == "fresh");
+    assert_eq!((p.json(&["refs", "A.run"])["by_confidence"]["exact"].clone(), runs()), (json!(1), 1));
+    // Lines added above: the link moves along at once, but is no longer proof.
+    next(5);
+    p.write(&[("main.ts", &format!("// one\n// two\n{main}"))]);
+    let r = p.json(&["refs", "A.run"]);
+    assert_eq!((&r["references"][0]["line"], &r["references"][0]["view"], &r["references"][0]["confidence"]), (&json!(6), &json!("scip"), &json!("scoped")), "{r}");
+    wait("it ran again", &|| runs() == 2 && state() == "fresh");
+    assert_eq!(p.json(&["refs", "A.run"])["by_confidence"]["exact"], 1);
+    // Nothing changed, so nothing runs; other files do not matter.
+    p.write(&[("notes.md", "hello")]);
+    p.json(&["status"]);
+    std::thread::sleep(std::time::Duration::from_millis(900));
+    assert_eq!((runs(), state()), (2, "fresh".to_string()));
+}
+
+fn layered() -> P {
+    P::new(&[
+        ("aperture.toml", "[[layer]]\nname = \"ui\"\npaths = [\"ui/**\"]\nmay_use = [\"core\"]\n[[layer]]\nname = \"core\"\npaths = [\"core/**\"]\n"),
+        ("ui/view.ts", "import { load } from '../core/load'\nexport function view() { return load() }\n"),
+        ("core/load.ts", "import { view } from '../ui/view'\nimport type { T } from '../ui/types'\nexport function load() { return view() }\n"),
+        ("ui/types.ts", "export type T = 1\n"),
+    ])
+}
+
+#[test]
+fn layering_is_enforced() {
+    let p = layered();
+    let r = p.json(&["analyze", "layering"]);
+    let at: Vec<_> = r["items"].as_array().unwrap().iter().map(|i| (i["at"]["path"].as_str().unwrap().to_string(), i["at"]["line"].as_u64().unwrap())).collect();
+    assert_eq!(at, [("core/load.ts".to_string(), 1), ("core/load.ts".to_string(), 2)], "{r}");
+    assert_eq!(p.raw(&["analyze", "layering", "--check"]).0, 4);
+    let s: Value = serde_json::from_str(&p.raw(&["-f", "sarif", "analyze", "layering"]).1).unwrap();
+    assert_eq!((s["version"].as_str(), s["runs"][0]["results"].as_array().unwrap().len()), (Some("2.1.0"), 2));
+    let c = p.json(&["analyze", "cycles"]);
+    assert_eq!(c["items"].as_array().unwrap().len(), 1, "{c}");
+    p.write(&[("core/load.ts", "export function load() { return 1 }\n")]);
+    assert_eq!(p.raw(&["analyze", "layering", "--check"]).0, 0);
+}
+
+#[test]
+fn every_analysis_renders_everywhere() {
+    let p = layered();
+    p.write(&[("a/x.py", "import os\n# TODO: <b>&\"quotes\"\ndef f(a, b):\n    for i in a:\n        if i and b: g([i for i in a])\ndef g(x): return x\n"), ("odd <&\"name>.ts", "export function odd() { for (;;) { new Map() } }\n")]);
+    p.write(&[("test/load.test.ts", "import { load } from '../core/load'\nload()\n"), ("aperture.toml", &format!("{}\n[[rule]]\nid = '<b>\"'\nlanguage = 'python'\npattern = 'def $F($$$): pass'\nmessage = '<b>|\"'\n", std::fs::read_to_string(p.root().join("aperture.toml")).unwrap()))]);
+    p.git(&["init", "-q"]);
+    p.commit("one | <two> \"three\"");
+    p.write(&[("a/x.py", "def f(): pass\n")]);
+    p.commit("two");
+    p.json(&["backfill"]);
+    p.write(&[("report.sarif", &p.raw(&["-f", "sarif", "analyze", "rules"]).1)]);
+    let names = strs(&p.json(&["analyze"]), "id");
+    assert!(names.len() >= 19, "{names:?}");
+    std::thread::scope(|s| for n in &names { let p = &p; s.spawn(move || {
+        let args: Vec<&str> = match n.as_str() { "similar" => vec!["analyze", n, "snippet=def h(q): return q", "language=python"], "reported" => vec!["analyze", n, "file=report.sarif"], "impact" => vec!["analyze", n, "target=load"], "pattern" => vec!["analyze", n, "pattern=function $F($$$) { $$$ }", "language=typescript"], _ => vec!["analyze", n] };
+        for f in ["json", "text", "markdown", "csv", "mermaid", "dot", "svg", "sarif"] {
+            let (c, o, e) = p.raw(&[&["-f", f][..], &args].concat());
+            // A shape may have no drawing in some format, but must say so.
+            if c != 0 { assert!(c == 2 && e.contains("cannot show this result; try"), "{n} as {f}: exit {c}: {e}"); continue; }
+            assert!(!o.trim().is_empty(), "{n} as {f}");
+            if f == "json" || f == "sarif" { serde_json::from_str::<Value>(&o).unwrap(); }
+            if f == "svg" { assert!(o.starts_with("<svg") && !o.contains("<b>") && !o.contains("NaN") && !o.contains("inf"), "{n}: {o}"); }
+        }
+    }); });
+}
+
+#[test]
+fn plugins_need_trust_and_fail_alone() {
+    let good = include_str!("../../../examples/plugins/todo_count.py");
+    let toml = "[[plugin]]\nname='good'\ncommand=['python3','p.py']\n[[plugin]]\nname='bad'\ncommand=['sh','-c','exit 3']\n";
+    let p = P::new(&[("a.py", "# TODO: x\n\n# TODO: y\nz = 1  # TODO z\n"), ("p.py", good), ("aperture.toml", toml)]);
+    let (_, o, e) = p.raw(&["analyze"]);
+    assert!(!o.contains("todo-count") && e.contains("not trusted"), "{e}");
+    let (c, o, e) = p.raw(&["--trust", "--bare", "analyze", "todo-count"]);
+    assert!(c == 0 && e.contains("bad"), "{e}");
+    assert_eq!(serde_json::from_str::<Value>(&o).unwrap()["items"][0]["value"].as_f64(), Some(3.0), "{o}");
+    assert_eq!(p.raw(&["trust"]).0, 0);
+    assert!(p.raw(&["analyze"]).1.contains("todo-count"));
+    // Approval covers the commands that were reviewed, not later ones.
+    p.write(&[("aperture.toml", &toml.replace("p.py", "./p.py"))]);
+    assert!(!p.raw(&["analyze"]).1.contains("todo-count"));
+}
+
+#[test]
+fn plugins_take_part_in_reviews_and_scores() {
+    let toml = "[[plugin]]\nname='words'\ncommand=['python3','words.py']\n[[plugin]]\nname='late'\ncommand=['python3','late.py']\n[[signal]]\nid='late'\nof='change'\nanalysis='late-commits'\nweight=0.5\n";
+    let p = P::new(&[("a.py", "def pay():\n    return 1\n"), ("words.py", include_str!("../../../examples/plugins/risky_words.py")), ("late.py", include_str!("../../../examples/plugins/late_commits.py")), ("aperture.toml", toml)]);
+    p.git(&["init", "-q"]);
+    p.commit("one");
+    p.write(&[("a.py", "def pay():\n    return 2\n")]);
+    let (c, o, e) = p.raw(&["--trust", "--bare", "review", "--check"]);
+    assert_eq!(c, 4, "{e}");
+    let r: Value = serde_json::from_str(&o).unwrap();
+    let all = r["sections"].as_array().unwrap();
+    assert!(all[0]["rows"].as_array().unwrap().iter().any(|r| r[0] == "late" && r[1].is_u64()), "{o}");
+    assert!(all.iter().any(|s| s["items"][0]["rule"] == "risky-words"), "{o}");
+    // Untrusted, neither runs. The review still answers, and says so.
+    let (_, o, e) = p.raw(&["--bare", "review"]);
+    assert!(e.contains("not trusted") && o.contains("late-commits") && !o.contains("risky-words"), "{o} {e}");
+}
+
+struct Mcp { p: Child, i: ChildStdin, o: BufReader<ChildStdout>, n: u64 }
+impl Mcp {
+    fn new(p: &P) -> Self {
+        let mut c = p.cmd(&["mcp"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut m = Mcp { i: c.stdin.take().unwrap(), o: BufReader::new(c.stdout.take().unwrap()), p: c, n: 0 };
+        assert_eq!(m.rpc("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } }))["result"]["protocolVersion"], "2025-06-18");
+        writeln!(m.i, "{}", json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).unwrap();
+        m
+    }
+    fn line(&mut self) -> Value { let mut l = String::new(); self.o.read_line(&mut l).unwrap(); serde_json::from_str(&l).unwrap_or_else(|e| panic!("{e}: {l:?}")) }
+    fn rpc(&mut self, m: &str, p: Value) -> Value {
+        self.n += 1;
+        writeln!(self.i, "{}", json!({ "jsonrpc": "2.0", "id": self.n, "method": m, "params": p })).unwrap();
+        let r = self.line();
+        assert_eq!(r["id"], self.n);
+        r
+    }
+    fn tool(&mut self, n: &str, a: Value) -> (bool, String) { let r = self.rpc("tools/call", json!({ "name": n, "arguments": a })); (r["result"]["isError"] == true, r["result"]["content"][0]["text"].as_str().unwrap_or_else(|| panic!("{r}")).into()) }
+}
+impl Drop for Mcp { fn drop(&mut self) { let _ = self.p.kill(); let _ = self.p.wait(); } }
+
+#[test]
+fn mcp_speaks_the_protocol() {
+    let p = P::new(&[("src/lib.rs", LIB)]);
+    let mut m = Mcp::new(&p);
+    let t = m.rpc("tools/list", json!({}));
+    assert_eq!(t["result"]["tools"].as_array().unwrap().len(), 10);
+    for (n, a, want) in [("outline", json!({ "path": "src/lib.rs" }), "alpha"), ("read", json!({ "target": "alpha" }), "a + 1"), ("search", json!({ "query": "overflow" }), "TODO"), ("symbol", json!({ "target": "alpha" }), "signature"), ("refs", json!({ "target": "alpha" }), "beta"),
+        ("refs", json!({ "target": "alpha", "mode": "calls" }), "beta"), ("deps", json!({ "target": "src/lib.rs" }), "["), ("analyze", json!({}), "layering"), ("analyze", json!({ "analysis": "complexity" }), "alpha"), ("analyze", json!({ "analysis": "complexity", "format": "svg" }), "<svg"),
+        ("annotate", json!({ "action": "add", "target": "alpha", "kind": "note", "body": "hello" }), "fresh"), ("annotate", json!({ "action": "list", "target": "alpha" }), "hello")] {
+        let (e, s) = m.tool(n, a.clone());
+        assert!(!e && s.contains(want), "{n} {a}: {s}");
+    }
+    for (n, a, want) in [("search", json!({ "query": "$X + 1", "mode": "pattern", "language": "rust" }), "a + 1"), ("outline", json!({ "budget": 500 }), "alpha"), ("outline", json!({ "focus": "beta" }), "beta")] {
+        let (e, s) = m.tool(n, a.clone());
+        assert!(!e && s.contains(want), "{n} {a}: {s}");
+    }
+    // A review needs history, and says so.
+    let (e, s) = m.tool("review", json!({}));
+    assert!(e && s.contains("Git"), "{s}");
+    let (e, s) = m.tool("symbol", json!({ "target": "nope" }));
+    assert!(e && s.contains("not found"), "{s}");
+    let (e, s) = m.tool("outline", json!({ "path": "src/lib.rs", "typo": 1 }));
+    assert!(e && s.contains("typo"), "{s}");
+    assert!(m.tool("read", json!({ "target": "../../../../etc/passwd" })).0);
+    assert_eq!(m.rpc("tools/call", json!({ "name": "rm" }))["error"]["code"], -32602);
+    assert_eq!(m.rpc("nope", json!({}))["error"]["code"], -32601);
+    writeln!(m.i, "{{oops").unwrap();
+    assert_eq!(m.line()["error"]["code"], -32700);
+    // Edits show up without being announced.
+    p.write(&[("src/new.rs", "pub fn brand_new() { alpha(1) }\n")]);
+    assert!(!m.tool("symbol", json!({ "target": "brand_new" })).0);
+}
+
+/// Many agents, one index, files changing meanwhile, and its owner killed.
+#[test]
+fn processes_share_one_index() {
+    let p = P::new(&[("src/lib.rs", LIB)]);
+    let mut first = Mcp::new(&p);
+    assert!(!first.tool("symbol", json!({ "target": "alpha" })).0);
+    std::thread::scope(|s| {
+        for w in 0..6 {
+            let p = &p;
+            s.spawn(move || {
+                let mut m = Mcp::new(p);
+                for i in 0..8 {
+                    p.write(&[(&format!("src/w{w}.rs"), &format!("pub fn w{w}_{i}() {{ alpha(1) }}\n"))]);
+                    let (e, t) = m.tool("symbol", json!({ "target": format!("w{w}_{i}") }));
+                    assert!(!e, "writer {w} step {i}: {t}");
+                    let (e, t) = m.tool("annotate", json!({ "action": "add", "target": ".", "kind": "note", "body": format!("{w}/{i}") }));
+                    assert!(!e, "{t}");
+                }
+            });
+        }
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        // The first session owns the index; the others must take over.
+        first.p.kill().unwrap();
+    });
+    let notes = p.json(&["-n", "1000", "annotations"]);
+    let mut b = strs(&notes, "body");
+    b.sort();
+    b.dedup();
+    // A note in flight when the owner died was sent again, and stored once.
+    assert_eq!((b.len(), notes.as_array().unwrap().len()), (48, 48));
+    assert_eq!(p.json(&["-n", "100", "symbols", "w?_7"]).as_array().unwrap().len(), 6);
+}
+
+#[test]
+fn a_crash_while_indexing_heals() {
+    let p = P::new(&[]);
+    for i in 0..400 { p.write(&[(&format!("m{i}.ts"), &format!("import {{ f{j} }} from './m{j}'\nexport function f{i}() {{ return f{j}() }}\n", j = (i + 1) % 400))]); }
+    for ms in [5, 20, 40, 60, 80, 100, 130, 160, 200, 260] {
+        p.write(&[("m0.ts", &format!("import {{ f1 }} from './m1'\nexport function f0() {{ return f1({ms}) }}\n"))]);
+        if ms % 40 == 0 { let _ = std::fs::remove_dir_all(p.root().join(".aperture/index")); }
+        let mut c = p.cmd(&["index"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+        let _ = c.kill();
+        let _ = c.wait();
+        assert_eq!(p.json(&["-n", "1000", "symbols", "f*"]).as_array().unwrap().len(), 400, "killed after {ms} ms");
+        assert_eq!(p.json(&["refs", "f1"])["total"], 2, "killed after {ms} ms");
+    }
+}
+
+#[test]
+fn a_damaged_index_is_rebuilt() {
+    let p = P::new(&[("src/lib.rs", LIB)]);
+    p.json(&["annotate", "--kind", "note", "alpha", "keep me"]);
+    p.git(&["init", "-q"]);
+    p.commit("one");
+    p.json(&["backfill"]);
+    let index = p.root().join(".aperture/index");
+    let find = |d: &str| walk(&index.join(d));
+    for d in ["sheet", "text", "metrics", "facts.redb"] {
+        let files = find(d);
+        assert!(!files.is_empty(), "{d}");
+        for f in files { let n = std::fs::metadata(&f).unwrap().len(); std::fs::write(&f, vec![0xAB; n as usize / 2]).unwrap(); }
+        assert_eq!(p.json(&["refs", "alpha"])["total"], 1, "after damaging {d}");
+        assert_eq!(p.json(&["search", "keep me"]).as_array().unwrap().len(), 1, "after damaging {d}");
+        let (c, _, e) = p.raw(&["analyze", "trend"]);
+        assert!(c == 0 || e.contains("backfill"), "after damaging {d}: {c} {e}");
+        p.json(&["backfill"]);
+        assert_eq!(p.json(&["analyze", "trend"])["lines"][0]["points"].as_array().unwrap().len(), 1, "after damaging {d}");
+    }
+}
+fn walk(p: &Path) -> Vec<std::path::PathBuf> {
+    if p.is_file() { return vec![p.into()]; }
+    std::fs::read_dir(p).into_iter().flatten().flat_map(|e| walk(&e.unwrap().path())).collect()
+}
+
+#[test]
+fn stack_graphs_results_join_the_same_nodes() {
+    let main = "import { mk } from './lib'\nmk().run()\n";
+    let p = P::new(&[("lib.ts", "export class A { run() {} }\nexport class B { run() {} }\nexport function mk() { return new A() }\n"), ("main.ts", main)]);
+    let blob = |f: &str| { let o = Command::new("git").args(["hash-object", "--no-filters"]).arg(p.root().join(f)).output().unwrap(); String::from_utf8(o.stdout).unwrap().trim().to_string() };
+    let index = |b: &str| json!({ "tool": "t", "documents": [
+        { "path": "lib.ts", "blob": blob("lib.ts"), "names": [[17, 20, true, "lib.ts:17"]] }, { "path": "main.ts", "blob": b, "names": [[32, 35, false, "lib.ts:17"]] }] }).to_string();
+    let f = p.root().join("names.json");
+    let import = |b: &str| { std::fs::write(&f, index(b)).unwrap(); p.json(&["import", "--view", "stack-graphs", f.to_str().unwrap()]) };
+    assert_eq!(import("0000000000000000000000000000000000000000")["rejected"], 1, "resolved from other content");
+    assert_eq!(import(&blob("main.ts"))["documents"], 2);
+    let r = p.json(&["refs", "A.run"]);
+    assert_eq!((r["total"].as_u64(), r["references"][0]["view"].as_str(), r["references"][0]["confidence"].as_str()), (Some(1), Some("stack-graphs"), Some("scoped")), "{r}");
+}
+
+#[test]
+fn similar_code_is_found_whatever_its_names() {
+    let f = |n: &str, a: &str, b: &str| format!("def {n}({a}):\n    {b} = []\n    for x in {a}:\n        if x > 10:\n            {b}.append(x * 2)\n    return {b}\n");
+    let other = "def other(q):\n    while q:\n        q = q.next\n    raise ValueError(q)\n";
+    let p = P::new(&[("a.py", &f("first", "xs", "out")), ("b.py", &f("second", "rows", "acc")), ("c.py", other)]);
+    let hits = |args: &[&str]| p.json(args).to_string();
+    let by_target = hits(&["similar", "--target", "first"]);
+    assert!(by_target.contains("second") && !by_target.contains("other"), "{by_target}");
+    let by_snippet = hits(&["similar", "-l", "python", "--snippet", &f("third", "zs", "r")]);
+    assert!(by_snippet.contains("first") && by_snippet.contains("second") && !by_snippet.contains("other"), "{by_snippet}");
+}
+
+/// Needs a compiler: point APERTURE_TEST_TYPESCRIPT at a `typescript` package.
+/// Run it once for each major version, as they have two different interfaces.
+#[test]
+fn typescript_answers_about_types() {
+    let Some(ts) = std::env::var_os("APERTURE_TEST_TYPESCRIPT") else { eprintln!("skipped: APERTURE_TEST_TYPESCRIPT is not set"); return };
+    let src = "// words\nexport interface S { k: 'a' | 'b'; n?: number }\nexport function area(s: S): number { return s.n ?? 0 }\nconst x: any = 1\nexport const leaked = x.foo\nexport const n: number = 'no'\ndeclare const s: S\n";
+    let p = P::new(&[("a.ts", src), ("tsconfig.json", r#"{"compilerOptions":{"strict":true}}"#)]);
+    std::fs::create_dir(p.root().join("node_modules")).unwrap();
+    std::os::unix::fs::symlink(&ts, p.root().join("node_modules/typescript")).unwrap();
+    let ask = |a: &[&str]| p.json(&[&["--trust", "lang", "typescript"], a].concat());
+    let fails = |a: &[&str], why: &str| { let (c, _, e) = p.raw(&[&["--trust", "lang", "typescript"], a].concat()); assert!(c != 0 && e.contains(why), "{a:?}: {c} {e}") };
+    let t = ask(&["type", "at=a.ts:7:15"]);
+    assert_eq!((t["type"].as_str(), strs(&t["members"], "name")), (Some("S"), vec!["k".into(), "n".into()]), "{t}");
+    assert_eq!(ask(&["type", "at=a.ts:3:17"])["signatures"][0]["returns"], "number");
+    assert_eq!(strs(&ask(&["exports", "path=a.ts"])["exports"], "name").len(), 4);
+    let d = ask(&["diagnostics", "path=a.ts"]);
+    assert_eq!((d["diagnostics"].as_array().unwrap().len(), d["diagnostics"][0]["line"].as_u64(), d["diagnostics"][0]["code"].as_u64()), (1, Some(6), Some(2322)), "{d}");
+    let any = ask(&["any", "path=a.ts"]);
+    let names = strs(&any["any"], "name");
+    assert!(names.contains(&"x".into()) && names.contains(&"leaked".into()) && !names.contains(&"S".into()) && !names.contains(&"area".into()), "{any}");
+    p.write(&[("o.ts", "import { area } from './a'\nexport function f(a: string): 1\nexport function f(a: 'q'): 1\nexport function f(a: number, b: string): 2\nexport function f(a: number): 2\nexport function f(a: any, b?: any): any { return a }\nexport class C {\n  m(x: string): void\n  m(x: number): void\n  m(x: any) { f(x); f('s') }\n}\nexport function one(x: number) { return area({ k: 'a' }) }\n"),
+        ("deep.ts", "type D<T, N extends number, A extends unknown[] = []> = A['length'] extends N ? T : D<T | A['length'], N, [...A, 1]>\nexport const deep: D<never, 400> = 3\n")]);
+    let o = ask(&["overloads", "path=o.ts"]);
+    assert_eq!((strs(&o["overloaded"], "name"), o["overloaded"][0]["overloads"].as_array().unwrap().len(), &o["overloaded"][0]["line"]), (vec!["f".to_string(), "m".into()], 4, &json!(2)), "{o}");
+    let problems: Vec<(String, u64)> = o["overloaded"][0]["problems"].as_array().unwrap().iter().map(|x| (x["problem"].as_str().unwrap().to_string(), x["overload"].as_u64().unwrap())).collect();
+    if o["note"].is_null() { assert_eq!(problems[0], ("unreachable".into(), 2), "{o}"); }
+    assert!(problems.iter().any(|x| x.0.contains("optional") && x.1 == 4), "{o}");
+    assert!(o["overloaded"][1]["problems"][0]["problem"].as_str().unwrap().contains("union"), "{o}");
+    let c = ask(&["cost"]);
+    assert!(c["totals"]["types"].as_u64().unwrap() > 1000 && c["files"]["rows"].as_array().unwrap().iter().any(|f| f["path"] == "deep.ts"), "{c}");
+    assert_eq!((&c["slow_code"]["rows"][0]["path"], &c["slow_code"]["rows"][0]["line"]), (&json!("deep.ts"), &json!(2)), "{c}");
+    fails(&["type", "at=a.ts:1:5"], "nothing here has a type");
+    fails(&["any"], "needs `path`");
+    fails(&["type", "at=../x.ts:1:1"], "../x.ts");
+    assert_ne!(p.raw(&["lang", "typescript", "any", "path=a.ts"]).0, 0, "ran an untrusted compiler");
+}
+
+#[test]
+fn a_server_follows_its_configuration() {
+    let p = P::new(&[("a.ts", "eval(1)\n"), ("b.ts", "import './a'\n")]);
+    let mut m = Mcp::new(&p);
+    let mut rules = |p: &P| (m.tool("analyze", json!({ "analysis": "rules" })), p.raw(&["analyze", "rules"]));
+    let (first, other) = rules(&p);
+    assert!(first.1.contains("has no [[rule]]") && other.0 == 2, "{first:?} {other:?}");
+    // Both the server's own client and one that joins it see the new rule.
+    let rule = "[[rule]]\nid = 'x'\nlanguage = 'typescript'\npattern = 'eval($_)'\nmessage = 'no eval'\n";
+    p.write(&[("aperture.toml", rule)]);
+    let (own, other) = rules(&p);
+    assert!(own.1.contains("no eval") && other.1.contains("no eval"), "{own:?} {other:?}");
+    // A mistake is named, and mending it is enough.
+    p.write(&[("aperture.toml", "rule = 3")]);
+    let (own, other) = rules(&p);
+    assert!(own.0 && own.1.contains("aperture.toml") && other.0 != 0 && other.2.contains("aperture.toml"), "{own:?} {other:?}");
+    p.write(&[("aperture.toml", &rule.replace("no eval", "never eval"))]);
+    let (own, other) = rules(&p);
+    assert!(own.1.contains("never eval") && other.1.contains("never eval"), "{own:?} {other:?}");
+}

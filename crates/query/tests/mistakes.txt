@@ -1,0 +1,788 @@
+find implementations of "Repository"
+where no users of it in tests
+---
+where no users of it in tests
+                     ^^ this is not joined to `users of it`
+try: count(… where … and in tests) = 0
+
+
+define handlers = `router.$_($_, $H) at $H`
+define loops = loops
+find `fetch($$$)`
+where inside loops and (function of it) reached by handlers
+---
+define handlers = `router.$_($_, $H) at $H`
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^ `at $H` is inside the code
+try: $H of `router.$_($_, $H)`
+
+define loops = loops
+       ^^^^^ `loops` already is a word of the language and cannot be a name
+try: my_loops
+
+
+find types in "src/models/**"
+where no users of it in "x"
+---
+where no users of it in "x"
+                     ^^ this is not joined to `users of it`
+try: count(… where … and in "x") = 0
+
+
+find functions
+where exported and changed since "v2.0"
+show name, count(files where uses it)
+---
+show name, count(files where uses it)
+                                  ^^ inside ( ) `it` could mean the inner or the outer thing; use their names
+try: find functions f where count(functions g where g calls f and g.lines > f.lines) > 0
+
+
+at v1.0
+find function
+where reached by "main" or exported and test
+---
+at v1.0
+^^ `at` comes after `find`
+
+where reached by "main" or exported and test
+                                    ^^^ `and` and `or` together need ( ) to be clear
+try: (reached by "main" or exported) and test   or   reached by "main" or (exported and test)
+
+
+find functions where exported and lines > 3 or complexity > 5
+---
+find functions where exported and lines > 3 or complexity > 5
+                                            ^^ `and` and `or` together need ( ) to be clear
+try: (exported and lines > 3) or complexity > 5   or   exported and (lines > 3 or complexity > 5)
+
+
+find callers of functions in "src/api"
+---
+find callers of functions in "src/api"
+                          ^^ is this said of the callers, or of the functions?
+try: give both a name, as in `anything g where g calls (functions h where h.exported)`, for `callers of functions`
+
+
+find functions and tests or types
+---
+find functions and tests or types
+                         ^^ `and` and `or` together need ( ) to be clear
+try: (functions and tests) or types   or   functions and (tests or types)
+
+
+find functions f
+where some (callers of f where it.lines > f.lines)
+---
+where some (callers of f where it.lines > f.lines)
+                               ^^ inside ( ) `it` could mean the inner or the outer thing; use their names
+try: find functions f where count(functions g where g calls f and g.lines > f.lines) > 0
+
+
+find functions where some (callers of it where it calls it)
+---
+find functions where some (callers of it where it calls it)
+                                               ^^ inside ( ) `it` could mean the inner or the outer thing; use their names
+try: find functions f where count(functions g where g calls f and g.lines > f.lines) > 0
+
+
+find callrs of "x"
+---
+find callrs of "x"
+     ^^^^^^ there is no `callrs of`; what things do to each other is said with a verb
+try: anything g where g calls …
+
+
+find functions wher exported
+---
+find functions wher exported
+               ^^^^ this would name them `wher`; is it meant to be `where`?
+try: where
+
+
+find functions where complexty > 3 and lnes < 4
+---
+find functions where complexty > 3 and lnes < 4
+                     ^^^^^^^^^ nothing can be said with `complexty` here
+try: complexity
+
+
+find functions, types where exported
+---
+find functions, types where exported
+                            ^^^^^^^^ a row has several things; say which this is about: f or t
+try: f.exported
+
+
+find functions a, functions b where a.shape = b
+---
+find functions a, functions b where a.shape = b
+                                              ^ this is a thing, not a value; compare one of its properties
+try: b.name
+
+
+find functions where name = "get*"
+---
+where f.name = "get*"
+               ^^^^^^ `=` takes text as it is
+try: f.name like "get*"
+
+The whole query, as it is written here:
+find functions f
+where f.name = "get*"
+
+
+find functions where name > 3
+---
+where f.name > 3
+               ^ `name` is text, and this is a number
+
+The whole query, as it is written here:
+find functions f
+where f.name > 3
+
+
+find functions where lines
+---
+where f.lines
+      ^^^^^^^ `lines` is not a yes or no; compare it
+try: f.lines > 0
+
+The whole query, as it is written here:
+find functions f
+where f.lines
+
+
+find functions where nothing
+---
+find functions where nothing
+                            ^ the query ends here, but a verb, as in `nothing calls f`, should follow
+
+
+find commits where date > "yesterday"
+---
+where c.date > "yesterday"
+               ^^^^^^^^^^^ this is not a date
+try: "2026-01-31"   or   "90 days ago"
+
+The whole query, as it is written here:
+find commits c
+where c.date > "yesterday"
+
+
+find commits where complexity > 3
+---
+where c.complexity > 3
+      ^^^^^^^^^^^^ `complexity` is known of a function, not of a commit, which has name, date, is_fix, is_merge, author, message
+
+The whole query, as it is written here:
+find commits c
+where c.complexity > 3
+
+
+find commits inside "src/api"
+---
+where c in "src/api"
+      ^^^^^^^^^^^^^^ a commit has no place among the files
+
+The whole query, as it is written here:
+find commits c
+where c in "src/api"
+
+
+find `fetch($$$)` where reached by "main"
+---
+where "main" calls+ x
+                    ^ `calls` needs something of the project, and this is code
+try: x in "main"
+
+The whole query, as it is written here:
+find `fetch($$$)` x
+where "main" calls+ x
+
+
+find callers of `fetch($$$)`
+---
+where g calls `fetch($$$)`
+              ^^^^^^^^^^^^ `calls` needs something of the project, and this is code
+try: `fetch($$$)` in g
+
+The whole query, as it is written here:
+find anything g
+where g calls `fetch($$$)`
+
+
+find `fetch($$$)` except functions
+---
+find `fetch($$$)` except functions
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ sets are joined only by `or`; say the rest after `where`: … where not f in …
+try:
+find `fetch($$$)` x
+where not x in functions
+
+
+find $Y of `fetch($X)`
+---
+find $Y of `fetch($X)` x
+     ^^^^^^^^^^^^^^^^^ the code has no part `$Y`; it has $X
+
+The whole query, as it is written here:
+find $Y of `fetch($X)` x
+
+
+find `f($X)` where inside `g($X)`
+---
+find `f($X)` where inside `g($X)`
+     ^^^^^^^ give each of these a name, and speak of it by that: `f($X)` x
+
+find `f($X)` where inside `g($X)`
+                   ^^^^^^ the word is `in`
+try:
+find `f($X)` x
+where x in `g($X)`
+
+
+find $X
+---
+find $X
+     ^^ `$X` is part of some code; say of which
+try: $X of `code($X)`
+
+
+find all files of commits
+---
+where f in commits
+      ^^^^^^^^^^^^ a file cannot be in a commit
+
+The whole query, as it is written here:
+find files f
+where f in commits
+
+
+find functions show count
+---
+show count
+     ^^^^^ `count` alone counts the rows of a group; how many there are in all is said with every answer
+try: group by …   or   count(functions g where g calls f)
+
+The whole query, as it is written here:
+find functions f
+show count
+
+
+find functions group by path show name, count
+---
+show f.name, count
+     ^^^^^^ a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`
+try: max(f.name)   or   group by …, f.name
+
+The whole query, as it is written here:
+find functions f
+group by f.path
+show f.name, count
+
+
+find functions having count > 3
+---
+having count > 3
+       ^^^^^^^^^ `having` needs `group by`; conditions on single things go to `where`
+
+The whole query, as it is written here:
+find functions f
+having count > 3
+
+
+find functions group by path having lines > 3
+---
+group by f.path having f.lines > 3
+                       ^^^^^^^^^^^ `having` is about whole groups
+try: having count > 3   or, for single things, `where`
+
+The whole query, as it is written here:
+find functions f
+group by f.path having f.lines > 3
+
+
+find loops = loops
+---
+find loops = loops
+           ^ expected the next clause, not `=`
+
+
+define a = a find a
+---
+define a = a
+^^^^^^ `a` is defined only by itself
+
+The whole query, as it is written here:
+define a = a
+find a g
+
+
+define a = functions except a find a
+---
+define a = functions f where f != a
+                             ^^^^^^ a function can never be nothing
+
+The whole query, as it is written here:
+define a = functions f where f != a
+find a g
+
+
+select name from functions
+---
+select name from functions
+^^^^^^ a query has no `select` clause
+try: find functions f, then `where` and `show`
+
+
+find functions where some path from it to exit avoiding `x()`
+---
+where execution path from f to exit avoiding `x()`
+                          ^ an execution path needs code, a part, a call, a loop, a branch, a try, an entry or an exit, and this is a function
+
+The whole query, as it is written here:
+find functions f
+where execution path from f to exit avoiding `x()`
+
+
+find notes
+---
+find notes
+     ^^^^^ `notes` is not available yet: notes are not among the facts of the language; use `aperture notes`
+
+
+find functions where changed
+---
+find functions where changed
+                     ^^^^^^^ changed since when?
+try: changed since "main"
+
+
+find functions where count(callers of it) > lines
+---
+where count(anything g where g calls f) > f.lines
+                                          ^^^^^^^ a count can only be compared with a number so far
+
+The whole query, as it is written here:
+find functions f
+where count(anything g where g calls f) > f.lines
+
+
+find "x
+---
+find "x
+     ^ this quotation never ends
+
+
+find functions where exported limit many
+---
+find functions where exported limit many
+                                    ^^^^ expected a number, not `many`
+
+
+find functions
+where exported
+where test
+---
+where test
+^^^^^ there are two `where` clauses
+try: join them with `and`
+
+
+MATCH (f:Function) RETURN f
+---
+MATCH (f:Function) RETURN f
+^^^^^ a query has no `MATCH` clause
+try: find functions f, then `where` and `show`
+
+
+find users of
+---
+find users of
+             ^ the query ends here, but a set: a kind such as `functions`, "name", `code`, or ( ) should follow
+
+
+find functions where not reached by "main" and reached by "main" at v1.0
+---
+find functions where not reached by "main" and reached by "main" at v1.0
+                                                                 ^^ is `at "v1.0"` meant for this condition, or for the whole query?
+try: `at "v1.0"` right after `find …`, or on its own line, for the whole query;   `… gone since "v1.0"` at the end for what held then and no longer does
+
+
+find functions f, files g where f != g
+---
+find functions f, files g where f != g
+                                ^^^^^^ a function can never be a file
+
+
+find functions where exported and path in "src/api"
+---
+find functions where exported and path in "src/api"
+     ^^^^^^^^^ give each of these a name, and speak of it by that: functions f
+
+find functions where exported and path in "src/api"
+                                  ^^^^ the thing itself is in a place: `f in "src"`
+try:
+find functions f
+where f.exported
+  and f in "src/api"
+
+
+find functions where exported and lines in "src/api"
+---
+find functions where exported and lines in "src/api"
+                                        ^^ a thing is in a place, not its `lines`
+
+
+find functions f where exported and no users
+---
+find functions f where exported and no users
+                       ^^^^^^^^ say of which thing, by its name
+
+find functions f where exported and no users
+                                    ^^ that there is none is `nothing calls f`, or `count(functions g where …) = 0`
+
+find functions f where exported and no users
+                                       ^^^^^ `users of` is said with a verb: anything g where g uses …
+try:
+find functions f
+where f.exported
+  and nothing uses f
+
+
+find functions where calls `db.query($$$)`
+---
+where f calls `db.query($$$)`
+              ^^^^^^^^^^^^^^^ `calls` needs something of the project, and this is code
+try: `db.query($$$)` in f
+
+The whole query, as it is written here:
+find functions f
+where f calls `db.query($$$)`
+
+
+find functions f where f != "main"
+---
+find functions f where f != "main"
+                         ^^ compare one of its properties, not the thing itself
+try: f.name != "main"
+
+
+find importers of file "src/db/client.ts"
+---
+find importers of file "src/db/client.ts"
+     ^^^^^^^^^ `importers of` is said with a verb: files g where g imports …
+
+find importers of file "src/db/client.ts"
+                  ^^^^ leave out `file`; a name or path in quotes stands for the thing
+try:
+find files f
+where f imports "src/db/client.ts"
+
+
+find file "src/db/client.ts"
+---
+find file "src/db/client.ts"
+     ^^^^ leave out `file`; a name or path in quotes stands for the thing
+
+find file "src/db/client.ts"
+          ^^^^^^^^^^^^^^^^^^ give each of these a name, and speak of it by that: "src/db/client.ts" x
+try: find "src/db/client.ts" x
+
+
+find functions "chargeCard"
+---
+find functions "chargeCard"
+               ^^^^^^^^^^^^ a name is compared
+try:
+find functions f
+where f.name = "chargeCard"
+
+
+find files importing "src/db/client.ts"
+---
+find files importing "src/db/client.ts"
+     ^^^^^ give each of these a name, and speak of it by that: files f
+
+find files importing "src/db/client.ts"
+           ^^^^^^^^^ `where` comes before a condition
+
+find files importing "src/db/client.ts"
+           ^^^^^^^^^ instead of `importing` say `imports`
+try:
+find files f
+where f imports "src/db/client.ts"
+
+
+find callers of "chargeCard" where not is_test and file.path != "src/main.ts"
+---
+find callers of "chargeCard" where not is_test and file.path != "src/main.ts"
+     ^^^^^^^ `callers of` is said with a verb: anything g where g calls …
+
+find callers of "chargeCard" where not is_test and file.path != "src/main.ts"
+                                       ^^^^^^^ say of which thing, by its name
+
+find callers of "chargeCard" where not is_test and file.path != "src/main.ts"
+                                                   ^^^^ `file of` is said with `in`: files g where … in g
+try:
+find anything g
+where g calls "chargeCard"
+  and not g.is_test
+  and (files f where g in f).path != "src/main.ts"
+
+
+find functions f where calls "save" in "src/db/repository.ts" and not is_test
+---
+find functions f where calls "save" in "src/db/repository.ts" and not is_test
+                                    ^^ say which one in ( )
+try: (functions g where g.name = "save" and g in "src/db/repository.ts")
+
+
+find files a, files b where in "src" and a imports b and b imports a
+---
+find files a, files b where in "src" and a imports b and b imports a
+                            ^^ a row has several things; say which this is about: a or b
+try: a in
+
+
+find files a, files b where a in "src" and b in "src" and not is_test and a imports b
+---
+find files a, files b where a in "src" and b in "src" and not is_test and a imports b
+                                                              ^^^^^^^ a row has several things; say which this is about: a or b
+try: a.is_test
+
+
+find functions gone since v1.0 where exported and count(functions g where g.name = f.name) = 0
+---
+find functions gone since v1.0 where exported and count(functions g where g.name = f.name) = 0
+                                                                                   ^ nothing is called `f`
+try: g
+
+
+find functions g where exported and not is_test gone since v1.0 and no (functions h where h.name = g.name) show name, path
+---
+find functions g where exported and not is_test gone since v1.0 and no (functions h where h.name = g.name) show name, path
+                                                                ^^^ `and` cannot follow here
+
+
+find calls of `fetch($$$)` where inside loops
+---
+where c calls `fetch($$$)`
+              ^^^^^^^^^^^^ `calls` needs something of the project, and this is code
+try: find `fetch($$$)` x
+
+The whole query, as it is written here:
+find calls c
+where c calls `fetch($$$)`
+  and c in loops
+
+
+find functions f where reaches "chargeCard" and f != "chargeCard"
+---
+find functions f where reaches "chargeCard" and f != "chargeCard"
+                                                  ^^ compare one of its properties, not the thing itself
+try: f.name != "chargeCard"
+
+
+find functions where name in ("chargeCard", "refund", "settle") show path
+---
+find functions where name in ("chargeCard", "refund", "settle") show path
+     ^^^^^^^^^ give each of these a name, and speak of it by that: functions f
+
+find functions where name in ("chargeCard", "refund", "settle") show path
+                          ^^ compare with each value: `f.name = "a" or f.name = "b"`
+try:
+find functions f
+where f.name = "chargeCard"
+  or f.name = "refund"
+  or f.name = "settle"
+show f.path
+
+
+find functions where exported
+signature changed since v1.0
+---
+signature changed since v1.0
+^^^^^^^^^ expected the next clause, not `signature`
+
+
+find functions where exported and gone since v1.0
+---
+find functions where exported and gone since v1.0
+                                  ^^^^ expected a condition, such as `f.lines > 50`, `f in "src"` or `f calls g`, not `gone`
+
+
+find files f sort by count(commits of f where c.date >= "2024-01-01" and c.message like "fix*") show f
+---
+find files f sort by count(commits of f where c.date >= "2024-01-01" and c.message like "fix*") show f
+                                              ^ nothing is called `c` here; name it where you say what it is
+try: (functions c where c.…)
+
+
+find commits c where c touches "src/billing" show count
+---
+find commits c where c touches "src/billing" show count
+                                                  ^^^^^ `count` alone counts the rows of a group; how many there are in all is said with every answer
+try: group by …   or   count(functions g where g calls f)
+
+
+find commits c where c touches "src/billing" show author, count
+---
+show c.author, count
+               ^^^^^ `count` alone counts the rows of a group; how many there are in all is said with every answer
+try: group by …   or   count(functions g where g calls f)
+
+The whole query, as it is written here:
+find commits c
+where c touches "src/billing"
+show c.author, count
+
+
+find `chargeCard($$$)` show line, function.qname
+---
+find `chargeCard($$$)` show line, function.qname
+                                          ^ expected the next clause, not `.`
+
+
+find callers of (functions "chargeCard" where path = "src/billing/charge.ts")
+---
+find callers of (functions "chargeCard" where path = "src/billing/charge.ts")
+     ^^^^^^^ `callers of` is said with a verb: anything g where g calls …
+
+find callers of (functions "chargeCard" where path = "src/billing/charge.ts")
+                           ^^^^^^^^^^^^ a name is compared
+
+find callers of (functions "chargeCard" where path = "src/billing/charge.ts")
+                                              ^^^^ say of which thing, by its name
+try:
+find anything g
+where g calls (functions f where f.name = "chargeCard" and f.path = "src/billing/charge.ts")
+
+
+find functions "chargeCard" show path, line
+---
+find functions "chargeCard" show path, line
+               ^^^^^^^^^^^^ a name is compared
+
+find functions "chargeCard" show path, line
+                                 ^^^^ say of which thing, by its name
+try:
+find functions f
+where f.name = "chargeCard"
+show f.path, f.line
+
+
+define F = functions f where not f.is_test
+find F
+---
+find F
+     ^ give each of these a name, and speak of it by that: F g
+try:
+define F = functions f where not f.is_test
+find F g
+
+
+define R = commits where not is_merge
+find files f show path, count(R touching f)
+---
+define R = commits where not is_merge
+           ^^^^^^^ give each of these a name, and speak of it by that: commits c
+
+find files f show path, count(R touching f)
+                              ^ give each of these a name, and speak of it by that: R g
+
+find files f show path, count(R touching f)
+                                ^^^^^^^^ `where` comes before a condition
+
+find files f show path, count(R touching f)
+                                ^^^^^^^^ instead of `touching` say `touches`
+try:
+define R = commits c where not c.is_merge
+find files f
+show f.path, count(R g where g touches f)
+
+
+find files importers of "src/db/client.ts"
+---
+find files importers of "src/db/client.ts"
+                        ^^^^^^^^^^^^^^^^^^ expected the next clause, not `"src/db/client.ts"`
+
+
+find functions group by name, body having count >= 2 show name, path
+---
+show f.name, f.path
+             ^^^^^^ a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`
+try: max(f.path)   or   group by …, f.path
+
+The whole query, as it is written here:
+find functions f
+group by f.name, f.body having count >= 2
+show f.name, f.path
+
+
+find functions group by name having count >= 2 show name, count(file of it)
+---
+show f.name, count(files g where f in g)
+                   ^^^^^^^^^^^^^^^^^^^^ in a group, only things named in `find` can be counted
+try: find …, files g where f in g x   and then   count(x)
+
+The whole query, as it is written here:
+find functions f
+group by f.name having count >= 2
+show f.name, count(files g where f in g)
+
+
+find files f, commits c where c touches f group by f show f.path, count(c)
+---
+find files f, commits c where c touches f group by f show f.path, count(c)
+                                                          ^^^^^^ a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`
+try: max(f.path)   or   group by …, f.path
+
+
+find files f where f = "src/db/client.ts"
+---
+find files f where f = "src/db/client.ts"
+                     ^ compare one of its properties, not the thing itself
+try: f.path = "src/db/client.ts"
+
+
+find functions f where f calls f show name, certain
+---
+find functions f where f calls f show name, certain
+                                            ^^^^^^^ nothing is called `certain`
+try: "certain" for a symbol or file of this name
+
+
+find types where text like "*id*" show name
+---
+where t.text like "*id*"
+      ^^^^^^ `text` is known of a comment, code, a loop, a branch, a try, a call or a parameter, not of a type, which has name, qname, path, file, directory, language, line, kind, reexported, exported, is_test, lines, signature
+
+The whole query, as it is written here:
+find types t
+where t.text like "*id*"
+show t.name
+
+
+find functions f
+where f in call path from "handler" to "save"
+---
+where f in call path from "handler" to "save"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a path is found by itself, which shows every step
+try: find call path from "handler" to "save"
+
+
+find functions f
+where f.name = "a"
+  and f.owner in "src"
+---
+  and f.owner in "src"
+              ^^ a thing is in a place, not its `owner`
+
+
+find `await $X` x
+where x.function in "src/db"
+---
+where x.function in "src/db"
+                 ^^ a thing is in a place, not its `function`
+try: x in "src/db"

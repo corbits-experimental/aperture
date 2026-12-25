@@ -1,0 +1,32 @@
+=== shop/__init__.py
+from .store import Store as Shop
+=== shop/base.py
+class Base:
+    def open(self): return self
+    def close(self): pass
+PyBase = Base
+=== shop/store.py
+from . import base
+from typing import Optional
+class Item:
+    def price(self) -> int: return 1
+class Store(base.PyBase):
+    def __init__(self, items: list[Item], main: Optional[Item] = None):
+        self.items = items
+        self.main = main
+    def all(self) -> dict[str, Item]:
+        for i in self.items: i.price() #> price=shop/store.py
+        self.main.price() #> price=shop/store.py
+        return {}
+    def run(self):
+        close = self.close
+        close() #> close=shop/base.py
+        super().open() #> open=shop/base.py
+=== app/main.py
+from shop import Shop
+import re
+s = Shop([])
+s.open() #> open=shop/base.py
+for k, v in s.all().items(): v.price() #> all=shop/store.py price=shop/store.py
+[x.price() for x in s.all().values()] #> price=shop/store.py
+re.compile("a").search("b") #> compile=- search=-

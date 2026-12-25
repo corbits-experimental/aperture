@@ -1,0 +1,18 @@
+[package]
+name = "aperture-store-mapped"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tempfile.workspace = true
+aperture-model.workspace = true
+aperture-store-api.workspace = true
+postcard.workspace = true
+rayon.workspace = true
+memmap2.workspace = true
+bytemuck.workspace = true
+libc = "0.2"
+
+[dev-dependencies]
+aperture-testkit.workspace = true

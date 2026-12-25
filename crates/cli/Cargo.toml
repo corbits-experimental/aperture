@@ -1,0 +1,34 @@
+[package]
+name = "aperture-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "aperture"
+path = "src/main.rs"
+
+[features]
+# Other places to keep the index; see `[store]` in the documentation.
+arcadedb = ["aperture-lib/arcadedb"]
+duckdb = ["aperture-lib/duckdb"]
+# Shows what each core does, live or recorded, in the Tracy profiler.
+tracy = ["dep:tracing-tracy", "dep:tracing-subscriber"]
+
+[dependencies]
+aperture-lib = { workspace = true, features = ["default"] }
+aperture-service.workspace = true
+aperture-mcp.workspace = true
+serde_json.workspace = true
+clap = { version = "4", features = ["derive"] }
+tracing-tracy = { version = "0.12", optional = true, features = ["flush-on-exit", "only-localhost"] }
+tracing-subscriber = { version = "0.3", optional = true, default-features = false, features = ["registry", "std"] }
+
+[dev-dependencies]
+scip = "0.10"
+protobuf = "3.7"
+tempfile.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+tikv-jemallocator = "0.6"

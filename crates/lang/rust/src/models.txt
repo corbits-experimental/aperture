@@ -1,0 +1,73 @@
+# Text
+$S.trim(): $S -> result
+$S.trim_start(): $S -> result
+$S.trim_end(): $S -> result
+$S.to_lowercase(): $S -> result
+$S.to_uppercase(): $S -> result
+$S.to_string(): $S[**] -> result
+$S.to_owned(): $S => result
+$S.as_str(): $S => result
+$S.as_bytes(): $S -> result
+$S.replace($_, $T): $S -> result, $T -> result
+$S.split($_): $S -> result[]
+$S.lines(): $S -> result[]
+$S.contains($_): none
+$S.push_str($X): $X -> $S
+$S.starts_with($_): none
+$S.ends_with($_): none
+$S.is_empty(): none
+$S.len(): none
+# The same thing in another form
+$X.clone(): $X => result
+$X.cloned(): $X => result
+$X.copied(): $X => result
+$X.into(): $X => result
+$X.as_ref(): $X => result
+$X.as_mut(): $X -> result
+String.from($X): $X => result
+Box.new($X): $X => result
+Arc.new($X): $X => result
+Rc.new($X): $X => result
+$X.as_deref(): $X -> result
+$X.to_vec(): $X -> result
+$X.unwrap(): $X -> result
+$X.expect($_): $X -> result
+$X.unwrap_or($E): $X -> result, $E -> result
+$X.unwrap_or_default(): $X -> result
+$X.unwrap_or_else($F): $X -> result, $F() -> result
+$X.ok(): $X -> result
+$X.is_some(): none
+$X.is_none(): none
+$X.is_ok(): none
+$X.is_err(): none
+$X.borrow(): $X => result
+$X.borrow_mut(): $X -> result
+Some($X): $X -> result
+Ok($X): $X -> result
+Err($X): $X -> result
+# Lists and what may be there or not
+$X.map($F): $X[#] -> $F(1), $F() -> result, $F() -> result[]
+$X.and_then($F): $X[#] -> $F(1), $F() -> result
+$X.filter($F): $X[#] -> $F(1), $X -> result
+$X.map_or($E, $F): $X[#] -> $F(1), $E -> result, $F() -> result
+# Maps
+$M.get($K): $M[$K] -> result
+$M.insert($K, $V): $M[$K] -> result, none -> $M[$K], $V -> $M[$K]
+$M.remove($K): $M[$K] -> result, none -> $M[$K]
+$M.contains_key($_): none
+$M.keys(): none
+$M.values(): $M[] -> result[]
+# Lists
+$L.push($X): $X -> $L[]
+# Of a map each is a name and a value.
+$L.iter(): $L -> result, $L[] -> result[][1]
+$L.iter_mut(): $L -> result, $L[] -> result[][1]
+$L.into_iter(): $L -> result, $L[] -> result[][1]
+$L.collect(): $L -> result
+$L.for_each($F): $L[] -> $F(1)
+$X.clear(): none -> $X
+std.mem.take($X): $X -> result, none -> $X
+std.mem.replace($X, $V): $X -> result, none -> $X, $V -> $X
+mem.take($X): $X -> result, none -> $X
+mem.replace($X, $V): $X -> result, none -> $X, $V -> $X
+drop($_): none

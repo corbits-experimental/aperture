@@ -1,0 +1,16 @@
+[package]
+name = "aperture-store-tantivy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+aperture-store-api.workspace = true
+tracing.workspace = true
+tantivy = "0.27"
+libc = "0.2"
+
+[dev-dependencies]
+aperture-testkit.workspace = true
+tempfile.workspace = true

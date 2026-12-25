@@ -1,0 +1,406 @@
+== rs doc1
+struct D { t: String, body: String }
+fn main() {
+    let mut doc = D { t: "a".to_string(), body: String::new() };
+    doc.body = source();
+    doc.body = "x".to_string();
+    sink("n-whole", &doc);
+    sink("n-body", &doc.body);
+}
+== rs doc2
+struct D { t: String, body: String }
+fn main() {
+    let mut doc = D { t: "a".to_string(), body: String::new() };
+    let mut h = vec![doc.clone()];
+    doc.body = source();
+    h.push(doc.clone());
+    doc.body = "x".to_string();
+    sink("x-whole", &doc);
+    sink("x-body", &doc.body);
+    sink("y-h", h);
+}
+== rs into1
+struct A { id: u64, name: String, phrase: String }
+struct B { id: u64, name: String }
+impl From<A> for B { fn from(u: A) -> Self { B { id: u.id, name: u.name } } }
+fn main() {
+    let a = A { id: 1, name: "x".to_string(), phrase: source() };
+    let b: B = a.into();
+    sink("n-b", &b);
+}
+== rs into2
+struct A { id: u64, name: String, phrase: String }
+struct B { id: u64, name: String }
+impl From<A> for B { fn from(u: A) -> Self { B { id: u.id, name: u.name } } }
+fn main() {
+    let a = A { id: 1, name: source(), phrase: String::new() };
+    let b: B = a.into();
+    sink("y-b", &b);
+    let c = B::from(A { id: 1, name: String::new(), phrase: source() });
+    sink("n-c", &c);
+}
+== rs opt1
+struct C { name: String, tier: String }
+fn find(v: &Vec<C>, i: usize) -> Option<C> { v.get(i).cloned() }
+fn main() {
+    let mut v = Vec::new();
+    v.push(C { name: source(), tier: "g".to_string() });
+    sink("n-tier", find(&v, 0).map(|c| c.tier.clone()));
+    sink("y-name", find(&v, 0).map(|c| c.name.clone()));
+    let o = Some(C { name: source(), tier: "g".to_string() });
+    sink("n-tier2", o.map(|c| c.tier.clone()));
+}
+== go copy1
+package main
+type U struct { ID string; Email string }
+func get() (U, bool) { return U{ID: "a", Email: "b"}, true }
+func one() U { return U{ID: "a", Email: "b"} }
+func main() {
+	before, _ := get()
+	updated := before
+	updated.Email = source()
+	sink("x-before", before)
+	sink("y-updated", updated)
+	b := one()
+	c := b
+	c.Email = source()
+	sink("x-b", b)
+	x := U{ID: "a"}
+	y := x
+	y.Email = source()
+	sink("x-x", x)
+	p := &x
+	q := p
+	q.Email = source()
+	sink("y-p", p)
+}
+== go json1
+package main
+import "encoding/json"
+type P struct { Name string; Nick string }
+func main() {
+	o := P{Name: "a", Nick: source()}
+	data, err := json.Marshal(o)
+	if err != nil { return }
+	var d P
+	if err := json.Unmarshal(data, &d); err != nil { return }
+	sink("n-name", d.Name)
+	sink("y-nick", d.Nick)
+	sink("y-wire", string(data))
+}
+== py reg1
+COMMANDS = {}
+def register(name):
+    def decorator(func):
+        COMMANDS[name] = func
+        return func
+    return decorator
+def dispatch(name, argument):
+    handler = COMMANDS.get(name)
+    if handler is None:
+        return "unknown"
+    return handler(argument)
+@register("echo")
+def echo(text):
+    return text
+@register("count")
+def count(text):
+    return "3 words"
+def main():
+    m = source()
+    sink("y-echo", dispatch("echo", m))
+    sink("n-count", dispatch("count", m))
+main()
+== py reg2
+def echo(text):
+    return text
+def count(text):
+    return "3 words"
+COMMANDS = {"echo": echo, "count": count}
+def main():
+    m = source()
+    sink("y-echo", COMMANDS["echo"](m))
+    sink("n-count", COMMANDS["count"](m))
+main()
+== py cb1
+def fetch(k, store):
+    return store[k]
+def load(key, loader):
+    return loader(key)
+def main():
+    store = {"d1": source(), "d2": "x"}
+    sink("y-d1", load("d1", lambda key: fetch(key, store)))
+    sink("n-d2", load("d2", lambda key: fetch(key, store)))
+main()
+== py part1
+import functools
+def send(url, body):
+    return {"url": url, "echo": body}
+class K:
+    def send(self, url, body):
+        return {"url": url, "echo": body}
+def retry(op):
+    return op()
+def main():
+    r = retry(lambda: send("u", body=source()))
+    sink("y-echo", r["echo"])
+    sink("n-url", r["url"])
+    s = functools.partial(send, "u")
+    q = s(body=source())
+    sink("y-echo2", q["echo"])
+    sink("n-url2", q["url"])
+    k = functools.partial(K().send, "u")
+    z = k(body=source())
+    sink("y-echo3", z["echo"])
+    sink("n-url3", z["url"])
+main()
+== py heap1
+import heapq
+class Job:
+    def __init__(self, kind, payload):
+        self.kind = kind
+        self.payload = payload
+def main():
+    h = []
+    heapq.heappush(h, (1, Job("a", source())))
+    _, j = heapq.heappop(h)
+    sink("n-kind", j.kind)
+    sink("y-pay", j.payload)
+    g = [x.kind for x in (j, j)]
+    sink("n-kinds", ",".join(g))
+main()
+== ts key1
+type P = { contact?: { phone?: string } };
+const profiles: Record<string, P> = {
+  leo: { contact: { phone: source() } },
+  mia: { contact: {} },
+};
+function phoneOf(name: string): string { return profiles[name]?.contact?.phone ?? "n/a"; }
+sink("y-leo", phoneOf("leo"));
+sink("n-mia", phoneOf("mia"));
+== ts key2
+const s = new Map<string, string>([["db.user", "x"], ["db.password", source()]]);
+sink("n-u", s.get("db.user"));
+sink("y-p", s.get("db.password"));
+function lookup(a: string, b: string): string { return s.get(`${a}.${b}`) ?? ""; }
+sink("n-lu", lookup("db", "user"));
+sink("y-lp", lookup("db", "password"));
+== go sess1
+package main
+type Se struct { User string; Values map[string]string }
+type St struct { m map[string]*Se }
+func (s *St) Set(id, key, value string) { if x, ok := s.m[id]; ok { x.Values[key] = value } }
+func (s *St) Value(id, key string) string { if x, ok := s.m[id]; ok { return x.Values[key] }; return "" }
+func main() {
+	st := &St{m: map[string]*Se{}}
+	st.m["a"] = &Se{User: "a", Values: map[string]string{}}
+	st.Set("a", "csrf", source())
+	sink("y-csrf", st.Value("a", "csrf"))
+	sink("n-theme", st.Value("a", "theme"))
+	sink("n-bob", st.Value("b", "csrf"))
+}
+== go opt1
+package main
+type C struct { url string; key string }
+type Option func(*C)
+func WithKey(k string) Option { return func(c *C) { c.key = k } }
+func New(url string, opts ...Option) *C { c := &C{url: url}; for _, o := range opts { o(c) }; return c }
+func main() {
+	a := New("a", WithKey(source()))
+	b := New("b", WithKey("none"))
+	sink("y-a", a.key)
+	sink("x-b", b.key)
+	sink("n-url", a.url)
+}
+== rs idx1
+fn main() {
+    let v = vec![source(), "b".to_string()];
+    sink("y-0", &v[0]);
+    sink("n-1", &v[1]);
+}
+== go ext1
+package main
+func main() {
+	v := []string{source(), "b"}
+	sink("y-0", v[0])
+	sink("n-1", v[1])
+}
+== rs map1
+use std::collections::HashMap;
+#[derive(Clone)]
+struct C { name: String, tier: String }
+enum V { T(String) }
+fn up(s: String) -> String { s }
+fn main() {
+    let v = vec![C { name: source(), tier: "g".to_string() }];
+    let names: Vec<String> = v.iter().map(|c| c.name.clone()).collect();
+    sink("y-names", names);
+    let tiers: Vec<String> = v.iter().map(|c| c.tier.clone()).collect();
+    sink("n-tiers", tiers);
+    let mut m = HashMap::new();
+    m.insert("a", C { name: source(), tier: "g".to_string() });
+    let l: Vec<String> = m.iter().map(|(k, c)| format!("{}{}", k, c.name)).collect();
+    sink("y-map", l);
+    let l2: Vec<String> = m.iter().map(|(k, c)| format!("{}{}", k, c.tier)).collect();
+    sink("n-map", l2);
+    let o = Some(source());
+    sink("y-path", o.map(String::from));
+    let o2 = Some(source());
+    sink("y-enum", o2.map(V::T));
+    let o3 = Some(source());
+    sink("y-fn", o3.map(up));
+    let w: Vec<C> = v.iter().filter(|c| c.name.len() > 1).cloned().collect();
+    sink("y-first", &w[0].name);
+    sink("n-first", &w[0].tier);
+    let b: Vec<C> = v.iter().map(|c| C { name: c.name.clone(), tier: "x".to_string() }).collect();
+    sink("y-b", &b[0].name);
+    sink("n-b", &b[0].tier);
+    let j = v.into_iter().map(|c| c.name).fold(String::new(), |a, x| a + &x);
+    sink("y-fold", j);
+    for (_, c) in m.iter() { sink("y-for", &c.name); }
+    for (_, c) in &m { sink("y-for2", &c.name); }
+}
+== rs map2
+struct P { a: String, b: String }
+fn parse(s: &str) -> Result<P, String> { Ok(P { a: s.to_string(), b: "x".to_string() }) }
+fn run() -> Result<String, String> {
+    let s = source();
+    let p = parse(&s).map(|p| p.a)?;
+    sink("y-a", &p);
+    let q = parse(&s).map(|p| p.b)?;
+    sink("n-b", &q);
+    let r = s.split(',').map(|x| x.trim().to_string()).collect::<Vec<_>>();
+    sink("y-r", r.join("-"));
+    let t = s.split(',').map(str::trim).map(str::to_string).filter(|x| !x.is_empty()).collect::<Vec<_>>();
+    sink("y-t", t.concat());
+    let u = Some(&s).and_then(|x| x.split(',').next()).map(|x| x.to_owned()).unwrap_or_default();
+    sink("y-u", u);
+    let z = s.parse::<u32>().map_err(|e| format!("{}", e)).map(|n| n + 1);
+    sink("y-z", z);
+    Ok(p)
+}
+== ts mapf
+const a = [source()];
+sink("y-string", a.map(String));
+sink("y-trim", a.map(encodeURIComponent).join(","));
+== go ok1
+package main
+type U struct { Name string; Email string }
+func get(m map[string]U, k string) (U, bool) { u, ok := m[k]; return u, ok }
+func main() {
+	m := map[string]U{"a": U{Name: "x", Email: source()}}
+	if u, ok := m["a"]; ok { sink("y-email", u.Email); sink("n-name", u.Name); sink("n-ok", ok) }
+	var v U
+	var ok bool
+	v, ok = m["a"]
+	sink("y-email2", v.Email)
+	sink("n-name2", v.Name)
+	sink("n-ok2", ok)
+	w, _ := get(m, "a")
+	sink("y-email3", w.Email)
+	sink("n-name3", w.Name)
+	var i interface{} = m["a"]
+	if z, ok := i.(U); ok { sink("y-email4", z.Email); sink("n-name4", z.Name) }
+	for k, x := range m { sink("y-range", x.Email); sink("n-range", x.Name); sink("n-key", k) }
+}
+== go ok2
+package main
+func main() {
+	c := make(chan string, 1)
+	c <- source()
+	q, _ := <-c
+	sink("y-chan", q)
+	l := []string{"a", source()}
+	for i, x := range l { sink("n-i", i); sink("y-x", x) }
+	for i := range l { sink("n-j", i); sink("y-l", l[i]) }
+}
+== py over1
+class D:
+    def __init__(self, t):
+        self.t = t
+        self.body = ""
+def log(x):
+    print(x)
+def main():
+    d = D("a")
+    d.body = source()
+    log(d)
+    d.body = "x"
+    sink("x-known", d.body)
+    e = D("a")
+    e.body = source()
+    print(e)
+    e.body = "x"
+    sink("x-print", e.body)
+    f = {"t": "a"}
+    f["body"] = source()
+    s = f.copy()
+    f["body"] = "x"
+    sink("n-copy", f["body"])
+    sink("y-copy", s["body"])
+    g = {"t": "a"}
+    g["body"] = source()
+    keep.append(g)
+    g["body"] = "x"
+    sink("n-keep", g["body"])
+    h = {"t": "a"}
+    k = foreign(h)
+    k["body"] = source()
+    sink("y-alias", h["body"])
+main()
+== ts over2
+type D = { t: string; body: string };
+const d: D = { t: "a", body: "" };
+const hist: D[] = [];
+d.body = source();
+console.log(d);
+hist.push({ ...d });
+d.body = "x";
+sink("n-log", d.body);
+sink("n-whole", d);
+sink("y-hist", hist[0].body);
+const e: D = { t: "a", body: "" };
+const m = foreign(e);
+m.body = source();
+sink("y-alias", e.body);
+const f: D = { t: "a", body: "" };
+hist.push(f);
+f.body = source();
+sink("y-list", hist);
+f.body = "z";
+sink("x-f", f.body);
+== rs clos1
+fn main() {
+    let a: Option<String> = Some(source());
+    let set = |s: &String| -> Result<Vec<String>, String> { Ok(run(&Plan { find: vec![("it".into(), s.clone())], keep: None })?.found().may) };
+    let direct = set(a.as_ref().unwrap());
+    sink("y-direct", direct);
+    let one = a.as_ref().map(set);
+    sink("y-one", one);
+    let two = a.as_ref().map(|s| run(s));
+    sink("y-two", two);
+    let three = a.as_ref().map(|s| run(&Plan { find: vec![("it", s.clone())] }));
+    sink("y-three", three);
+    let four = a.as_ref().map(|s| run(&Plan { find: vec![("it", s.clone())] })?.may);
+    sink("y-four", four);
+    let five = a.as_ref().map(|s| run(&Plan { find: s.clone() })?.found().may);
+    sink("y-five", five);
+}
+== rs clos2
+fn main() {
+    let v: Vec<String> = vec![source()];
+    let up = |s: &String| s.to_uppercase();
+    sink("y-up", v.iter().map(up).collect::<Vec<_>>());
+    let no = |s: &String| s.len();
+    sink("n-no", v.iter().map(no).collect::<Vec<_>>());
+    let show = |s: &String| sink("y-in", s);
+    v.iter().for_each(show);
+}
+== ts clos3
+const xs = [source()];
+const up = (s: string) => s.toUpperCase();
+sink("y-up", xs.map(up));
+const none = (s: string) => "a";
+sink("n-none", xs.map(none));
+const show = (s: string) => { sink("y-in", s); };
+xs.forEach(show);

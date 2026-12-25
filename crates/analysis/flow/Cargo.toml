@@ -1,0 +1,19 @@
+[package]
+name = "aperture-analysis-flow"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+aperture-module-api.workspace = true
+rustc-hash.workspace = true
+tree-sitter.workspace = true
+
+[dev-dependencies]
+aperture-lang-typescript.workspace = true
+aperture-lang-rust.workspace = true
+aperture-lang-python.workspace = true
+aperture-lang-go.workspace = true
+aperture-testkit.workspace = true
+rayon.workspace = true

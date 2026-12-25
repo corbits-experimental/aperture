@@ -1,0 +1,249 @@
+//! What Git cannot tell you: history in terms of symbols.
+
+use crate::Engine;
+use aperture_model::*;
+pub use aperture_module_api::{Changes, SymbolChange};
+use aperture_store_api::*;
+use rustc_hash::{FxHashMap, FxHashSet};
+use serde::Serialize;
+use std::sync::Arc;
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SymbolRevision { #[serde(flatten)] pub commit: Commit, pub change: String, pub path: String, pub name: String, pub signature: String, pub lines: u32 }
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct BlameShare { pub author: String, pub lines: usize, pub share: f64, pub last_change: i64 }
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Blame { pub path: String, pub start_line: u32, pub end_line: u32, pub authors: Vec<BlameShare>, pub newest: Option<BlameLine>, pub oldest: Option<BlameLine>, pub commits: usize }
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Backfill { pub commits: usize, pub versions: usize, pub distinct_blobs: usize, pub points: usize, pub ms: u64 }
+
+type Ff = Arc<FileFacts>;
+fn metric(d: &DefFact, m: &str) -> f64 { d.metrics.iter().find(|x| x.0 == m).map_or(0.0, |x| x.1) }
+
+pub(crate) const MOVES: Limit = Limit::new("history_moves", 20, "Moves from file to file through which the history of a symbol is followed.").within(1, 100_000);
+impl Engine {
+    fn vcs(&self) -> Result<&dyn Vcs> { self.stores.vcs.as_deref().ok_or_else(|| Error::invalid("not a Git repository")) }
+
+    /// Commits that changed one symbol, newest first, through renames and moves.
+    pub fn symbol_history(&self, target: &str, limit: usize) -> Result<Vec<SymbolRevision>> {
+        let v = self.vcs()?;
+        let n = self.select(target)?;
+        let (mut path, mut q, kind) = (n.path.clone(), n.qname.clone(), n.sub.clone());
+        let mut out: Vec<SymbolRevision> = Vec::new();
+        let mut before_commit: Option<String> = None;
+        // Each round follows one file; a move to another file starts the next.
+        'file: for _ in 0..self.config.limits.size(&MOVES) {
+            let mut log = v.file_history(&path, usize::MAX)?;
+            if let Some(c) = &before_commit {
+                let Some(i) = log.iter().position(|x| x.commit.id == *c) else { break };
+                log.drain(..i);
+            }
+            let want: Vec<(String, BlobId)> = log.iter().flat_map(|c| &c.changes).flat_map(|c| [c.new_blob.map(|b| (c.path.clone(), b)), c.old_blob.map(|b| (c.old_path.clone().unwrap_or_else(|| c.path.clone()), b))]).flatten().collect();
+            let got = self.facts_for(&want)?;
+            let facts: FxHashMap<BlobId, Ff> = want.iter().zip(got).filter_map(|(w, f)| Some((w.1, f?))).collect();
+            let find = |f: &FileFacts, q: &str| (0..f.defs.len()).filter(|i| f.defs[*i].kind.as_str() == kind && f.qualified_name(*i) == q).max_by_key(|i| f.defs[*i].nodes);
+            for c in &log {
+                let Some(ch) = c.changes.iter().find(|x| x.path == path) else { continue };
+                let new = ch.new_blob.and_then(|b| facts.get(&b));
+                let old = ch.old_blob.and_then(|b| facts.get(&b));
+                let Some((nf, ni)) = new.and_then(|f| Some((f, find(f, &q)?))) else {
+                    if ch.new_blob.is_some() && !out.is_empty() { break 'file; }
+                    if let Some(p) = &ch.old_path { path = p.clone(); }
+                    continue;
+                };
+                let d = &nf.defs[ni];
+                let rev = |change: &str| SymbolRevision { commit: c.commit.clone(), change: change.into(), path: path.clone(), name: q.clone(), signature: d.signature.clone(), lines: nf.line_of(d.span.end) - nf.line_of(d.span.start) + 1 };
+                let same = old.and_then(|f| Some((f, find(f, &q)?)));
+                match same {
+                    Some((of, oi)) => {
+                        let o = &of.defs[oi];
+                        if o.signature != d.signature { out.push(rev("signature")); } else if o.ast_hash != d.ast_hash { out.push(rev("modified")); }
+                    }
+                    None => {
+                        // Renamed within the file?
+                        let gone = |f: &FileFacts, i: usize| nf.defs.iter().enumerate().all(|(j, x)| x.kind != f.defs[i].kind || nf.qualified_name(j) != f.qualified_name(i));
+                        if let Some((of, oi)) = old.and_then(|f| twin(f, d).filter(|i| gone(f, *i)).map(|i| (f, i))) {
+                            out.push(rev("renamed"));
+                            q = of.qualified_name(oi);
+                        } else {
+                            // Moved from another file in the same commit?
+                            let all = v.diff(&format!("{}^", c.commit.id), Some(&c.commit.id)).unwrap_or_default();
+                            let others: Vec<(String, BlobId)> = all.iter().filter(|x| x.path != path).filter_map(|x| Some((x.old_path.clone().unwrap_or_else(|| x.path.clone()), x.old_blob?))).collect();
+                            let fs = self.facts_for(&others)?;
+                            let after: FxHashMap<String, Option<BlobId>> = all.iter().map(|x| (x.old_path.clone().unwrap_or_else(|| x.path.clone()), x.new_blob)).collect();
+                            let src = others.iter().zip(&fs).find_map(|(w, f)| { let f = f.as_ref()?; Some((w.0.clone(), f.qualified_name(twin(f, d)?))) });
+                            if let Some((p, oq)) = src {
+                                let _ = after;
+                                out.push(rev("moved"));
+                                (path, q) = (p, oq);
+                                if out.len() >= limit { break 'file; }
+                                // Earlier changes happened in the other file.
+                                let older = v.file_history(&path, usize::MAX)?;
+                                let at = older.iter().position(|x| x.commit.time <= c.commit.time && x.commit.id != c.commit.id);
+                                match at { Some(i) => before_commit = Some(older[i].commit.id.clone()), None => break 'file }
+                                continue 'file;
+                            }
+                            out.push(rev("added"));
+                            break 'file;
+                        }
+                    }
+                }
+                if out.len() >= limit { break 'file; }
+                if let Some(p) = &ch.old_path { path = p.clone(); }
+            }
+            break;
+        }
+        out.truncate(limit);
+        Ok(out)
+    }
+
+    pub fn blame(&self, target: &str) -> Result<Blame> {
+        let v = self.vcs()?;
+        let p = crate::parse_place(target);
+        let (path, range) = if self.has_file(&p.path) && p.column.is_none() { (p.path, p.start.zip(p.end)) } else { let n = self.select(target)?; (n.path, Some((n.line, n.end_line))) };
+        let lines = v.blame(None, &path, range.as_slice(), false)?;
+        let mut by: FxHashMap<&str, (usize, i64)> = FxHashMap::default();
+        for l in &lines { let e = by.entry(&l.author).or_default(); e.0 += 1; e.1 = e.1.max(l.time); }
+        let mut authors: Vec<BlameShare> = by.into_iter().map(|(a, (n, t))| BlameShare { author: a.into(), lines: n, share: n as f64 / lines.len() as f64, last_change: t }).collect();
+        authors.sort_by(|a, b| b.lines.cmp(&a.lines).then(a.author.cmp(&b.author)));
+        let commits = lines.iter().map(|l| &l.commit).collect::<FxHashSet<_>>().len();
+        Ok(Blame { path, start_line: lines.first().map_or(0, |l| l.line), end_line: lines.last().map_or(0, |l| l.line), authors, newest: lines.iter().max_by_key(|l| l.time).cloned(), oldest: lines.iter().min_by_key(|l| l.time).cloned(), commits })
+    }
+
+    /// Symbols added, removed, moved, renamed or changed between two revisions.
+    pub fn semantic_diff(&self, from: &str, to: Option<&str>) -> Result<Vec<SymbolChange>> { Ok(self.changes(from, to)?.symbols) }
+    /// Files that changed; without `to`, up to what is indexed now, which
+    /// includes files Git does not track yet.
+    fn changed_files(&self, from: &str, to: Option<&str>) -> Result<Vec<FileChange>> {
+        let v = self.vcs()?;
+        let mut files = v.diff(from, to)?;
+        if to.is_some() { return Ok(files); }
+        let now = self.versions();
+        for f in &mut files { if f.kind != ChangeKind::Deleted { f.new_blob = now.get(&f.path).copied(); } }
+        let known: FxHashSet<String> = v.files_at(from)?.into_iter().map(|f| f.0).chain(files.iter().map(|f| f.path.clone())).collect();
+        files.extend(now.into_iter().filter(|(p, _)| !known.contains(p)).map(|(path, b)| FileChange { kind: ChangeKind::Added, path, old_path: None, old_blob: None, new_blob: Some(b) }));
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(files)
+    }
+    pub fn changes(&self, from: &str, to: Option<&str>) -> Result<Changes> {
+        let files = self.changed_files(from, to)?;
+        let olds: Vec<Option<(String, BlobId)>> = files.iter().map(|c| Some((c.old_path.clone().unwrap_or_else(|| c.path.clone()), c.old_blob?))).collect();
+        let news: Vec<Option<(String, BlobId)>> = files.iter().map(|c| Some((c.path.clone(), c.new_blob?))).collect();
+        let load = |x: &[Option<(String, BlobId)>]| -> Result<Vec<Option<Ff>>> {
+            let want: Vec<(String, BlobId)> = x.iter().flatten().cloned().collect();
+            let mut got = self.facts_for(&want)?.into_iter();
+            Ok(x.iter().map(|o| o.as_ref().and_then(|_| got.next().flatten())).collect())
+        };
+        let (of, nf) = (load(&olds)?, load(&news)?);
+        #[derive(Clone)] struct D { path: String, q: String, d: DefFact }
+        let (mut gone, mut fresh, mut out): (Vec<D>, Vec<D>, Vec<SymbolChange>) = Default::default();
+        let mk = |change: &str, a: Option<&D>, b: Option<&D>| { let x = b.or(a).unwrap(); SymbolChange { change: change.into(), kind: x.d.kind.as_str().into(), name: x.q.clone(), path: x.path.clone(), old_path: a.zip(b).filter(|(a, b)| a.path != b.path).map(|(a, _)| a.path.clone()), old_name: a.zip(b).filter(|(a, b)| a.q != b.q).map(|(a, _)| a.q.clone()), before: a.map(|a| a.d.signature.clone()).unwrap_or_default(), after: b.map(|b| b.d.signature.clone()).unwrap_or_default(), exported: x.d.exported, was_exported: a.is_some_and(|a| a.d.exported), references: 0, id: None, line: None, complexity: (a.map_or(0, |a| metric(&a.d, "complexity") as u32), b.map_or(0, |b| metric(&b.d, "complexity") as u32)) } };
+        for i in 0..files.len() {
+            let list = |f: &Option<Ff>, p: &Option<(String, BlobId)>| -> Vec<D> { match (f, p) { (Some(f), Some(p)) => f.defs.iter().enumerate().filter(|(_, d)| d.kind != SymbolKind::Impl).map(|(i, d)| D { path: p.0.clone(), q: f.qualified_name(i), d: d.clone() }).collect(), _ => vec![] } };
+            let (a, mut b) = (list(&of[i], &olds[i]), list(&nf[i], &news[i]));
+            for x in a {
+                let key = |y: &D| y.q == x.q && y.d.kind == x.d.kind;
+                // Overloads pair by parameters before order.
+                let j = b.iter().position(|y| key(y) && y.d.params_hash == x.d.params_hash).or_else(|| b.iter().position(key));
+                match j {
+                    Some(j) => { let y = b.remove(j); if x.d.signature != y.d.signature { out.push(mk("signature", Some(&x), Some(&y))) } else if x.d.ast_hash != y.d.ast_hash { out.push(mk("modified", Some(&x), Some(&y))) } }
+                    None => gone.push(x),
+                }
+            }
+            fresh.extend(b);
+        }
+        // Same body elsewhere: moved or renamed.
+        let mut by: FxHashMap<(u64, SymbolKind), Vec<usize>> = FxHashMap::default();
+        for (i, f) in fresh.iter().enumerate() { if f.d.nodes >= 8 { by.entry((f.d.ast_hash, f.d.kind)).or_default().push(i); } }
+        let mut used = FxHashSet::default();
+        for g in &gone {
+            let hit = by.get(&(g.d.ast_hash, g.d.kind)).and_then(|v| { let free: Vec<usize> = v.iter().copied().filter(|i| !used.contains(i)).collect(); free.iter().copied().find(|i| fresh[*i].q == g.q).or(free.first().copied()) });
+            match hit { Some(i) => { used.insert(i); out.push(mk(if fresh[i].path != g.path { "moved" } else { "renamed" }, Some(g), Some(&fresh[i]))) } None => out.push(mk("removed", Some(g), None)) }
+        }
+        for (i, f) in fresh.iter().enumerate().filter(|(i, _)| !used.contains(i)) { let _ = i; out.push(mk("added", None, Some(f))); }
+        // Only the changed files matter, so the whole graph is not needed.
+        let mut uses: FxHashMap<(String, String), usize> = FxHashMap::default();
+        let paths: std::collections::BTreeSet<String> = out.iter().map(|c| c.path.clone()).collect();
+        let names: FxHashSet<(&str, &str)> = out.iter().map(|c| (c.path.as_str(), c.name.as_str())).collect();
+        let symbols: FxHashMap<NodeId, NodeRow> = self.nodes(&NodeQuery { kind: Some(NodeKind::Symbol), paths: Some(paths.into_iter().collect()), ..Default::default() })?
+            .into_iter().filter(|n| names.contains(&(n.path.as_str(), n.qname.as_str()))).map(|n| (n.id, n)).collect();
+        for ids in symbols.keys().copied().collect::<Vec<_>>().chunks(256) {
+            for e in self.edges(&EdgeQuery { of: ids.to_vec(), direction: Direction::In, kinds: EdgeKind::USES.to_vec(), best_only: true })? {
+                let n = &symbols[&e.dst];
+                *uses.entry((n.path.clone(), n.qname.clone())).or_default() += 1;
+            }
+        }
+        let mut at: FxHashMap<(&str, &str), &NodeRow> = FxHashMap::default();
+        for n in symbols.values() { let e = at.entry((n.path.as_str(), n.qname.as_str())).or_insert(n); if n.start < e.start { *e = n; } }
+        for c in &mut out {
+            c.references = uses.get(&(c.path.clone(), c.name.clone())).copied().unwrap_or(0);
+            if c.change != "removed" && let Some(n) = at.get(&(c.path.as_str(), c.name.as_str())) { (c.id, c.line) = (Some(n.id), Some(n.line)); }
+        }
+        out.sort_by(|a, b| (&a.path, &a.name, &a.change).cmp(&(&b.path, &b.name, &b.change)));
+        Ok(Changes { files, symbols: out })
+    }
+
+    /// Record per-file, per-symbol and repository metrics along first-parent
+    /// history. Unchanged blobs are never parsed twice.
+    pub fn backfill(&self, limit: usize) -> Result<Backfill> {
+        let t0 = std::time::Instant::now();
+        let v = self.vcs()?;
+        let m = self.stores.metrics.as_ref().ok_or_else(|| Error::Unsupported("no metric store is configured".into()))?;
+        let head = v.head()?.ok_or_else(|| Error::invalid("the repository has no commits"))?;
+        let mut log = v.history(&head, limit)?;
+        log.reverse();
+        let Some(first) = log.first() else { return Ok(Default::default()) };
+        let base = v.position(&head)? - (log.len() as i64 - 1);
+        let start = v.files_at(&first.commit.id)?;
+        let code = |p: &str| self.extractor(p).is_some();
+        let mut want: Vec<(String, BlobId)> = start.into_iter().filter(|x| code(&x.0)).collect();
+        let initial = want.len();
+        for c in &log[1..] { want.extend(c.changes.iter().filter(|x| code(&x.path)).filter_map(|x| Some((x.path.clone(), x.new_blob?)))); }
+        // Summaries, not facts, are kept: a long history may touch many blobs.
+        #[derive(Clone, Default)] struct Sum { lines: f64, symbols: f64, complexity: f64, each: Vec<(String, f64)> }
+        let mut sums: FxHashMap<(BlobId, u64), Arc<Sum>> = FxHashMap::default();
+        for part in want.chunks(4000) {
+            let part: Vec<(String, BlobId)> = part.iter().filter(|w| !sums.contains_key(&(w.1, self.extractor(&w.0).unwrap()))).cloned().collect();
+            for (w, f) in part.iter().zip(self.facts_for(&part)?) {
+                let Some(f) = f else { continue };
+                let each: Vec<(String, f64)> = f.defs.iter().enumerate().filter(|(_, d)| d.kind.is_callable()).map(|(i, d)| (f.qualified_name(i), metric(d, "complexity"))).collect();
+                sums.insert((w.1, self.extractor(&w.0).unwrap()), Arc::new(Sum { lines: f.lines() as f64, symbols: f.defs.len() as f64, complexity: each.iter().map(|e| e.1).sum(), each }));
+            }
+        }
+        let mut live: FxHashMap<String, Arc<Sum>> = FxHashMap::default();
+        let mut pts = Vec::new();
+        let mut written = 0;
+        for (i, c) in log.iter().enumerate() {
+            let t = base + i as i64;
+            let mut pt = |metric: &str, series: &str, value: f64| pts.push(MetricPoint { metric: metric.into(), series: series.into(), time: t, value });
+            let touched: Vec<(String, Option<BlobId>)> = if i == 0 { want[..initial].iter().map(|(p, b)| (p.clone(), Some(*b))).collect() } else {
+                c.changes.iter().flat_map(|x| x.old_path.iter().map(|p| (p.clone(), None)).chain([(x.path.clone(), x.new_blob)])).filter(|x| code(&x.0)).collect()
+            };
+            for (p, b) in touched {
+                let s = b.and_then(|b| sums.get(&(b, self.extractor(&p)?)).cloned());
+                let old = match &s { Some(s) => live.insert(p.clone(), s.clone()), None => live.remove(&p) };
+                let z = s.unwrap_or_default();
+                pt("file.lines", &p, z.lines);
+                pt("file.complexity", &p, z.complexity);
+                if i > 0 { pt("file.changes", &p, 1.0); }
+                let was: FxHashMap<&str, f64> = old.iter().flat_map(|o| o.each.iter().map(|e| (e.0.as_str(), e.1))).collect();
+                for (q, v) in &z.each { if was.get(q.as_str()) != Some(v) { pt("symbol.complexity", &format!("{p}#{q}"), *v); } }
+            }
+            pt("repo.files", "", live.len() as f64);
+            pt("repo.lines", "", live.values().map(|s| s.lines).sum());
+            pt("repo.symbols", "", live.values().map(|s| s.symbols).sum());
+            pt("repo.complexity", "", live.values().map(|s| s.complexity).sum());
+            pt("repo.time", "", c.commit.time as f64);
+            if pts.len() > 50_000 { written += pts.len(); m.write(&pts)?; pts.clear(); }
+        }
+        written += pts.len();
+        m.write(&pts)?;
+        Ok(Backfill { commits: log.len(), versions: want.len(), distinct_blobs: sums.len(), points: written, ms: t0.elapsed().as_millis() as u64 })
+    }
+}
+/// The definition in `f` with the same body as `d`, if unmistakable.
+fn twin(f: &FileFacts, d: &DefFact) -> Option<usize> {
+    if d.nodes < 8 { return None; }
+    let v: Vec<usize> = (0..f.defs.len()).filter(|i| f.defs[*i].ast_hash == d.ast_hash && f.defs[*i].kind == d.kind).collect();
+    v.iter().copied().find(|i| f.defs[*i].name == d.name).or(if v.len() == 1 { v.first().copied() } else { None })
+}

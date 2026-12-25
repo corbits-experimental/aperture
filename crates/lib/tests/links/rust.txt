@@ -1,0 +1,74 @@
+=== Cargo.toml
+[workspace]
+members = ["core", "app"]
+[workspace.dependencies]
+shared = { package = "my-core", path = "core" }
+=== core/Cargo.toml
+[package]
+name = "my-core"
+version = "0.1.0"
+=== core/src/lib.rs
+mod keys;
+pub use keys::*;
+pub struct Span { pub start: u32 }
+impl Span { pub fn len(&self) -> u32 { self.start } } //> start=core/src/lib.rs
+pub fn text() -> Span { Span { start: 0 } }
+=== core/src/keys.rs
+pub trait Key { fn width() -> usize; fn bytes(&self) -> u32; }
+impl Key for u64 { fn width() -> usize { 8 } fn bytes(&self) -> u32 { 1 } }
+=== app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+[dependencies]
+shared.workspace = true
+=== app/src/lib.rs
+use shared::{self as kit, *};
+use shared::Span as Range;
+mod build;
+mod other;
+mod said;
+const LIMIT: u32 = 1;
+pub struct Store<K> { key: K, spans: Vec<Span> }
+impl<K: Key> Store<K> {
+    fn wide(&self) -> usize { self.key.bytes(); K::width() } //> key=app/src/lib.rs bytes=core/src/keys.rs width=core/src/keys.rs
+    fn first(&self) -> Option<&Span> { self.spans.first() } //> spans=app/src/lib.rs first=-
+}
+fn go(s: Store<u64>, r: Range) {
+    kit::text().len(); //> text=core/src/lib.rs len=core/src/lib.rs
+    r.len(); //> len=core/src/lib.rs
+    s.first().unwrap().len(); //> first=app/src/lib.rs unwrap=- len=core/src/lib.rs
+    s.spans.iter().map(|x| x.len()).sum::<u32>(); //> spans=app/src/lib.rs iter=- len=core/src/lib.rs
+    u64::width(); //> width=core/src/keys.rs
+    if let Some(x) = s.first() { x.len(); } //> first=app/src/lib.rs len=core/src/lib.rs
+}
+=== app/src/build.rs
+use crate::*;
+fn near(s: Span) -> u32 { s.len() + LIMIT } //> Span=core/src/lib.rs len=core/src/lib.rs LIMIT=app/src/lib.rs
+=== app/src/other.rs
+pub struct Span;
+impl Span { pub fn len(&self) -> u32 { 2 } }
+fn mine(s: Span) { s.len(); } //> Span=app/src/other.rs len=app/src/other.rs
+=== app/src/said.rs
+const WIDE: usize = 4;
+mod parts { pub fn none(x: &u32) -> bool { *x == 0 } pub fn one() -> u32 { 1 } }
+fn fits(x: u32) -> bool { x > 1 }
+fn guard(x: Option<u32>, fits_not: u32) -> u32 {
+    match x {
+        Some(n) if fits(n) => n, //> fits=app/src/said.rs
+        Some(one) if one > fits_not => one, //> one=- fits_not=-
+        _ => 0,
+    }
+}
+fn show(own: u32) -> String {
+    let more = 1;
+    format!("{WIDE} {{WIDE}} {own} {more:>WIDE$}") //> WIDE=app/src/said.rs own=- more=-
+}
+fn plain() -> &'static str { "{WIDE}" } //> WIDE=-
+#[derive(Serialize)]
+struct Row {
+    #[serde(default = "parts::one", skip_serializing_if = "parts::none")] //> one=app/src/said.rs none=app/src/said.rs
+    a: u32,
+    #[serde(rename = "fits")] //> fits=-
+    b: u32,
+}

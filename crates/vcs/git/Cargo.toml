@@ -1,0 +1,9 @@
+[package]
+name = "aperture-vcs-git"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+aperture-store-api.workspace = true

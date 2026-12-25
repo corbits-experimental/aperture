@@ -1,0 +1,263 @@
+use crate::{Reply, Request};
+use aperture_lib::Aperture;
+use aperture_lib::engine::*;
+use aperture_lib::engine::new_annotation_id;
+use aperture_lib::model::*;
+use aperture_lib::store_api::Direction;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
+use std::sync::{Mutex, RwLock};
+use std::time::{Duration, Instant};
+
+pub struct Service {
+    pub aperture: Aperture,
+    /// Queries read a settled index; updates wait for them and exclude them.
+    pub(crate) gate: RwLock<()>,
+    last: Mutex<Option<Instant>>,
+    stats: Mutex<IndexStats>,
+    pub(crate) precise: crate::precise::Precise,
+}
+struct Args<'a> { op: &'a str, map: &'a Map<String, Value>, seen: Mutex<Vec<&'static str>> }
+impl Args<'_> {
+    fn opt<T: DeserializeOwned>(&self, k: &'static str) -> Result<Option<T>> {
+        self.seen.lock().unwrap().push(k);
+        match self.map.get(k) { None | Some(Value::Null) => Ok(None), Some(v) => serde_json::from_value(v.clone()).map(Some).map_err(|e| Error::invalid(format!("`{k}`: {e}"))) }
+    }
+    fn get<T: DeserializeOwned + Default>(&self, k: &'static str) -> Result<T> { Ok(self.opt(k)?.unwrap_or_default()) }
+    fn need(&self, k: &'static str) -> Result<String> { self.opt::<String>(k)?.filter(|s| !s.is_empty()).ok_or_else(|| Error::invalid(format!("{} needs `{k}`", self.op))) }
+    /// A misspelled option must not be ignored silently.
+    fn done(&self) -> Result<()> {
+        let s = self.seen.lock().unwrap();
+        match self.map.keys().find(|k| !s.contains(&k.as_str())) { Some(k) => Err(Error::invalid(format!("{} has no argument `{k}`; it accepts: {}", self.op, s.join(", ")))), None => Ok(()) }
+    }
+}
+fn js(v: impl Serialize) -> Result<Value> { serde_json::to_value(v).map_err(|e| Error::backend("json", e)) }
+enum Out { One(Value), /// The full list, or its start, and how many there are.
+    List(Vec<Value>, usize), /// An object with one list field that pages.
+    Within(Value, &'static str, usize) }
+fn list<T: Serialize>(v: impl IntoIterator<Item = T>, total: usize) -> Result<Out> { Ok(Out::List(v.into_iter().map(js).collect::<Result<_>>()?, total)) }
+fn full<T: Serialize>(v: Vec<T>) -> Result<Out> { let n = v.len(); list(v, n) }
+
+impl Service {
+    pub fn new(aperture: Aperture) -> Self { Service { aperture, gate: RwLock::new(()), last: Mutex::new(None), stats: Default::default(), precise: Default::default() } }
+
+    /// Load the graph once the index has been quiet for a moment, so that the
+    /// next question is answered from memory. Ends with the service.
+    pub fn keep_warm(self: &std::sync::Arc<Self>) {
+        let weak = std::sync::Arc::downgrade(self);
+        std::thread::spawn(move || {
+            // Wait for a pause in the edits as long as loading takes.
+            let (mut seen, mut quiet, mut pause) = (0, Instant::now(), Duration::from_millis(60));
+            loop {
+                std::thread::sleep(Duration::from_millis(30));
+                let Some(s) = weak.upgrade() else { return };
+                let now = s.aperture.generation();
+                if now != seen { (seen, quiet) = (now, Instant::now()); }
+                // Writing blocks the next edit for a moment, so wait for a pause.
+                if quiet.elapsed() >= Duration::from_secs(2) { let _ = s.aperture.settle(); }
+                if now != 0 && quiet.elapsed() >= pause && s.aperture.loaded().is_none() {
+                    let t = Instant::now();
+                    let _ = s.aperture.warm();
+                    pause = t.elapsed().clamp(Duration::from_millis(60), Duration::from_secs(1));
+                }
+            }
+        });
+    }
+    /// Requests that arrive together share one refresh.
+    pub(crate) fn refresh(&self) -> Result<()> {
+        let asked = Instant::now();
+        let mut last = self.last.lock().unwrap();
+        if last.is_some_and(|t| t >= asked) { return Ok(()); }
+        let _w = self.gate.write().unwrap();
+        let t = Instant::now();
+        *self.stats.lock().unwrap() = self.aperture.refresh()?;
+        *last = Some(t);
+        Ok(())
+    }
+    pub fn call(&self, r: &Request) -> Result<Reply> {
+        let a = Args { op: &r.op, map: &r.args, seen: Mutex::new(vec![]) };
+        let limit = a.opt::<usize>("limit")?.unwrap_or(100).clamp(1, 1_000_000);
+        let max_bytes = a.opt::<usize>("max_bytes")?.unwrap_or(usize::MAX).max(2000);
+        let from: usize = match a.opt::<String>("cursor")? { None => 0, Some(c) => c.parse().map_err(|_| Error::invalid("bad cursor"))? };
+        let write = matches!(r.op.as_str(), "rebuild" | "import_view" | "backfill" | "annotate" | "annotation_remove" | "annotation_confirm");
+        // Limits and rendering have nothing to do with the code.
+        if !matches!(r.op.as_str(), "rebuild" | "limits" | "render") { self.refresh()?; }
+        let out = if r.op == "precise" {
+            // Takes the gate itself, and only to store the result.
+            a.done()?;
+            full(self.index_precisely()?)?
+        } else if write { let _g = self.gate.write().unwrap(); self.run(&a, from + limit)? } else { let _g = self.gate.read().unwrap(); self.run(&a, from + limit)? };
+        let mut reply = Reply { schema: 1, snapshot: self.aperture.generation(), truncated: false, total: None, next_cursor: None, warnings: self.aperture.warnings.clone(), data: Value::Null };
+        let mut page = |v: Vec<Value>, total: usize, room: usize| {
+            let (mut size, mut out) = (0, vec![]);
+            for x in v.into_iter().skip(from).take(limit) {
+                size += x.to_string().len() + 1;
+                // One oversized item is still better than none.
+                if size > room && !out.is_empty() { break; }
+                out.push(x);
+            }
+            let end = from + out.len();
+            reply.total = Some(total);
+            reply.truncated = end < total;
+            if end < total { reply.next_cursor = Some(end.to_string()); }
+            Value::Array(out)
+        };
+        reply.data = match out {
+            Out::One(v) => {
+                let s = v.to_string();
+                if s.len() > max_bytes { return Err(Error::invalid(format!("the answer is {} bytes, over the limit of {max_bytes}; narrow the request with a path or a lower limit", s.len()))); }
+                v
+            }
+            Out::List(v, n) => page(v, n, max_bytes),
+            Out::Within(mut o, k, n) => { let Value::Array(v) = o[k].take() else { return Err(Error::backend("service", "paged field is not a list")) }; let p = page(v, n, max_bytes.saturating_sub(o.to_string().len())); o[k] = p; o }
+        };
+        Ok(reply)
+    }
+
+    fn run(&self, a: &Args, take: usize) -> Result<Out> {
+        let e = &self.aperture;
+        let dir = |s: Option<String>, d| match s.as_deref() { None => Ok(d), Some("in") => Ok(Direction::In), Some("out") => Ok(Direction::Out), Some(x) => Err(Error::invalid(format!("direction `{x}`; use in or out"))) };
+        match a.op {
+            "status" => {
+                a.done()?;
+                let lang: Vec<_> = e.modules().languages.iter().map(|l| l.id()).collect();
+                Ok(Out::One(json!({ "root": e.root(), "snapshot": e.generation(), "views": e.coverage(), "indexers": self.precise_status(), "languages": lang, "formats": e.modules().renderers.iter().map(|r| r.id()).collect::<Vec<_>>(), "history": e.stores().vcs.as_ref().and_then(|v| v.head().ok().flatten()) })))
+            }
+            "refresh" => { a.done()?; Ok(Out::One(js(&*self.stats.lock().unwrap())?)) }
+            "rebuild" => { a.done()?; Ok(Out::One(js(e.rebuild()?)?)) }
+            "outline" => { let p: String = a.get("path")?; a.done()?; full(e.outline(&p)?) }
+            "symbols" => {
+                let f = SymbolFilter { name: a.opt("name")?, kind: a.opt("kind")?, path: a.opt("path")?, exported: a.opt("exported")?, limit: take };
+                a.done()?;
+                let (v, n) = e.symbols(&f)?;
+                list(v, n)
+            }
+            "symbol" => {
+                let t = a.need("target")?;
+                a.done()?;
+                let n = e.select(&t)?;
+                let g = e.graph_near(n.id, &[Direction::In, Direction::Out], &EdgeKind::USES, 1)?;
+                let i = g.idx(n.id).ok_or_else(|| Error::not_found("symbol in graph"))?;
+                let count = |k: &dyn Fn(EdgeKind) -> bool, inn: bool| if inn { g.inc(i).filter(|e| k(e.0.kind)).count() } else { g.out(i).filter(|e| k(e.0.kind)).count() };
+                let attrs: Value = serde_json::from_str(&n.attrs).unwrap_or(Value::Null);
+                let notes = e.annotations(&AnnotationFilter { target: Some(n.id.to_string()), ..Default::default() })?;
+                let views: Vec<_> = ViewId::ALL.into_iter().filter(|v| n.seen_by(*v)).map(|v| v.as_str()).collect();
+                Ok(Out::One(json!({ "symbol": SymbolRef::from(&n), "views": views, "attributes": attrs, "used": count(&|k| k.is_use(), true), "callers": count(&|k| k == EdgeKind::Calls, true), "callees": count(&|k| k == EdgeKind::Calls, false), "annotations": notes })))
+            }
+            "read" => { let t = a.need("target")?; let n = a.opt("lines")?.unwrap_or(2000); a.done()?; Ok(Out::One(js(e.read(&t, n)?)?)) }
+            "grep" => {
+                let p = a.need("pattern")?;
+                let o = GrepOptions { ignore_case: a.get("ignore_case")?, literal: a.get("literal")?, glob: a.get("glob")?, context: a.get::<usize>("context")?.min(20), limit: take };
+                a.done()?;
+                let (v, n) = e.grep(&p, &o)?;
+                list(v, n)
+            }
+            "search" => {
+                let (q, k): (String, Vec<NodeKind>) = (a.need("query")?, a.get("kinds")?);
+                a.done()?;
+                let v = e.search(&q, &k, take + 1)?;
+                full(v)
+            }
+            "goto" => { let t = a.need("at")?; a.done()?; let p = parse_place(&t); let l = p.start.ok_or_else(|| Error::invalid("`at` must look like path:line or path:line:column"))?; full(e.goto(&p.path, l, p.column)?.iter().map(SymbolRef::from).collect()) }
+            "refs" => {
+                let (t, p, k): (_, Policy, Vec<EdgeKind>) = (a.need("target")?, a.get("policy")?, a.get("kinds")?);
+                a.done()?;
+                let r = e.refs(&t, p, &k, take)?;
+                let n = r.total;
+                Ok(Out::Within(js(r)?, "references", n))
+            }
+            "calls" => {
+                let (t, d, n) = (a.need("target")?, dir(a.opt("direction")?, Direction::In)?, a.opt("depth")?.unwrap_or(3));
+                a.done()?;
+                let (tree, cut) = e.calls(&t, d, n, take)?;
+                let mut r = Report::new(if d == Direction::In { "Callers" } else { "Callees" }, Shape::Tree { root: tree });
+                if cut { r = r.note("Cut at the limit; raise `limit` for more."); }
+                Ok(Out::One(js(r)?))
+            }
+            "deps" => { let (t, d, n, m) = (a.need("target")?, dir(a.opt("direction")?, Direction::Out)?, a.opt("depth")?.unwrap_or(1), a.opt::<String>("mechanism")?); a.done()?; full(e.dependencies(&t, d, n, m.as_deref())?) }
+            "comments" => { let (t, m): (String, Option<String>) = (a.get("target")?, a.opt("marker")?); a.done()?; let (v, n) = e.comments(&t, m.as_deref(), take)?; list(v, n) }
+            "annotate" => {
+                let (t, k, b, d, w) = (a.get::<String>("target")?, a.need("kind")?, a.need("body")?, a.opt("data")?, a.opt("author")?.unwrap_or_else(|| "unknown".to_string()));
+                let id = a.opt("id")?.unwrap_or_else(new_annotation_id);
+                a.done()?;
+                Ok(Out::One(js(e.annotate_as(&id, &t, &k, &b, d, &w)?)?))
+            }
+            "annotations" => { let f = AnnotationFilter { target: a.opt("target")?, kind: a.opt("kind")?, status: a.opt("status")?, author: a.opt("author")? }; a.done()?; full(e.annotations(&f)?) }
+            "annotation_remove" => { let i = a.need("id")?; a.done()?; e.remove_annotation(&i)?; Ok(Out::One(json!({ "removed": i }))) }
+            "annotation_confirm" => { let (i, b): (_, Option<String>) = (a.need("id")?, a.opt("body")?); a.done()?; Ok(Out::One(js(e.confirm_annotation(&i, b.as_deref())?)?)) }
+            "annotation_plan" => { let k = a.need("kind")?; a.done()?; let (v, n) = e.annotation_plan(&k, take)?; list(v, n) }
+            "history" => { let t = a.need("target")?; a.done()?; let v = e.symbol_history(&t, take + 1)?; full(v) }
+            "log" => {
+                let t: String = a.get("path")?;
+                a.done()?;
+                let v = e.stores().vcs.as_ref().ok_or_else(|| Error::invalid("not a Git repository"))?;
+                full(if t.is_empty() { v.history("HEAD", take + 1)? } else { v.file_history(&t, take + 1)? })
+            }
+            "blame" => { let t = a.need("target")?; a.done()?; Ok(Out::One(js(e.blame(&t)?)?)) }
+            "diff" => { let (f, t) = (a.need("from")?, a.opt::<String>("to")?.filter(|t| t != "WORKTREE")); a.done()?; full(e.semantic_diff(&f, t.as_deref())?) }
+            "backfill" => { let n = a.opt("commits")?.unwrap_or(1000); a.done()?; Ok(Out::One(js(e.backfill(n)?)?)) }
+            "import_view" => {
+                let (v, f): (ViewId, _) = (a.opt("view")?.unwrap_or(ViewId::Scip), a.need("file")?);
+                a.done()?;
+                let (n, rejected, st) = e.import_view(v, &std::fs::read(&f).map_err(|x| Error::invalid(format!("{f}: {x}")))?, None)?;
+                Ok(Out::One(json!({ "documents": n, "rejected": rejected.len(), "rejections": rejected.iter().take(20).collect::<Vec<_>>(), "index": st })))
+            }
+            "limits" => {
+                a.done()?;
+                let l = &e.config().limits;
+                full(e.modules().limits.iter().map(|x| json!({ "name": x.name, "value": l.of(x), "default": x.default, "least": x.least, "most": x.most, "about": x.about })).collect::<Vec<_>>())
+            }
+            "analyses" => { a.done()?; full(e.analyses()) }
+            "analyze" => {
+                let (n, p) = (a.need("analysis")?, a.get::<Map<String, Value>>("params")?);
+                a.done()?;
+                // Symbols may be named here as anywhere else.
+                let mut p = p;
+                if let Some(Value::String(t)) = p.get("target") && !t.is_empty() && !e.has_file(t) { let id = e.select(t)?.id.to_string(); p.insert("target".into(), id.into()); }
+                Ok(Out::One(js(e.analyze(&n, &p)?)?))
+            }
+            "render" => {
+                let (r, f): (Value, _) = (a.get("report")?, a.need("format")?);
+                a.done()?;
+                let r: Report = serde_json::from_value(r).map_err(|x| Error::invalid(format!("report: {x}")))?;
+                Ok(Out::One(e.render(&r, &f)?.into()))
+            }
+            "query" => {
+                let q = a.need("query")?;
+                a.done()?;
+                let (cols, rows) = e.raw(&q)?;
+                full(rows.into_iter().map(|r| cols.iter().cloned().zip(r).collect::<Map<_, _>>()).collect())
+            }
+            "extensions" => { a.done()?; full(e.modules().extensions.iter().flat_map(|x| x.commands().into_iter().map(|m| json!({ "language": x.language(), "command": m }))).collect()) }
+            "extension" => {
+                let (l, c, p) = (a.need("language")?, a.need("command")?, a.get::<Map<String, Value>>("params")?);
+                a.done()?;
+                let x = e.modules().extensions.iter().find(|x| x.language() == l).ok_or_else(|| Error::not_found(format!("extension for `{l}`; projects must be trusted for language tools to run")))?;
+                let m = x.commands().into_iter().find(|m| m.id == c).ok_or_else(|| Error::not_found(format!("command `{c}`; available: {}", x.commands().iter().map(|m| m.id.clone()).collect::<Vec<_>>().join(", "))))?;
+                Ok(Out::One(x.run(e.root(), &c, &aperture_lib::module_api::Params::build(&m, &p)?, &e.config().limits)?))
+            }
+            o => Err(Error::invalid(format!("unknown operation `{o}`"))),
+        }
+    }
+}
+
+/// Any answer as a report, so every renderer works with every command.
+pub fn to_report(title: &str, d: &Value) -> Report {
+    if let Ok(r) = serde_json::from_value::<Report>(d.clone()) { return r; }
+    let rows: Vec<&Value> = match d { Value::Array(v) => v.iter().collect(), Value::Object(o) => match o.values().find_map(|v| v.as_array().filter(|a| a.first().is_some_and(|x| x.is_object()))) { Some(v) => v.iter().collect(), None => vec![d] }, _ => vec![d] };
+    fn flat(v: &Value, pre: &str, out: &mut Vec<(String, Value)>) {
+        if let Value::Object(o) = v {
+            for (k, x) in o {
+                if matches!(k.as_str(), "id" | "children" | "ast_hash" | "target_hash") { continue; }
+                if x.is_object() { flat(x, &format!("{pre}{k}."), out); } else if let Value::Array(a) = x { if a.iter().all(|x| !x.is_object() && !x.is_array()) { out.push((format!("{pre}{k}"), a.iter().map(|x| x.as_str().map_or_else(|| x.to_string(), String::from)).collect::<Vec<_>>().join(", ").into())); } } else { out.push((format!("{pre}{k}"), x.clone())); }
+            }
+        } else { out.push(("value".into(), v.clone())); }
+    }
+    fn tree(v: &[Value]) -> Vec<TreeNode> { v.iter().map(|x| TreeNode { label: format!("{} {}", x["kind"].as_str().unwrap_or(""), x["name"].as_str().unwrap_or("")), size: 1.0, color: 0.0, at: Some(Location { id: None, path: x["path"].as_str().unwrap_or("").into(), line: x["line"].as_u64().unwrap_or(0) as u32 }), children: x["children"].as_array().map(|c| tree(c)).unwrap_or_default() }).collect() }
+    if title == "outline" { return Report::new(title, Shape::Tree { root: TreeNode { label: title.into(), size: 0.0, color: 0.0, at: None, children: tree(d.as_array().map(|a| a.as_slice()).unwrap_or(&[])) } }); }
+    let (mut cols, mut all): (Vec<String>, Vec<Vec<(String, Value)>>) = Default::default();
+    for r in rows { let mut o = vec![]; flat(r, "", &mut o); for (k, _) in &o { if !cols.contains(k) { cols.push(k.clone()); } } all.push(o); }
+    let rows = all.into_iter().map(|o| cols.iter().map(|c| o.iter().find(|x| x.0 == *c).map_or(Value::Null, |x| x.1.clone())).collect()).collect();
+    Report::new(title, Shape::Table { columns: cols, rows })
+}

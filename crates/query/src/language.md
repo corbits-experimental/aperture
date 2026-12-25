@@ -1,0 +1,114 @@
+# The query language on one page
+
+Say what to find, give it a name, and speak of it by that name.
+
+    find functions f
+    where f in "src" and f.exported and nothing calls f
+
+**Clauses**, in this order, on one line or several. Only `find` is needed.
+
+    define NAME = SET                      any number; may refer to itself
+    find KIND f, KIND g, ...               also `functions f, g`: rows of two
+    where CONDITION
+    group by f.PROPERTY, ... [having CONDITION on count, sum(f.P), max(f.P)]
+    sort by f.PROPERTY or count(...)       greatest first; for the least first, add `asc`
+    limit N
+    show f.PROPERTY, count(...), ...       in a group: count, count(f), sum(f.P), max(f.P)
+    at REV                                 ask an old version
+    new since REV | gone since REV         only results that REV did not have | that are no longer there
+
+**Verbs** say what one thing does to another: `f calls g`. There is one for each relation, so turn the words round to ask from the other side.
+
+    f calls "save"         what calls it           "save" calls f         what it calls
+    f calls+ "save"        through any number of steps, at least one; `+` works after `uses`, `imports` and `implements` too
+    nothing calls f        f calls nothing         anything calls f
+
+**A CONDITION is**
+- a verb between two things, as above
+- `f in "src/api"` (a path), `f in g` (stands within it: a function in a file or type, code in a function, a file in a directory), `f in SET` (is one of these)
+- `f.lines > 100`, with `= != < <= > >=`, a number, "text", or another property such as `g.lines`; `f.name like "get*"` (capitals matter)
+- `f.exported`: a yes/no property alone
+- `count(SET) >= 10`; a count that depends on `f` names it: `count(functions g where g calls f)`
+- `f changed since REV`, `f added since REV`, `f.signature changed since REV`, `f.complexity at REV < 5`
+- `f != g`: another thing, even if it has the same name
+- a PATH: there is one, as in `where data path from `req.body` to f`
+- `not CONDITION`, and several joined by `and` or `or`; mixing the two needs ( )
+
+**A SET is**
+- a kind: `functions`
+- a name or path in quotes: "chargeCard", "Cart.total", "load*", "src/db/client.ts", "src/db", "src/**/*.ts"
+- some of a kind: `(functions g where g.lines > 50)`. In ( ) the names from outside still hold
+- code in backticks: `fetch($$$)`. `$X` is any one part, `$_` one you do not name, `$$$` any number of parts. It finds places in the code. If the code has a name, `$X` is the same code wherever the query says `$X` again, as `$H` in the example with `openFile` below. `$X of CODE` is that part: $H of `on($_, $H)`
+- `SET or SET`
+- a PATH, after `find` alone: `find call path from "a" to "b"` gives what it ends at, and shows a shortest way there, step by step
+- a NAME that you gave
+
+**A PATH is** one of these three, each with `[avoiding SET]` at its end:
+- `call path from SET to SET`: from function to function
+- `data path from SET to SET`: where a value ends up. It starts at code, a parameter or a function (what this gives back) and ends at code (a call: any of its arguments), a part of it (`$SQL of `db.query($SQL, $$$)``) or a function (its parameters). It goes through variables, objects, calls and files. From `req.body` includes all that is read from it, such as `req.body.id`.
+- `execution path from SET to SET`: what can run afterwards, inside one function. Here `entry` and `exit` are the beginning and the end of that function: `execution path from x to exit`.
+
+REV is a branch, tag, commit or date in quotes: `f changed since "main"`, `since "90 days ago"`. Dates are text too: `c.date > "2026-01-31"`. Whatever is not a word of the language stands in quotes.
+
+## Good to know
+
+- Methods are functions: `f.name` is `save`, `f.qname` is `Cart.save`. `f.kind` is `function`, `method`, `constructor`, `class`, `interface`… `f.language` is `typescript`, `python`…
+- `anything g` is any function, type, other symbol, or file. Code outside functions belongs to its file, so files call and use things too: `count(anything g where g calls f)` counts such callers, `count(functions g where g calls f)` misses them. So "called only by tests" is `tests calls f and not (anything g where not g.is_test) calls f`. `files g where g calls f` counts all code in each file.
+- Members: `symbols s where s in "Cart"`. Around some code `x`: `x.function`, `x.file`, or `functions f where x in f`.
+- `calls+` leads into files, types and directories as a whole: `f calls+ "src/db"`.
+- People and commits: `c touches f` for either; `f.owner` is who changed it most, `c.author` who made a commit, `f.changes` how many commits touched it.
+- `changed` includes what was added. Neither an import nor a re-export is a use; `reexported` tells the latter.
+- `f.body` is a function's code without comments and layout, for comparing: `group by f.name, f.body having count >= 3`.
+- Commits are those of all branches that led here. A merge (`is_merge`) touches nothing itself. A file keeps its history when it is renamed.
+- `is_test` goes by the usual names (`.test.`, `_test`, a directory `tests`…) and what `[tests]` in `aperture.toml` adds.
+- `f.directory` is the one that directly holds the file; `f in "src"` also takes all below it.
+- `x in tries` means in the part that is guarded, not in `catch`.
+
+- A step with `?` in a path is a guess: `x.trim()` may hold what `x` held, `list.push(x)` may put it in `list`. Data is not followed through databases, files or the network.
+- To say "never checked first", avoid the check: `execution path from entry to x avoiding `validate($$$)``. An error that is thrown leads to `catch`, not to `exit`.
+
+## Words
+
+{WORDS}
+
+## Examples
+
+Long functions named like `load*`:
+
+    find functions f
+    where f.name like "load*" and f.lines > 100
+
+Exported functions that no test reaches, the most complex first:
+
+    find functions f
+    where f.exported and not tests calls+ f
+    sort by f.complexity
+    show f, f.complexity
+
+Calls of `eval`, counted by language:
+
+    find `eval($$$)` x
+    group by x.language having count > 3
+
+Exported functions, and how many functions outside their directory call each:
+
+    find functions f
+    where f.exported
+    sort by count(functions g where g calls f and g.directory != f.directory)
+    show f, count(functions g where g calls f and g.directory != f.directory)
+
+Data of a request that gets into a query without being escaped:
+
+    find data path from `req.query` to `db.query($$$)` avoiding `escape($$$)`
+
+Files that are opened and may still be open at the end of the function:
+
+    find `$H = openFile($$$)` x
+    where execution path from x to exit avoiding `$H.close()`
+
+Pairs of types with the same name:
+
+    find types a, b
+    where a.name = b.name and a.path < b.path
+
+An answer marked `possibly` rests on a link that could not be resolved for certain. A data path is `likely` if it needs no guess but something on the way can prevent it (`?` behind the step), and `possibly` if it needs one (`??`): what unknown code does, which function a name means, which item is read. The surest come first. And `2 to 5` is a count that is certainly 2 and possibly 5.

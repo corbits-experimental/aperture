@@ -1,0 +1,70 @@
+[package]
+name = "aperture-lib"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["mapped", "ladybug", "tantivy", "tsink", "redb"]
+mapped = ["dep:aperture-store-mapped"]
+ladybug = ["dep:aperture-store-ladybug"]
+tantivy = ["dep:aperture-store-tantivy"]
+tsink = ["dep:aperture-store-tsink"]
+redb = ["dep:aperture-store-redb"]
+# Builds DuckDB from source, which takes minutes.
+duckdb = ["dep:aperture-store-duckdb"]
+# Needs a running server, named in the environment.
+arcadedb = ["dep:aperture-store-arcadedb"]
+
+[dependencies]
+aperture-model.workspace = true
+aperture-store-api.workspace = true
+aperture-module-api.workspace = true
+aperture-engine.workspace = true
+aperture-render.workspace = true
+aperture-plugin-host.workspace = true
+aperture-watch.workspace = true
+aperture-store-memory.workspace = true
+aperture-store-files.workspace = true
+aperture-store-mapped = { workspace = true, optional = true }
+aperture-store-ladybug = { workspace = true, optional = true }
+aperture-store-tantivy = { workspace = true, optional = true }
+aperture-store-tsink = { workspace = true, optional = true }
+aperture-store-duckdb = { workspace = true, optional = true }
+aperture-store-arcadedb = { workspace = true, optional = true }
+aperture-store-redb = { workspace = true, optional = true }
+aperture-vcs-git.workspace = true
+aperture-view-scip.workspace = true
+aperture-view-indexers.workspace = true
+aperture-sidecar.workspace = true
+aperture-view-stack-graphs.workspace = true
+aperture-lang-typescript.workspace = true
+aperture-lang-typescript-compiler.workspace = true
+aperture-lang-rust.workspace = true
+aperture-lang-python.workspace = true
+aperture-lang-go.workspace = true
+aperture-analysis-complexity.workspace = true
+aperture-analysis-allocation.workspace = true
+aperture-analysis-dependencies.workspace = true
+aperture-analysis-layering.workspace = true
+aperture-analysis-centrality.workspace = true
+aperture-analysis-structure.workspace = true
+aperture-analysis-pattern.workspace = true
+aperture-analysis-similarity.workspace = true
+aperture-analysis-history.workspace = true
+aperture-analysis-risk.workspace = true
+aperture-analysis-review.workspace = true
+aperture-analysis-compose.workspace = true
+aperture-analysis-inventory.workspace = true
+aperture-analysis-reported.workspace = true
+aperture-query.workspace = true
+aperture-query-flow.workspace = true
+aperture-syntax-kit.workspace = true
+aperture-analysis-flow.workspace = true
+tempfile.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+aperture-watch.workspace = true
+aperture-testkit.workspace = true
