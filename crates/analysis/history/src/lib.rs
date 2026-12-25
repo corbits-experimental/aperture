@@ -5,6 +5,7 @@ mod left_out;
 pub use deep::{BugOrigins, FunctionHotspots};
 pub use left_out::LeftOut;
 
+use aperture_core::Abilities;
 use aperture_model::*;
 use aperture_module_api::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,7 +53,8 @@ impl Analysis for CoChange {
             v.dedup();
             for (i, a) in v.iter().enumerate() { *solo.entry(a).or_default() += 1; for b in &v[i + 1..] { *pair.entry((a, b)).or_default() += 1; } }
         }
-        let linked: BTreeSet<(&str, &str)> = g.edges().filter(|e| e.kind == EdgeKind::Imports).filter_map(|e| { let (a, b) = (g.node(e.src())?.path(), g.node(e.dst())?.path()); Some((a.min(b), a.max(b))) }).collect();
+        let ties = cx.ties()?;
+        let linked: BTreeSet<(&str, &str)> = ties.iter().map(|t| { let (a, b) = (g.at(t.from as usize).path(), g.at(t.to as usize).path()); (a.min(b), a.max(b)) }).collect();
         let hidden = cx.params.bool("hidden");
         let rows: Vec<_> = pair.into_iter().filter(|(k, n)| *n as usize >= cx.params.usize("min_together") && !(hidden && linked.contains(k))).map(|(k, n)| (k, n, likely_share(n, solo[k.0] + solo[k.1] - n))).collect();
         if cx.params.str("view") == "matrix" {

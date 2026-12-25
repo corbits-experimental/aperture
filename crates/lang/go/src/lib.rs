@@ -29,6 +29,7 @@ impl LanguageModule for Go {
     }
     fn tokens(&self, path: &str, src: &str) -> Vec<(Span, u64)> { self.parse(path, src).map(|t| kit::tokens(&GoRules, src, &t)).unwrap_or_default() }
     fn frames(&self) -> &'static [(&'static str, &'static str)] { &[("package p\n", ""), ("package p\nfunc _() {\n", "\n}"), ("package p\nvar _ = ", ""), ("package p\ntype _ struct {\n", "\n}")] }
+    fn naming(&self) -> Naming { Naming { shared: true, types_vanish: false } }
     fn vocabulary(&self) -> &'static Vocabulary { &VOCAB }
     fn library(&self) -> &'static str { include_str!("library.txt") }
 }

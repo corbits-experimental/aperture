@@ -239,3 +239,16 @@ fn types_tell_methods_apart() {
     assert_eq!(calls(&a, "Disk.save"), ["src/lib.rs:8 CALLS"]);
     assert_eq!(calls(&a, "Memory.save"), ["src/lib.rs:12 CALLS"]);
 }
+
+/// A module is named only in front of what is in it, so a name that stands
+/// alone in a macro is a variable, whatever modules there are.
+#[test]
+fn a_variable_in_a_macro_is_no_module() {
+    let (_d, a) = project(&[("Cargo.toml", "[package]\nname = \"m\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"), ("src/lib.rs", "pub mod id;\npub mod b;\npub use id::*;\n"), ("src/id.rs", "pub fn make() -> u32 { 1 }\n"),
+        ("src/b.rs", "use crate::*;\npub fn two(v: Vec<(u32, u32)>) { json!({ \"a\": v.iter().map(|(id, t)| json!({ \"id\": id })) }); }\npub fn three() -> u32 { id::make() }\n")]);
+    let r = a.analyze("connection", &serde_json::from_value(serde_json::json!({ "path": "src/b.rs", "on": "src/id.rs" })).unwrap()).unwrap();
+    assert_eq!(r.title, "src/b.rs uses 1 file of src/id.rs through 1 name, 1 time");
+    let g = a.code_graph().unwrap();
+    let id = g.files().find(|(_, n)| n.path() == "src/id.rs").unwrap().0;
+    assert!(g.inc(id).filter(|(e, _)| e.kind.is_use() && *e.path() == *"src/b.rs").all(|(e, _)| e.line == 3));
+}

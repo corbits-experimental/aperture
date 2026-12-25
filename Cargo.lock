@@ -126,6 +126,7 @@ dependencies = [
 name = "aperture-analysis-checks"
 version = "0.1.0"
 dependencies = [
+ "aperture-core",
  "aperture-model",
  "aperture-module-api",
  "serde_json",
@@ -192,6 +193,7 @@ dependencies = [
 name = "aperture-analysis-history"
 version = "0.1.0"
 dependencies = [
+ "aperture-core",
  "aperture-model",
  "aperture-module-api",
  "aperture-store-api",
@@ -222,6 +224,7 @@ dependencies = [
 name = "aperture-analysis-layering"
 version = "0.1.0"
 dependencies = [
+ "aperture-core",
  "aperture-model",
  "aperture-module-api",
  "aperture-store-api",
@@ -527,6 +530,7 @@ dependencies = [
 name = "aperture-query"
 version = "0.1.0"
 dependencies = [
+ "aperture-core",
  "aperture-lib",
  "aperture-model",
  "aperture-module-api",

@@ -19,7 +19,7 @@ impl Analysis for QueryRules {
             let err = |e: Error| Error::invalid(format!("rule {}: {e}", r.id));
             let t = self.ask.answer(cx, &r.query, limit, cx.params.usize("commits"), true).map_err(err)?;
             if t.found.len() < t.rows.len() { return Err(err(Error::invalid("a rule points to places, so its query cannot `group by`"))); }
-            if t.more > 0 { notes.push(format!("Rule {} found {} more.", r.id, t.more)); }
+            if t.more > 0 && r.at_most.is_none() { notes.push(format!("Rule {} found {} more.", r.id, t.more)); }
             for (f, sure) in t.found.into_iter().zip(&t.sure) {
                 let Some((_, first)) = f.things.first() else { continue };
                 let at = place(first);
@@ -37,7 +37,7 @@ impl Analysis for QueryRules {
                     (!at.path.is_empty()).then(|| Step { at, says: match s { Sure::Yes => label.into(), s => format!("{label}, {}", s.word()) } })
                 }).collect();
                 trail.dedup();
-                items.push(Finding { trail, ..Finding::new(&r.id, severity, at, message, format!("{id:016x}")) });
+                items.push(Finding { trail, guessed: *sure == Sure::Possibly, ..Finding::new(&r.id, severity, at, message, format!("{id:016x}")) });
             }
         }
         Ok(Report { notes, ..Report::findings("Rules by query", items, limit) })

@@ -68,10 +68,12 @@ type Here<'a> = Box<dyn Fn(&str) -> bool + Sync + 'a>;
 
 impl AnalysisContext<'_> {
     /// The rules of this kind that were asked for, each with where it holds.
+    /// One with `at_most` allows some of what it finds, so it is asked for only
+    /// by name.
     pub fn rules(&self, kind: impl Fn(&crate::toml_value::Rule) -> bool) -> Result<Vec<(&crate::toml_value::Rule, Here<'_>)>> {
         let (only, of) = (self.params.str("rule"), self.params.str("of"));
         let all = if of.is_empty() { &self.config.rules[..] } else { self.analyses.iter().find(|a| a.manifest().id == of).ok_or_else(|| Error::not_found(format!("analysis `{of}`")))?.rules() };
-        all.iter().filter(|r| kind(r) && (only.is_empty() || r.id == only)).map(|r| {
+        all.iter().filter(|r| kind(r) && (r.id == only || only.is_empty() && r.at_most.is_none())).map(|r| {
             let list = |v: &[String]| v.iter().map(|p| self.within(p)).collect::<Result<Vec<_>>>().map_err(|e| Error::invalid(format!("rule {}: {e}", r.id)));
             let (ok, yes, no) = (self.within(self.params.str("path"))?, list(&r.paths)?, list(&r.except)?);
             Ok((r, Box::new(move |p: &str| ok(p) && (yes.is_empty() || yes.iter().any(|f| f(p))) && !no.iter().any(|f| f(p))) as Here<'_>))

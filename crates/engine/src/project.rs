@@ -152,10 +152,13 @@ impl Project {
             owner(in_def)
         };
         let mut used_targets: FxHashSet<u32> = FxHashSet::default();
+        // Where a name stands behind a path.
+        let behind: Option<FxHashSet<u32>> = (!self.modules_are_values(fi)).then(|| x.refs.iter().filter(|r| r.qualifier != NONE).map(|r| r.span.start).collect());
         for r in &x.refs {
             let (found, conf) = self.resolve_ref(fi, x, r);
             // The name of a many-file package stands for no single file.
             if found.is_empty() || found.len() > 1 && matches!(found[0], Found::Module(_)) { continue; }
+            if let (Some(b), Found::Module(_)) = (&behind, &found[0]) && !b.contains(&(r.span.end + "::".len() as u32)) { continue; }
             let src = implementer(r.kind, r.in_def);
             let best = !covered.contains_key(&r.span);
             for t in found {

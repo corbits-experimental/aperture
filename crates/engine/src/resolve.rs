@@ -608,6 +608,7 @@ impl Project {
     pub fn lookup(&self, f: u32, name: &str) -> Vec<Found> { self.scope(f, name, NONE) }
     /// See [`ImportResolver::sees_through`].
     pub fn sees_through(&self, f: u32) -> bool { self.files[f as usize].lang.is_some_and(|l| self.resolvers[l].sees_through()) }
+    pub fn modules_are_values(&self, f: u32) -> bool { self.files[f as usize].lang.is_none_or(|l| self.resolvers[l].modules_are_values()) }
     pub fn import_name(&self, f: u32, i: usize, name: &str) -> Vec<Found> { self.imported(f, i, name, &mut Seen::default()) }
 
     /// Files whose rows may differ from `old`. A reference can only change

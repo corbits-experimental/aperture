@@ -5,6 +5,9 @@
 //! How a rule finds what it finds is not known here: parts of `rules` do that,
 //! one for each way to write a rule.
 
+mod budgets;
+pub use budgets::Budgets;
+
 use aperture_model::*;
 use aperture_module_api::toml_value::{Check as Text, Config, Rule};
 use aperture_module_api::*;
@@ -21,7 +24,7 @@ fn params(m: Manifest) -> Manifest { rule_params(m).param("examples", "try the r
 /// The rules of a project, however each is written.
 pub struct Rules;
 impl Analysis for Rules {
-    fn applies(&self, c: &Config) -> bool { !c.rules.is_empty() }
+    fn applies(&self, c: &Config) -> bool { c.rules.iter().any(|r| r.at_most.is_none()) }
     fn manifest(&self) -> Manifest { params(Manifest::new("rules", "Where does code break this project's own rules, the [[rule]] entries in aperture.toml?").group("quality").words("conventions,project rules,forbidden code")).part_of("problems") }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         if cx.config.rules.is_empty() { return Err(Error::invalid("aperture.toml has no [[rule]]; each needs an id, a message, and a pattern with its language or a query")); }

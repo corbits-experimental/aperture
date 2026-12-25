@@ -179,7 +179,16 @@ impl Service {
                 if cut { r = r.note("Cut at the limit; raise `limit` for more."); }
                 Ok(Out::One(js(r)?))
             }
-            "deps" => { let (t, d, n, m) = (a.need("target")?, dir(a.opt("direction")?, Direction::Out)?, a.opt("depth")?.unwrap_or(1), a.opt::<String>("mechanism")?); a.done()?; full(e.dependencies(&t, d, n, m.as_deref())?) }
+            "deps" => { let (t, on, d, n, m) = (a.need("target")?, a.opt::<String>("on")?, dir(a.opt("direction")?, Direction::Out)?, a.opt("depth")?.unwrap_or(1), a.opt::<String>("mechanism")?);
+                let tests: bool = a.opt("tests")?.unwrap_or(false);
+                a.done()?;
+                if on.is_some() || e.is_directory(&t) {
+                    if m.is_some() || n != 1 { return Err(Error::invalid("`depth` and `mechanism` are for the imports of one file")); }
+                    let mut p = Map::from_iter([("path".to_string(), Value::from(t)), ("reverse".into(), (d == Direction::In).into()), ("tests".into(), tests.into())]);
+                    if let Some(on) = on { p.insert("on".into(), on.into()); }
+                    return Ok(Out::One(js(e.analyze("connection", &p)?)?));
+                }
+                full(e.dependencies(&t, d, n, m.as_deref())?) }
             "comments" => { let (t, m): (String, Option<String>) = (a.get("target")?, a.opt("marker")?); a.done()?; let (v, n) = e.comments(&t, m.as_deref(), take)?; list(v, n) }
             "annotate" => {
                 let (t, k, b, d, w) = (a.get::<String>("target")?, a.need("kind")?, a.need("body")?, a.opt("data")?, a.opt("author")?.unwrap_or_else(|| "unknown".to_string()));

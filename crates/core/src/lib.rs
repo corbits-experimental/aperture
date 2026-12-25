@@ -5,7 +5,11 @@
 //! What belongs here is what a second tool could want. What only one report
 //! says, how it ranks and how it words it, belongs to that report.
 
+pub mod connection;
+pub mod cuts;
 pub mod dependence;
+pub mod layers;
+pub mod past;
 pub mod reach;
 pub mod users;
 
@@ -21,10 +25,13 @@ pub const LIMITS: &[&Limit] = &[&reach::DEPTH];
 pub trait Abilities {
     /// Who depends on whom, through dynamic dispatch too.
     fn uses(&self) -> Result<Uses>;
-    /// Files that depend on each other; see `dependence`.
+    /// What ties files to each other and to packages, and why.
+    fn ties(&self) -> Result<Arc<Vec<dependence::Tie>>>;
+    /// Files that depend on each other, with a weight.
     fn file_links(&self) -> Result<Arc<Vec<(usize, usize, f64)>>>;
 }
 impl Abilities for AnalysisContext<'_> {
     fn uses(&self) -> Result<Uses> { Ok(Uses { graph: self.graph()?, dispatch: self.dispatch()? }) }
-    fn file_links(&self) -> Result<Arc<Vec<(usize, usize, f64)>>> { self.shared("file links", || Ok(dependence::file_links(&*self.graph()?, self.tests))) }
+    fn ties(&self) -> Result<Arc<Vec<dependence::Tie>>> { self.kept("ties", || Ok(dependence::ties(&*self.graph()?, self.tests, self.files))) }
+    fn file_links(&self) -> Result<Arc<Vec<(usize, usize, f64)>>> { self.shared("file links", || Ok(dependence::file_links(&*self.graph()?, &*self.ties()?))) }
 }

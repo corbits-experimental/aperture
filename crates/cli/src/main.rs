@@ -79,8 +79,8 @@ enum Cmd {
     Callers { target: String, #[arg(short, long, default_value_t = 3)] depth: u32 },
     /// Functions a symbol calls, level by level
     Callees { target: String, #[arg(short, long, default_value_t = 3)] depth: u32 },
-    /// Files and packages a file imports, or with --reverse its importers
-    Deps { target: String, #[arg(short, long)] reverse: bool, #[arg(short, long, default_value_t = 1)] depth: u32, #[arg(short, long)] mechanism: Option<String> },
+    /// Files and packages a file imports, or with --reverse its importers; of a directory, what it uses, and of two, through which names
+    Deps { target: String, on: Option<String>, #[arg(short, long)] reverse: bool, #[arg(short, long, default_value_t = 1)] depth: u32, #[arg(short, long)] mechanism: Option<String>, #[arg(long)] tests: bool },
     /// Comments of a file, range or symbol; everything without a target
     Comments { #[arg(default_value = "")] target: String, #[arg(short, long)] marker: Option<String> },
     /// Attach a note to a symbol, file, range, or the project (.)
@@ -202,7 +202,7 @@ fn run(cli: Cli) -> Result<u8, Error> {
         Cmd::Refs { target, policy, kind } => ("refs", json!({ "target": p(target), "policy": policy, "kinds": kind.iter().map(|k| k.to_uppercase().replace('-', "_")).collect::<Vec<_>>() })),
         Cmd::Callers { target, depth } => ("calls", json!({ "target": p(target), "depth": depth, "direction": "in" })),
         Cmd::Callees { target, depth } => ("calls", json!({ "target": p(target), "depth": depth, "direction": "out" })),
-        Cmd::Deps { target, reverse, depth, mechanism } => ("deps", json!({ "target": p(target), "direction": if *reverse { "in" } else { "out" }, "depth": depth, "mechanism": mechanism })),
+        Cmd::Deps { target, on, reverse, depth, mechanism, tests } => ("deps", json!({ "target": p(target), "on": on.as_ref().map(|t| p(t)), "tests": tests, "direction": if *reverse { "in" } else { "out" }, "depth": depth, "mechanism": mechanism })),
         Cmd::Comments { target, marker } => ("comments", json!({ "target": p(target), "marker": marker })),
         Cmd::Annotate { target, kind, body, data, author } => ("annotate", json!({ "target": p(target), "kind": kind, "body": body, "author": author.clone().or_else(|| std::env::var("USER").ok()), "data": data.as_ref().map(|d| serde_json::from_str::<Value>(d).map_err(|e| Error::invalid(format!("--data: {e}")))).transpose()? })),
         Cmd::Annotations { remove: Some(id), .. } => ("annotation_remove", json!({ "id": id })),
@@ -271,7 +271,7 @@ fn run(cli: Cli) -> Result<u8, Error> {
 /// What to do for whoever types only the name: questions, not 36 commands.
 const START: &str = "\
 What did my change do?                    aperture review [REVISION]
-How is one thing tied to others?          aperture deps FILE      aperture callers NAME      aperture refs NAME
+How is one thing tied to others?          aperture deps A [B]    aperture callers NAME      aperture refs NAME
 Which code is like this?                  aperture ask 'find functions f where …'      aperture pattern '$X.unwrap()'
 What ranks worst, what breaks a rule?     aperture analyze [NAME]      aperture analyze risk
 Where is it, and what is it?              aperture search WORDS      aperture map      aperture symbol NAME

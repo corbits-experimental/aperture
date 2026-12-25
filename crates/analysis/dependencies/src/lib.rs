@@ -1,16 +1,17 @@
 //! Which files and directories depend on which, through what.
 
+mod connection;
+mod cycles;
+pub use connection::Connection;
+pub use cycles::{Cycles, LIMITS};
+
 use aperture_model::*;
 use aperture_module_api::*;
-use aperture_core::dependence::{Links, Which, group, shortest};
+use aperture_core::dependence::{self, Which, chosen, links};
 use std::collections::BTreeSet;
 
-/// The links that the parameters ask for.
-fn links(cx: &AnalysisContext, path: &str, depth: usize, external: bool) -> Result<Links> {
-    aperture_core::dependence::links(cx, Which { path, depth, external, types: !cx.params.0.contains_key("type_only") || cx.params.bool("type_only") })
-}
 fn common(m: Manifest) -> Manifest {
-    m.param("depth", "directory depth to group by; 0 keeps files", 2u64).param("path", "directory or glob", "").param("type_only", "count type-only imports", true)
+    dependence::params(m.param("depth", "directory depth to group by; 0 keeps files", 2u64).param("path", "directory or glob", ""))
 }
 
 pub struct Dependencies;
@@ -31,7 +32,7 @@ impl Analysis for Dependencies {
             return Ok(Report::ranking("Packages by importing files", "files", items, cx.params.usize("limit")));
         }
         if !matches!(view, "graph" | "matrix") { return Err(Error::invalid(format!("view `{view}`; use graph, matrix or packages"))); }
-        let l = links(cx, cx.params.str("path"), cx.params.usize("depth"), cx.params.bool("external") && view == "graph")?;
+        let l = links(cx, Which { external: cx.params.bool("external") && view == "graph", ..chosen(&cx.params, cx.params.str("path"), cx.params.usize("depth")) })?;
         let mut degree = vec![0u64; l.nodes.len()];
         for ((a, b), w) in &l.weight { degree[*a] += w.0; degree[*b] += w.0; }
         let mut top: Vec<usize> = (0..l.nodes.len()).collect();
@@ -49,49 +50,17 @@ impl Analysis for Dependencies {
                 links: l.weight.iter().filter(|(k, _)| keep.contains(&k.0) && keep.contains(&k.1)).map(|(k, w)| GraphLink { from: l.nodes[k.0].clone(), to: l.nodes[k.1].clone(), label: w.1.iter().cloned().collect::<Vec<_>>().join(", "), weight: w.0 as f64 }).collect(),
             })
         };
+        r.notes.extend(l.left_out());
         r.omitted = (l.nodes.len() - keep.len()) as u64;
         Ok(r)
     }
 }
 
-const STARTS: Limit = Limit::new("cycle_starts", 50, "Members of a dependency cycle from which its shortest loop is looked for.").within(1, 1_000_000);
-pub const LIMITS: &[&Limit] = &[&STARTS];
-pub struct Cycles;
-impl Analysis for Cycles {
-    fn manifest(&self) -> Manifest {
-        let mut m = common(Manifest::new("cycles", "Which files or directories import each other in a circle, and which import closes it?").group("structure").words("circular,import loop,cut,break apart,feedback arc set,strongly connected")).part_of("problems");
-        m.params[0].default = 0u64.into();
-        m
-    }
-    fn run(&self, cx: &AnalysisContext) -> Result<Report> {
-        // On the whole project: a circle that also runs through other
-        // directories is one of this directory too.
-        let depth = cx.params.usize("depth");
-        let l = links(cx, "", depth, false)?;
-        let (ok, g) = (cx.scope()?, cx.graph()?);
-        let mine: BTreeSet<String> = g.files().filter(|(_, n)| ok(n)).map(|(_, n)| group(n.path(), depth)).collect();
-        let mine = |i: &u32| mine.contains(&l.nodes[*i as usize]);
-        let adj = l.adjacency();
-        let mut items = Vec::new();
-        for c in strongly_connected(&adj).into_iter().filter(|c| c.len() > 1 && c.iter().any(mine)) {
-            let set: BTreeSet<u32> = c.iter().copied().collect();
-            // The shortest loop through one of them is the clearest example.
-            let path = c.iter().filter(|i| mine(i)).take(cx.limit(&STARTS)).filter_map(|s| shortest(&adj, &set, *s)).min_by_key(|p| p.len()).unwrap_or_default();
-            let names: Vec<&str> = path.iter().chain(path.first()).map(|i| l.nodes[*i as usize].as_str()).collect();
-            let at = path.first().zip(path.get(1)).and_then(|(a, b)| l.at.get(&(*a as usize, *b as usize))).cloned().unwrap_or_default();
-            let id = format!("{:016x}", stable_hash(c.iter().map(|i| l.nodes[*i as usize].as_str()).collect::<Vec<_>>().join("\n").as_bytes()));
-            let trail = path.iter().zip(path.iter().skip(1).chain(path.first())).filter_map(|(a, b)| Some(Step { at: l.at.get(&(*a as usize, *b as usize))?.clone(), says: format!("{} depends on {}", l.nodes[*a as usize], l.nodes[*b as usize]) })).collect();
-            items.push(Finding { trail, ..Finding::new("dependency-cycle", Severity::Warning, at, format!("{} members depend on each other; shortest loop: {}", c.len(), names.join(" → ")), id) });
-        }
-        items.sort_by(|a, b| a.at.path.cmp(&b.at.path).then(a.message.cmp(&b.message)));
-        Ok(Report::new("Dependency cycles", Shape::Findings { items }))
-    }
-}
 pub struct Coupling;
 impl Analysis for Coupling {
     fn manifest(&self) -> Manifest { common(Manifest::new("coupling", "Which modules are most depended on, and which are most fragile?").group("structure").words("afferent,efferent,instability,fan-in,fan-out")).param("limit", "rows", 40u64) }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
-        let l = links(cx, cx.params.str("path"), cx.params.usize("depth"), false)?;
+        let l = links(cx, chosen(&cx.params, cx.params.str("path"), cx.params.usize("depth")))?;
         let mut n = vec![(0u64, 0u64); l.nodes.len()];
         for (a, b) in l.weight.keys() { n[*a].1 += 1; n[*b].0 += 1; }
         let mut rows: Vec<(u64, Vec<serde_json::Value>)> = l.nodes.iter().zip(&n).map(|(m, (i, o))| {
@@ -102,6 +71,7 @@ impl Analysis for Coupling {
         let omitted = rows.len().saturating_sub(cx.params.usize("limit")) as u64;
         rows.truncate(cx.params.usize("limit"));
         let mut r = Report::new("Coupling", Shape::Table { columns: ["module", "used by", "uses", "instability"].map(String::from).to_vec(), rows: rows.into_iter().map(|r| r.1).collect() }).note("instability = uses ÷ (uses + used by). Stable modules (near 0) should not depend on unstable ones (near 1).");
+        r.notes.extend(l.left_out());
         r.omitted = omitted;
         Ok(r)
     }

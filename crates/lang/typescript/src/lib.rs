@@ -36,6 +36,7 @@ impl LanguageModule for TypeScript {
     fn resolver(&self, p: &dyn ProjectView) -> std::sync::Arc<dyn ImportResolver> { std::sync::Arc::new(TsResolver::new(p)) }
     fn tokens(&self, path: &str, src: &str) -> Vec<(Span, u64)> { self.parse(path, src).map(|t| kit::tokens(&TsRules(language(path).1), src, &t)).unwrap_or_default() }
     fn frames(&self) -> &'static [(&'static str, &'static str)] { &[("", ""), ("function* _f() {\n", "\n}"), ("async function _f() {\n", "\n}"), ("class _C {\n", "\n}"), ("(", ")"), ("switch (_x) {\n", "\n}")] }
+    fn naming(&self) -> Naming { Naming { shared: false, types_vanish: true } }
     fn vocabulary(&self) -> &'static Vocabulary { &VOCAB }
     fn library(&self) -> &'static str { include_str!("library.txt") }
 }

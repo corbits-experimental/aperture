@@ -58,12 +58,15 @@ pub struct Finding {
     /// How it comes about, step by step, such as the way that data takes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trail: Vec<Step>,
+    /// It rests on a guess.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub guessed: bool,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Step { pub at: Location, pub says: String }
 impl Finding {
     pub fn new(rule: impl Into<String>, severity: Severity, at: Location, message: impl Into<String>, fingerprint: impl Into<String>) -> Self {
-        Finding { rule: rule.into(), severity, message: message.into(), at, fingerprint: fingerprint.into(), trail: vec![] }
+        Finding { rule: rule.into(), severity, message: message.into(), at, fingerprint: fingerprint.into(), trail: vec![], guessed: false }
     }
 }
 

@@ -1,5 +1,6 @@
 //! Checks imports against the layers declared in `aperture.toml`.
 
+use aperture_core::layers::Layers;
 use aperture_model::*;
 use aperture_module_api::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,18 +17,8 @@ impl Analysis for Layering {
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let c = cx.config;
         if c.layers.is_empty() { return Err(Error::invalid("no [[layer]] in aperture.toml; run `infer-layers` for a proposal")); }
-        let known: BTreeSet<&str> = c.layers.iter().map(|l| l.name.as_str()).collect();
-        if known.len() != c.layers.len() { return Err(Error::invalid("two layers share a name")); }
-        let mut globs = Vec::new();
-        for l in &c.layers {
-            if let Some(x) = l.may_use.iter().find(|u| *u != "*" && !known.contains(u.as_str())) { return Err(Error::invalid(format!("layer `{}` may use `{x}`, which is not a layer", l.name))); }
-            let mut b = globset::GlobSetBuilder::new();
-            for p in &l.paths { b.add(globset::Glob::new(p).map_err(|e| Error::invalid(e.to_string()))?); }
-            globs.push(b.build().map_err(|e| Error::invalid(e.to_string()))?);
-        }
+        let layers = Layers::of(c)?;
         let ok = cx.scope()?;
-        // The first matching layer wins, so specific layers go first.
-        let layer = |p: &str| globs.iter().position(|g| g.is_match(p));
         let g = cx.graph()?;
         let base: BTreeSet<String> = match &c.layering.baseline {
             Some(p) if !cx.params.bool("write_baseline") => cx.files.source(p).map(|s| serde_json::from_str(&s).map_err(|e| Error::invalid(format!("baseline {p}: {e}")))).transpose()?.unwrap_or_default(),
@@ -39,10 +30,10 @@ impl Analysis for Layering {
             if b.kind != NodeKind::File || !ok(&a) || c.layering.ignore_tests && cx.tests.file(a.path()) { continue; }
             let (mech, names) = e.detail().split_once(':').unwrap_or((e.detail(), ""));
             if c.layering.ignore_type_only && mech == "type-only" { continue; }
-            let (Some(x), Some(y)) = (layer(a.path()), layer(b.path())) else { continue };
+            let (Some(x), Some(y)) = (layers.at(a.path()), layers.at(b.path())) else { continue };
             if x == y { continue; }
             let (from, to) = (&c.layers[x], &c.layers[y]);
-            let bad = !from.may_use.iter().any(|u| *u == to.name || u == "*");
+            let bad = !layers.allows(x, y);
             let w = weight.entry((x, y)).or_default();
             w.0 += 1;
             w.1 |= bad;
@@ -55,7 +46,7 @@ impl Analysis for Layering {
         }
         items.sort_by(|a, b| (&a.at.path, a.at.line, &a.message).cmp(&(&b.at.path, b.at.line, &b.message)));
         items.dedup_by(|a, b| a.fingerprint == b.fingerprint && a.at.line == b.at.line);
-        let loose = g.files().filter(|(_, n)| !n.lang().is_empty() && ok(n) && layer(n.path()).is_none()).count();
+        let loose = g.files().filter(|(_, n)| !n.lang().is_empty() && ok(n) && layers.at(n.path()).is_none()).count();
         let mut r = match cx.params.str("view") {
             "findings" => Report::new("Layer violations", Shape::Findings { items }),
             "graph" => Report::new("Layers as built", Shape::Graph {
@@ -79,7 +70,7 @@ impl Analysis for InferLayers {
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let ok = cx.scope()?;
         let depth = cx.params.usize("depth").max(1);
-        let group = |p: &str| { let v: Vec<&str> = p.split('/').collect(); if v.len() == 1 { ".".to_string() } else { v[..(v.len() - 1).min(depth)].join("/") } };
+        let group = |p: &str| aperture_core::dependence::group(p, depth);
         let g = cx.graph()?;
         let names: Vec<String> = g.files().filter(|(_, n)| !n.lang().is_empty() && ok(n)).map(|(_, n)| group(n.path())).collect::<BTreeSet<_>>().into_iter().collect();
         let ix: BTreeMap<&str, u32> = names.iter().enumerate().map(|(i, n)| (n.as_str(), i as u32)).collect();

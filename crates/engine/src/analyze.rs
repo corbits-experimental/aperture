@@ -21,6 +21,7 @@ impl FactsView for Facts<'_> {
     fn frames(&self, path: &str) -> &'static [(&'static str, &'static str)] { self.0.language(path).map_or(&[], |l| l.frames()) }
     fn opaque(&self, path: &str) -> Option<(&'static str, &'static [(&'static str, &'static str)])> { self.0.language(path)?.opaque() }
     fn vocabulary(&self, path: &str) -> Option<&'static aperture_module_api::Vocabulary> { Some(self.0.language(path)?.vocabulary()) }
+    fn naming(&self, language: &str) -> Naming { self.0.modules.languages.iter().find(|l| l.id() == language).map_or(Naming::default(), |l| l.naming()) }
     fn limits(&self) -> &Limits { &self.0.config.limits }
     fn language(&self, path: &str) -> Option<&'static str> { Some(self.0.language(path)?.id()) }
     fn extension(&self, language: &str) -> Result<&'static str> {
@@ -90,6 +91,7 @@ impl Engine {
     }
     fn revision(&self, r: &str) -> Option<()> { self.stores.vcs.as_ref()?.position(r).ok().map(|_| ()) }
     fn is_path(&self, p: &str) -> bool { let p = p.trim_end_matches('/').trim_start_matches("./"); self.state.read().unwrap().saved.files.iter().any(|f| f.path == p || f.path.strip_prefix(p).is_some_and(|r| r.starts_with('/'))) }
+    pub fn is_directory(&self, p: &str) -> bool { !self.has_file(p) && self.is_path(p) }
     /// To find nothing where there is nothing would look like good news.
     fn known_path(&self, id: &str, name: &str, given: &str) -> Result<()> {
         let p = given.trim_end_matches('/').trim_start_matches("./");

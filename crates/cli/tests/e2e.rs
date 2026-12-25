@@ -229,7 +229,7 @@ fn notes_do_not_fail_a_check() {
 fn every_analysis_renders_everywhere() {
     let p = layered();
     p.write(&[("a/x.py", "import os\n# TODO: <b>&\"quotes\"\ndef f(a, b):\n    for i in a:\n        if i and b: g([i for i in a])\ndef g(x): return x\n"), ("odd <&\"name>.ts", "export function odd() { for (;;) { new Map() } }\n")]);
-    p.write(&[("test/load.test.ts", "import { load } from '../core/load'\nload()\n"), ("aperture.toml", &format!("{}\n[[rule]]\nid = '<b>\"'\nlanguage = 'python'\npattern = 'def $F($$$): pass'\nmessage = '<b>|\"'\n", std::fs::read_to_string(p.root().join("aperture.toml")).unwrap()))]);
+    p.write(&[("test/load.test.ts", "import { load } from '../core/load'\nload()\n"), ("aperture.toml", &format!("{}\n[[rule]]\nid = '<b>\"'\nlanguage = 'python'\npattern = 'def $F($$$): pass'\nmessage = '<b>|\"'\n[[rule]]\nid = 'most'\nquery = 'find files f'\nat_most = 1\nmessage = '<b>'\n", std::fs::read_to_string(p.root().join("aperture.toml")).unwrap()))]);
     p.git(&["init", "-q"]);
     p.commit("one | <two> \"three\"");
     p.write(&[("a/x.py", "def f(): pass\n")]);
@@ -239,7 +239,7 @@ fn every_analysis_renders_everywhere() {
     let names = strs(&p.json(&["analyze"]), "id");
     assert!(names.len() >= 19, "{names:?}");
     std::thread::scope(|s| for n in &names { let p = &p; s.spawn(move || {
-        let args: Vec<&str> = match n.as_str() { "similar" => vec!["analyze", n, "snippet=def h(q): return q", "language=python"], "reported" => vec!["analyze", n, "file=report.sarif"], "impact" => vec!["analyze", n, "target=load"], "pattern" => vec!["analyze", n, "pattern=function $F($$$) { $$$ }", "language=typescript"], _ => vec!["analyze", n] };
+        let args: Vec<&str> = match n.as_str() { "similar" => vec!["analyze", n, "snippet=def h(q): return q", "language=python"], "reported" => vec!["analyze", n, "file=report.sarif"], "impact" => vec!["analyze", n, "target=load"], "connection" => vec!["analyze", n, "path=core"], "pattern" => vec!["analyze", n, "pattern=function $F($$$) { $$$ }", "language=typescript"], _ => vec!["analyze", n] };
         for f in ["json", "text", "markdown", "csv", "mermaid", "dot", "svg", "sarif"] {
             let (c, o, e) = p.raw(&[&["-f", f][..], &args].concat());
             // A shape may have no drawing in some format, but must say so.
@@ -385,7 +385,66 @@ fn the_surface_has_a_budget() {
     let commands = help.split("Commands:\n").nth(1).unwrap().split("\n\n").next().unwrap().lines().filter(|l| l.starts_with("  ") && !l.starts_with("   ")).count();
     let analyses = p.json(&["-f", "json", "analyze"]);
     let own = analyses.as_array().unwrap().iter().filter(|m| m["part_of"].as_array().is_none_or(|v| v.is_empty())).count();
-    assert_eq!((commands, own), (36, 32));
+    assert_eq!((commands, own), (36, 33));
+}
+
+/// What ties two directories, the rule that a connection prints, and what a
+/// review says when a change breaks it.
+#[test]
+fn a_connection_becomes_a_budget() {
+    let p = P::new(&[("db/client.ts", "export function query(s: string) { return s }\nexport function close() {}\n"), ("db/orders.ts", "export function insert(o: number) { return o }\n"),
+        ("server/a.ts", "import { query } from '../db/client';\nexport const a = () => query('x') + query('y');\n"), ("server/a.test.ts", "import { insert } from '../db/orders';\ninsert(1);\n"), ("web/w.ts", "import { a } from '../server/a';\na();\n")]);
+    p.git(&["init", "-q", "-b", "main"]);
+    let c = p.json(&["deps", "server", "db"]);
+    assert_eq!(c["title"], "server uses 1 file of db through 1 name, 2 times", "{c}");
+    assert_eq!(c["rows"], json!([["db/client.ts:1", "query", "server/a.ts:2", 2, ""]]));
+    let notes = c["notes"].to_string();
+    assert!(notes.contains("1 more name is used by test code alone (tests=true)"), "{notes}");
+    assert_eq!(p.json(&["deps", "server", "db", "--tests"])["title"], "server uses 2 files of db through 2 names, 3 times");
+    assert_eq!(p.json(&["deps", "db", "server", "--reverse"])["title"], c["title"]);
+    let part = |a: &[&str]| p.json(a)["rows"].as_array().unwrap().iter().map(|r| r[0].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!((part(&["deps", "server"]), part(&["deps", "server", "--reverse"])), (vec!["db".to_string()], vec!["web".to_string()]));
+    let rule = c["notes"].as_array().unwrap().iter().find_map(|n| Some(n.as_str()?.split_once("aperture.toml:\n\n")?.1)).unwrap();
+    p.write(&[("aperture.toml", rule)]);
+    p.commit("one");
+    let budgets = |a: &[&str]| p.json(&[&["analyze", "budgets"][..], a].concat());
+    let b = budgets(&[]);
+    assert_eq!((b["items"].as_array().unwrap().len(), b["notes"][0].as_str()), (0, Some("server-uses-db: 1, at most 1.")), "{b}");
+    // Not one of the project's plain rules, unless it is named.
+    assert_eq!(p.json(&["analyze", "rules", "rule=server-uses-db"])["items"].as_array().unwrap().len(), 1);
+    assert_eq!(p.json(&["analyze", "rules"])["items"].as_array().unwrap().len(), 0);
+    p.write(&[("server/b.ts", "import { insert } from '../db/orders';\nexport const b = () => insert(2);\n")]);
+    let found = |v: &Value| v["items"].as_array().unwrap().iter().filter(|f| f["rule"] == "server-uses-db").map(|f| (f["at"]["path"].as_str().unwrap().to_string(), f["message"].as_str().unwrap().to_string())).collect::<Vec<_>>();
+    let says = ("db/orders.ts".to_string(), "server may use at most 1 file of db (2 found, at most 1, 1 before; new: db/orders.ts)".to_string());
+    // The file that is newly used is not one that the change touched.
+    assert_eq!(found(&p.json(&["analyze", "problems"])), [says.clone()]);
+    assert_eq!(found(&budgets(&["from=HEAD"])), [says]);
+    // Broken before, and no worse now: nothing for this change.
+    p.commit("two");
+    p.write(&[("server/b.ts", "import { insert } from '../db/orders';\nexport const b = () => insert(3);\n")]);
+    assert_eq!((found(&p.json(&["analyze", "problems"])).len(), found(&budgets(&[])).len()), (0, 1));
+}
+
+/// Cutting what `cycles` says to cut ends the circle.
+#[test]
+fn the_suggested_cut_ends_the_cycle() {
+    let p = P::new(&[("a/a.ts", "import { b } from '../b/b';\nexport const a = () => b();\nexport const x = 1;\n"), ("b/b.ts", "import { c } from '../c/c';\nexport const b = () => c();\n"),
+        ("c/c.ts", "import { x } from '../a/a';\nimport { b } from '../b/b';\nexport const c = () => x + (b as any);\n")]);
+    let circles = |a: &[&str]| p.json(&[&["analyze", "cycles"][..], a].concat())["items"].as_array().unwrap().len();
+    let found = p.json(&["analyze", "cycles"]);
+    assert_eq!((found["items"].as_array().unwrap().len(), found["next"]["params"]["view"].as_str()), (1, Some("cuts")));
+    let cuts = p.json(&["analyze", "cycles", "view=cuts"]);
+    let s = &cuts["sections"][0];
+    assert_eq!(s["rows"][0], json!(["b/b.ts", "c/c.ts", 1, "none", "c", "in the smallest set"]), "{cuts}");
+    assert!(s["notes"][0].as_str().unwrap().starts_with("1 of its 4 dependencies end this cycle: proven"), "{cuts}");
+    assert_eq!((circles(&["without=b/b.ts -> c/c.ts"]), circles(&["without=a/a.ts -> b/b.ts"]), circles(&["depth=1"]), circles(&["depth=1", "move=c/c.ts -> b"])), (0, 1, 1, 1));
+    assert_eq!(circles(&["depth=1", "move=c -> b, a -> b"]), 0);
+    for (a, says) in [("without=a/a.ts -> c/c.ts", "to leave out"), ("without=a/a.ts", "write it as `a -> b`"), ("move=a -> b", "needs `depth`")] {
+        let (c, _, e) = p.raw(&["analyze", "cycles", a]);
+        assert!(c != 0 && e.contains(says), "{a}: {e}");
+    }
+    p.write(&[("b/b.ts", "export const b = () => 1;\n")]);
+    assert_eq!(circles(&[]), 0);
 }
 
 struct Mcp { p: Child, i: ChildStdin, o: BufReader<ChildStdout>, n: u64 }

@@ -9,7 +9,7 @@ use crate::words::Words;
 use aperture_model::*;
 use aperture_module_api::*;
 use serde_json::{Value, json};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct Ask { pub suppliers: Vec<Arc<dyn Supplier>> }
@@ -46,17 +46,8 @@ impl Ask {
             f(&Shown { setting: &s, db, renamed })
         };
         let Some(rev) = rev else { return there(cx, true) };
-        let Some(vcs) = cx.vcs else { return Err(Error::invalid("older versions need a Git repository")) };
         let id = version(&Setting::new(cx, commits, now, true)?, rev, false)?;
-        // What decides how code is read, and the code.
-        let wanted = |p: &str| cx.files.language(p).is_some() || matches!(p.rsplit(['/', '.']).next(), Some("json" | "toml" | "mod" | "work" | "cfg"));
-        let list: Vec<(String, BlobId)> = vcs.files_at(&id)?.into_iter().filter(|(p, _)| wanted(p) && std::path::Path::new(p).components().all(|c| matches!(c, std::path::Component::Normal(_)))).collect();
-        let text = vcs.blobs(&list.iter().map(|f| f.1).collect::<Vec<_>>())?;
-        let files = list.into_iter().zip(text).filter_map(|((p, _), t)| Some((p, t?))).collect();
-        let out: Arc<Mutex<Option<T>>> = Default::default();
-        let to = out.clone();
-        (cx.open)(files, Box::new(move |cx| { *to.lock().unwrap() = Some(there(cx, false)?); Ok(()) }))?;
-        out.lock().unwrap().take().ok_or_else(|| Error::invalid("the older version gave no answer"))
+        aperture_core::past::at(cx, &id, move |old| there(old, false))
     }
     /// Reading and answering go down as deep as the query does, further than
     /// the caller's stack may reach.

@@ -47,6 +47,10 @@ pub trait ImportResolver: Send + Sync {
     /// Whether an import depends on where a name is defined rather than on the
     /// module that passes it on. True where that module is not run for it.
     fn sees_through(&self) -> bool { false }
+    /// May a module stand for itself, as after `import * as m`? Where it only
+    /// comes before what is in it (`m::run`), a name that stands alone is
+    /// something else.
+    fn modules_are_values(&self) -> bool { true }
     /// Files that share a namespace with `path` without importing each other.
     fn same_scope(&self, _path: &str, _project: &dyn ProjectView) -> Vec<String> {
         vec![]
@@ -100,8 +104,20 @@ pub trait LanguageModule: Send + Sync {
     /// - .get .push                        # names that say nothing of a type
     /// ```
     fn library(&self) -> &'static str { "" }
+    /// What code may name without an import, and which imports say nothing
+    /// about the running program.
+    fn naming(&self) -> Naming { Naming::default() }
     /// Grammar-specific vocabulary for syntax analyses.
     fn vocabulary(&self) -> &'static Vocabulary;
+}
+
+/// See [`LanguageModule::naming`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Naming {
+    /// Files of one directory see each other's names without an import.
+    pub shared: bool,
+    /// Types are gone when the program runs, and what only imports them too.
+    pub types_vanish: bool,
 }
 
 /// How generic analyses read a grammar without knowing the language.
@@ -396,6 +412,8 @@ pub trait FactsView: Sync {
     fn extension(&self, language: &str) -> Result<&'static str>;
     /// See [`LanguageModule::vocabulary`].
     fn vocabulary(&self, _path: &str) -> Option<&'static Vocabulary> { None }
+    /// See [`LanguageModule::naming`]; of a language by its name.
+    fn naming(&self, _language: &str) -> Naming { Naming::default() }
     fn limits(&self) -> &Limits;
     /// The language of a file, or `None` if it is not code.
     fn language(&self, path: &str) -> Option<&'static str>;
@@ -679,6 +697,9 @@ pub mod toml_value {
         pub has: String,
         #[serde(default)]
         pub not_has: String,
+        /// So many are fine; `budgets` tells when there are more.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub at_most: Option<u64>,
         #[serde(default, rename = "example", skip_serializing_if = "Vec::is_empty")]
         pub examples: Vec<Example>,
     }

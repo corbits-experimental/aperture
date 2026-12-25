@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+aperture-core.workspace = true
 aperture-model.workspace = true
 aperture-store-api.workspace = true
 aperture-module-api.workspace = true
