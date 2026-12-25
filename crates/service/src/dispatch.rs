@@ -1,5 +1,5 @@
 use crate::{Reply, Request};
-use aperture_lib::Aperture;
+use aperture_lib::{Aperture, fronts};
 use aperture_lib::engine::*;
 use aperture_lib::engine::new_annotation_id;
 use aperture_lib::model::*;
@@ -46,12 +46,16 @@ impl Service {
     /// next question is answered from memory. Ends with the service.
     pub fn keep_warm(self: &std::sync::Arc<Self>) {
         let weak = std::sync::Arc::downgrade(self);
+        let idle = Duration::from_secs(self.aperture.config().limits.of(&fronts::IDLE));
         std::thread::spawn(move || {
             // Wait for a pause in the edits as long as loading takes.
             let (mut seen, mut quiet, mut pause) = (0, Instant::now(), Duration::from_millis(60));
+            let mut rested = None;
             loop {
                 std::thread::sleep(Duration::from_millis(30));
                 let Some(s) = weak.upgrade() else { return };
+                let last = *s.last.lock().unwrap();
+                if last != rested && last.is_some_and(|t| t.elapsed() >= idle) { s.aperture.rest(); rested = last; }
                 let now = s.aperture.generation();
                 if now != seen { (seen, quiet) = (now, Instant::now()); }
                 // Writing blocks the next edit for a moment, so wait for a pause.

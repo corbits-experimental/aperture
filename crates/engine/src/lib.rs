@@ -122,6 +122,8 @@ impl Engine {
         if kept.0 != epoch { kept.0 = epoch; kept.1.index = Default::default(); }
         Kept { index: kept.1.index.clone(), content: kept.1.content.clone() }
     }
+    /// Free what was worked out for questions; the next ones do so again.
+    pub fn rest(&self) { *self.kept.lock().unwrap() = Default::default(); }
     /// Forget the graph in memory. Call before and after changing the store.
     pub(crate) fn invalidate(&self) {
         let mut g = self.graph.lock().unwrap();

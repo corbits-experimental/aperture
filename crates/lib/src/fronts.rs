@@ -11,4 +11,5 @@ pub const TRIES: Limit = Limit::new("server_tries", 8, "Servers that one request
 pub const WAIT: Limit = Limit::new("wait_seconds", 120, "How long to wait for another process that uses the index.").within(0, 1_000_000);
 pub const REST: Limit = Limit::new("indexer_rest", 5, "How many times as long as it ran an indexer rests before it runs again.").within(0, 10_000);
 pub const RETRY: Limit = Limit::new("indexer_retry_seconds", 600, "How long an indexer rests after it failed.");
-pub const LIMITS: &[&Limit] = &[&REQUEST, &ANSWER, &TRIES, &WAIT, &REST, &RETRY];
+pub const IDLE: Limit = Limit::new("idle_seconds", 120, "After how long without a question a server frees what it worked out for the last ones.").within(1, 1_000_000);
+pub const LIMITS: &[&Limit] = &[&IDLE, &REQUEST, &ANSWER, &TRIES, &WAIT, &REST, &RETRY];

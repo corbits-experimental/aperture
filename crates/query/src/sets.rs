@@ -7,6 +7,22 @@
 pub enum Bits { Few(Vec<u32>), Many(Vec<u64>, usize) }
 /// The most that a list holds.
 const FEW: usize = 256;
+thread_local! { /// Memory of wide sets that are gone, for the next ones: a question
+    /// may make one for each function, only to count what is in it.
+    static SPARE: std::cell::RefCell<Vec<Vec<u64>>> = const { std::cell::RefCell::new(vec![]) }; }
+/// How many of them wait, and the most words that one may have.
+const SPARES: usize = 4;
+const WIDEST: usize = 1 << 17;
+fn spare() -> Vec<u64> { SPARE.try_with(|s| s.borrow_mut().pop()).ok().flatten().unwrap_or_default() }
+impl Drop for Bits {
+    fn drop(&mut self) {
+        let Bits::Many(v, _) = self else { return };
+        if v.capacity() > WIDEST { return; }
+        let mut v = std::mem::take(v);
+        v.clear();
+        let _ = SPARE.try_with(|s| { let mut s = s.borrow_mut(); if s.len() < SPARES { s.push(v); } });
+    }
+}
 impl Default for Bits { fn default() -> Self { Bits::Few(vec![]) } }
 impl PartialEq for Bits { fn eq(&self, o: &Bits) -> bool { self.iter().eq(o.iter()) } }
 impl Bits {
@@ -15,7 +31,7 @@ impl Bits {
     /// take the memory of a wide set.
     fn of(words: impl Iterator<Item = u64> + Clone) -> Bits {
         let n: usize = words.clone().map(|w| w.count_ones() as usize).sum();
-        if n > FEW { return Bits::Many(words.collect(), n); }
+        if n > FEW { let mut v = spare(); v.extend(words); return Bits::Many(v, n); }
         let mut v = Vec::with_capacity(n);
         for (i, mut w) in words.enumerate() { while w != 0 { v.push(i as u32 * 64 + w.trailing_zeros()); w &= w - 1; } }
         Bits::Few(v)
@@ -27,7 +43,8 @@ impl Bits {
         if let Bits::Few(v) = self {
             let at = if v.last().is_none_or(|l| *l < i) { v.len() } else { match v.binary_search(&i) { Ok(_) => return false, Err(at) => at } };
             if v.len() < FEW { v.insert(at, i); return true; }
-            let mut all = vec![0; v[FEW - 1].max(i) as usize / 64 + 1];
+            let mut all = spare();
+            all.resize(v[FEW - 1].max(i) as usize / 64 + 1, 0);
             for i in v.iter() { all[*i as usize / 64] |= 1 << (i % 64); }
             *self = Bits::Many(all, FEW);
         }

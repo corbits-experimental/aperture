@@ -236,8 +236,8 @@ fn run(cli: Cli) -> Result<u8, Error> {
     let c = if cli.ephemeral { Client::ephemeral(&root, cli.trust)? } else { Client::new(&root, false, cli.trust)? };
     let r: Reply = c.call(&Request { op: op.into(), args })?;
     for w in &r.warnings { eprintln!("warning: {w}"); }
-    // Of several results only warnings and errors count; notes are advice.
-    fn fails(r: &Report) -> bool { match &r.shape { Shape::Findings { items } => !items.is_empty(), Shape::Sections { sections } => sections.iter().any(|s| matches!(&s.shape, Shape::Findings { items } if items.iter().any(|i| i.severity != Severity::Note))), _ => false } }
+    // Warnings and errors count; notes are advice, wherever they stand.
+    fn fails(r: &Report) -> bool { match &r.shape { Shape::Findings { items } => items.iter().any(|i| i.severity != Severity::Note), Shape::Sections { sections } => sections.iter().any(fails), _ => false } }
     let code = if check && serde_json::from_value::<Report>(r.data.clone()).is_ok_and(|r| fails(&r)) { 4 } else { 0 };
     let text = match cli.format.as_deref().unwrap_or(if matches!(cli.cmd, Cmd::Ask { .. }) { "compact" } else { "json" }) {
         "json" => serde_json::to_string_pretty(&if cli.bare { r.data } else { serde_json::to_value(&r).unwrap_or_default() }).unwrap_or_default() + "\n",

@@ -7,14 +7,22 @@ use aperture_model::{Error, Result};
 use rayon::prelude::*;
 use rustc_hash::FxHasher;
 use std::hash::{Hash, Hasher};
-use std::sync::OnceLock;
+use super::{AnalysisContext, Setting};
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// A relation between two things, worked out once, when first asked.
-pub struct Linked<'a> { name: &'static str, columns: [&'static str; 2], make: Box<dyn Fn() -> Result<Draft> + 'a>, net: OnceLock<std::result::Result<Net, String>> }
+pub struct Linked<'a> { name: &'static str, columns: [&'static str; 2], make: Box<dyn Fn() -> Result<Draft> + 'a>, net: OnceLock<std::result::Result<Arc<Net>, String>>,
+    keep: Option<&'a AnalysisContext<'a>> }
 impl<'a> Linked<'a> {
-    pub fn new(name: &'static str, columns: [&'static str; 2], make: impl Fn() -> Result<Draft> + 'a) -> Self { Linked { name, columns, make: Box::new(make), net: OnceLock::new() } }
-    fn get(&self) -> Result<&Net> { self.net.get_or_init(|| (self.make)().map(Draft::done).map_err(|e| e.to_string())).as_ref().map_err(|e| Error::invalid(e.trim_start_matches("invalid: ").to_string())) }
+    pub fn new(name: &'static str, columns: [&'static str; 2], make: impl Fn() -> Result<Draft> + 'a) -> Self { Linked { name, columns, make: Box::new(make), net: OnceLock::new(), keep: None } }
+    /// For the next questions too, until the index changes. Not for what
+    /// leads to things that were numbered for this question alone.
+    pub fn kept(mut self, s: &'a Setting<'a>) -> Self { self.keep = Some(s.cx); self }
+    fn get(&self) -> Result<&Net> { self.net.get_or_init(|| {
+        let make = || (self.make)().map(Draft::done);
+        match self.keep { Some(cx) => cx.kept(&format!("links {}", self.name), make), None => make().map(Arc::new) }.map_err(|e| e.to_string())
+    }).as_deref().map_err(|e| Error::invalid(e.trim_start_matches("invalid: ").to_string())) }
 }
 impl Relation for Linked<'_> {
     fn name(&self) -> &str { self.name }
@@ -37,6 +45,8 @@ impl Relation for Linked<'_> {
 pub struct Want<'k> { known: &'k [Option<Val>], want: &'k [bool] }
 impl Want<'_> {
     pub fn wants(&self, c: usize) -> bool { wants(self.want, c) }
+    /// The same for text that takes looking up.
+    pub fn say<'t>(&self, c: usize, t: impl FnOnce() -> &'t str) -> Option<Val> { if self.known[c].is_none() && !self.wants(c) { Some(Val::Int(0)) } else { self.text(c, t()) } }
     /// This text for this column; none if another one is asked for, which
     /// ends the row before any of it is copied.
     pub fn text(&self, c: usize, t: &str) -> Option<Val> {
@@ -72,13 +82,23 @@ impl<'a> Told<'a> {
         let (n, extra, count, tell) = (self.columns.len(), self.extra(), self.count, &self.tell);
         let end = count + extra.len() as u32;
         let parts: Vec<u32> = (0..end.div_ceil(PART)).collect();
+        // Only what is asked for is carried over.
+        let carried: Vec<usize> = (0..n).filter(|c| *c == 0 || known[*c].is_some() || wants(want, *c)).collect();
+        let mut row = vec![Val::Int(0); n];
         for some in parts.chunks(64) {
             let found: Vec<Vec<Val>> = some.par_iter().map(|p| {
                 let mut out = vec![];
-                for i in p * PART..((p + 1) * PART).min(end) { ask(tell, if i < count { i } else { extra[(i - count) as usize] }, known, want, &mut |r| out.extend_from_slice(r)); }
+                for i in p * PART..((p + 1) * PART).min(end) { ask(tell, if i < count { i } else { extra[(i - count) as usize] }, known, want, &mut |r| out.extend(carried.iter().map(|c| r[*c].clone()))); }
                 out
             }).collect();
-            for r in found.iter().flat_map(|f| f.chunks_exact(n)) { take(r); }
+            for f in found {
+                let mut f = f.into_iter();
+                while let Some(first) = f.next() {
+                    row[0] = first;
+                    for (c, v) in carried[1..].iter().zip(&mut f) { row[*c] = v; }
+                    take(&row);
+                }
+            }
         }
     }
     /// The things that say so in this column, and maybe a few others.

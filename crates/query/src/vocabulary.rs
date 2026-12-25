@@ -64,15 +64,17 @@ impl Renames {
 
 /// One version of a project, and what suppliers share while they describe
 /// it. Things are numbers: positions in the graph, then whatever was made.
-pub struct Setting<'a> { pub cx: &'a AnalysisContext<'a>, pub graph: Arc<CodeGraph>, pub around: Around, pub commits: usize, pub now: i64,
+pub struct Setting<'a> { pub cx: &'a AnalysisContext<'a>, pub graph: Arc<CodeGraph>, pub around: Arc<Around>, pub commits: usize, pub now: i64,
     /// Is this the project as it is now, with its past?
     pub history: bool, old: bool,
     /// What whoever reads the answer should know.
-    notes: Mutex<std::collections::BTreeSet<String>>, book: Mutex<Book>, ends: Mutex<FxHashMap<u32, Arc<[(u32, u32)]>>>, texts: Mutex<FxHashMap<u32, Option<Arc<str>>>>, lost: OnceLock<lost::Lost> }
+    notes: Mutex<std::collections::BTreeSet<String>>, book: Mutex<Book>, ends: Mutex<FxHashMap<u32, Arc<[(u32, u32)]>>>, texts: Mutex<FxHashMap<u32, Option<Arc<str>>>>, lost: OnceLock<Arc<lost::Lost>> }
 impl<'a> Setting<'a> {
-    pub fn new(cx: &'a AnalysisContext<'a>, commits: usize, now: i64, history: bool) -> Result<Self> { let graph = cx.graph()?; Ok(Setting { cx, around: Around::new(&graph), graph, commits, now, history: history && cx.vcs.is_some(), old: !history, notes: Default::default(), book: Default::default(), ends: Default::default(), texts: Default::default(), lost: OnceLock::new() }) }
+    pub fn new(cx: &'a AnalysisContext<'a>, commits: usize, now: i64, history: bool) -> Result<Self> { let graph = cx.graph()?; Ok(Setting { cx, around: cx.kept("around", || Ok(Around::new(&graph)))?, graph, commits, now, history: history && cx.vcs.is_some(), old: !history, notes: Default::default(), book: Default::default(), ends: Default::default(), texts: Default::default(), lost: OnceLock::new() }) }
     /// Uses that lead nowhere for certain.
-    pub(crate) fn lost(&self) -> &lost::Lost { self.lost.get_or_init(|| lost::Lost::new(self)) }
+    pub(crate) fn lost(&self) -> &lost::Lost {
+        self.lost.get_or_init(|| { let make = || lost::Lost::new(self); self.cx.kept("lost", || Ok(make())).unwrap_or_else(|_| Arc::new(make())) })
+    }
     pub fn note(&self, n: String) { self.notes.lock().unwrap().insert(n); }
     pub fn database(&'a self, all: &[Arc<dyn Supplier>]) -> Database<'a> { let mut db = Database::default(); db.limits = self.cx.config.limits.clone(); for s in all { s.relations(self, &mut db); } db }
     /// The number of this thing, which `key` tells from others of its sort.

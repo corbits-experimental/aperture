@@ -212,6 +212,19 @@ fn layering_is_enforced() {
     assert_eq!(p.raw(&["analyze", "layering", "--check"]).0, 0);
 }
 
+/// Notes are advice, in a report of their own as well as in a part of one.
+#[test]
+fn notes_do_not_fail_a_check() {
+    let p = layered();
+    let toml = std::fs::read_to_string(p.root().join("aperture.toml")).unwrap_or_default();
+    for (severity, code) in [("note", 0), ("warning", 4)] {
+        p.write(&[("aperture.toml", &format!("{toml}\n[[rule]]\nid = 'loads'\nlanguage = 'typescript'\nseverity = '{severity}'\npattern = 'export function $F($$$) {{ $$$ }}'\nmessage = 'a function'\n")), ("core/more.ts", "export function more() { return 1 }\n")]);
+        let r = p.json(&["analyze", "rules"]);
+        assert!(!r["items"].as_array().unwrap().is_empty(), "{r}");
+        assert_eq!(p.raw(&["analyze", "rules", "--check"]).0, code, "{severity}");
+    }
+}
+
 #[test]
 fn every_analysis_renders_everywhere() {
     let p = layered();

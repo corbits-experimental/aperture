@@ -71,8 +71,8 @@ impl Supplier for Symbols {
             };
             let (file, symbol) = (n.kind == NodeKind::File, n.kind == NodeKind::Symbol);
             let kind = match n.kind { NodeKind::File => "file", NodeKind::Comment => "comment", NodeKind::Symbol if callable(&n) => "function", NodeKind::Symbol if is_type(&n) => "type", NodeKind::Symbol => "symbol", _ => return None };
-            let name = if file { n.path().rsplit('/').next().unwrap_or("") } else { n.name() };
-            take(&[me, text(1, kind)?, text(2, name)?, text(3, if n.qname().is_empty() { name } else { n.qname() })?, text(4, n.path())?, text(5, above(n.path()).next().unwrap_or("."))?, text(6, n.lang())?, yes(n.exported), yes(symbol),
+            let name = || if file { n.path().rsplit('/').next().unwrap_or("") } else { n.name() };
+            take(&[me, text(1, kind)?, ask.say(2, name)?, ask.say(3, || if n.qname().is_empty() { name() } else { n.qname() })?, ask.say(4, || n.path())?, ask.say(5, || above(n.path()).next().unwrap_or("."))?, ask.say(6, || n.lang())?, yes(n.exported), yes(symbol),
                 number(9, &|| if symbol { tests.symbol(&n) } else { tests.file(n.path()) } as i64), Val::Int(n.line as i64),
                 number(11, &|| if file { metric(&n, "lines").map_or(n.end_line, |l| l as u32) } else { n.end_line.saturating_sub(n.line) + 1 } as i64), text(12, if symbol { n.sub() } else { kind })?]);
             Some(())
@@ -280,9 +280,9 @@ impl Supplier for Links {
             take(&[Val::Id(i), yes(g.inc(i as usize).any(|(e, _)| e.detail() == "import" && s.around.file(e.path()).is_some_and(|f| s.lost().passes_on(f, &e))))]);
             Some(())
         }));
-        db.add(Linked::new("calls", ["caller", "function"], who_calls));
-        db.add(Linked::new("makes", ["caller", "type"], move || Ok(who_makes())));
-        db.add(Linked::new("uses", ["user", "used"], who_uses));
+        db.add(Linked::new("calls", ["caller", "function"], who_calls).kept(s));
+        db.add(Linked::new("makes", ["caller", "type"], move || Ok(who_makes())).kept(s));
+        db.add(Linked::new("uses", ["user", "used"], who_uses).kept(s));
         // The same for all code in a file.
         let by_file = move |mut d: Draft| -> Draft {
             let file = |i: u32| s.around.file(g.at(i as usize).path());
@@ -307,9 +307,9 @@ impl Supplier for Links {
             d.into = d.into.into_iter().filter_map(|(a, h)| Some((file(a)?, h))).collect();
             d
         };
-        db.add(Linked::new("filecalls", ["file", "function"], move || Ok(by_file(who_calls()?))));
-        db.add(Linked::new("filemakes", ["file", "type"], move || Ok(by_file(who_makes()))));
-        db.add(Linked::new("fileuses", ["file", "used"], move || Ok(by_file(who_uses()?))));
+        db.add(Linked::new("filecalls", ["file", "function"], move || Ok(by_file(who_calls()?))).kept(s));
+        db.add(Linked::new("filemakes", ["file", "type"], move || Ok(by_file(who_makes()))).kept(s));
+        db.add(Linked::new("fileuses", ["file", "used"], move || Ok(by_file(who_uses()?))).kept(s));
         // Functions of a type.
         let around = &s.around;
         db.add(Linked::new("holder", ["function", "type"], move || Ok(Draft::guessed((0..g.len()).into_par_iter().filter(|i| g.is(*i) && callable(&g.at(*i))).flat_map_iter(|i| {
