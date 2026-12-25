@@ -12,6 +12,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 a = argparse.ArgumentParser()
 a.add_argument('set', choices=['dev', 'held']); a.add_argument('--url', default='http://127.0.0.1:8817'); a.add_argument('--tries', type=int, default=3)
 a.add_argument('--guide'); a.add_argument('--show', action='store_true'); a.add_argument('--project', required=True); a.add_argument('--think', action='store_true'); a.add_argument('--save'); a.add_argument('--at-once', type=int, default=1)
+a.add_argument('--answers', help='a JSON list of queries written elsewhere, one try each')
 a.add_argument('--bin', default=os.path.join(here, '../../target/release/aperture'))
 o = a.parse_args()
 if o.show and o.set == 'held': sys.exit('the held-out set only counts')
@@ -46,13 +47,14 @@ def model(messages):
 def query(t):
     m = re.findall(r'```[a-z]*\n(.*?)\n\s*```', t, re.S)
     return (m[-1] if m else t).strip()
+written = json.load(open(o.answers)) if o.answers else None
 def one(c):
     q, ref = c
     want, e = ask(ref)
     if want is None: return q, 'reference refused', [ref, e]
     talk, log = [{'role': 'system', 'content': system}, {'role': 'user', 'content': q}], []
-    for n in range(o.tries):
-        t = model(talk); x = query(t); got, e = ask(x); log += [x, e]
+    for n in range(1 if written else o.tries):
+        t = written[cases.index(c)] if written else model(talk); x = query(t); got, e = ask(x); log += [x, e]
         if got is not None: return q, (n + 1 if same(got, want, ref) else 'other rows'), log + ([] if same(got, want, ref) else ['want ' + ref, f"{len(rows(got))} rows, not {len(rows(want))}"])
         talk += [{'role': 'assistant', 'content': t}, {'role': 'user', 'content': e + '\n\nWrite the whole query again.'}]
     return q, 'refused', log

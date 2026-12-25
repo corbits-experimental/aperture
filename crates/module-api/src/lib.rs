@@ -381,8 +381,9 @@ impl AnalysisContext<'_> {
     }
     /// Matches the shared `path` parameter: a glob or a directory. Generated
     /// code is excluded unless a file is named exactly.
-    pub fn scope(&self) -> Result<impl Fn(&Node<'_>) -> bool + use<>> {
-        let p = self.params.str("path");
+    pub fn scope(&self) -> Result<impl Fn(&Node<'_>) -> bool + use<>> { self.scope_of(self.params.str("path")) }
+    /// The same for another path; an empty one means the whole project.
+    pub fn scope_of(&self, p: &str) -> Result<impl Fn(&Node<'_>) -> bool + use<>> {
         let (ok, p) = (self.within(p)?, p.trim_start_matches("./").to_string());
         Ok(move |n: &Node<'_>| ok(n.path()) && (n.path() == p || !n.attrs().contains("\"generated\":true")))
     }

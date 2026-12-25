@@ -151,20 +151,26 @@ impl Paths<'_, '_> {
     }
 }
 
+/// What one thing leads to by the next, if by all of them.
+fn near(db: &Database, i: u32, via: &[crate::plan::Source]) -> Result<Option<u32>> {
+    let mut at = Some(i);
+    for s in via { at = match at { Some(i) => fast::values(db, std::slice::from_ref(s), i)?.into_iter().find_map(|v| if let Val::Id(i) = v.0 { Some(i) } else { None }), None => None }; }
+    Ok(at)
+}
 /// Columns that belong to single rows.
 fn values(q: &Checked, w: &dyn World, cols: &[&Col], rows: &Rows, paths: &mut Option<Paths>) -> Result<Vec<Vec<Value>>> {
     let db = w.db();
     let sets: Vec<Set> = cols.iter().filter_map(|c| if let Col::Count(s) | Col::List(s) = c { Some(s.clone()) } else { None }).collect();
     let things: Vec<&[u32]> = rows.iter().map(|r| r.0.as_slice()).collect();
     let found = if sets.is_empty() { vec![] } else { fast::each(db, &q.plan, &sets, &things)? };
+    let named = |i: u32| { let t = w.thing(i); json!(if t.place.is_empty() || t.place == t.label { t.label } else { format!("{} {}", t.label, t.place) }) };
     rows.iter().enumerate().map(|(n, (r, _))| {
         let mut k = 0;
         cols.iter().map(|c| Ok(match c {
-            Col::Thing(i) => { let t = w.thing(r[*i]); json!(if t.place.is_empty() || t.place == t.label { t.label } else { format!("{} {}", t.label, t.place) }) }
+            Col::Thing(i) => named(r[*i]),
+            Col::Near { of, via } => near(db, r[*of], via)?.map_or(Value::Null, named),
             Col::Prop { of, via, from, sort } => {
-                let mut at = Some(r[*of]);
-                for s in via { at = match at { Some(i) => fast::values(db, std::slice::from_ref(s), i)?.into_iter().find_map(|v| if let Val::Id(i) = v.0 { Some(i) } else { None }), None => None }; }
-                let v = match at { Some(i) => fast::values(db, from, i)?, None => vec![] };
+                let v = match near(db, r[*of], via)? { Some(i) => fast::values(db, from, i)?, None => vec![] };
                 let show = |v: &Val| match (v, sort) { (Val::Int(i), Sort::YesNo) => json!(*i != 0), (Val::Int(i), Sort::Date) => json!(date(*i)), (Val::Int(i), _) => json!(i), (Val::Text(t), _) => json!(t.to_string()), (Val::Id(i), _) => json!(w.thing(*i).label) };
                 match v.as_slice() { [] => Value::Null, [x] => show(&x.0), v => { let mut v: Vec<Value> = v.iter().map(|x| show(&x.0)).collect(); v.sort_by(compare); json!(v.iter().map(|v| v.as_str().map_or(v.to_string(), str::to_string)).collect::<Vec<_>>().join(", ")) } }
             }

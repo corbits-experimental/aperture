@@ -201,8 +201,11 @@ fn syntax(s: &Setting, sort: Type) -> Vec<(u32, String, Vec<Span>)> {
     out
 }
 /// Code by which two pieces are the same however they are laid out. Spaces in
-/// a string count.
+/// a string count, and the sign it is quoted with does not; `'x'` alone may
+/// be a character. `a!` is `a`, known not to be null.
 fn same(t: &str) -> String {
+    let t = t.trim_end_matches('!');
+    if let Some(s) = t.strip_prefix('\'').and_then(|t| t.strip_suffix('\'')) && s.len() > 1 && !s.contains(['"', '\'']) { return format!("\"{s}\""); }
     if t.contains(['"', '\'', '`']) { return t.into(); }
     let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
     t.split_whitespace().fold(String::new(), |mut out, w| { if out.ends_with(word) && w.starts_with(word) { out.push(' '); } out.push_str(w); out })

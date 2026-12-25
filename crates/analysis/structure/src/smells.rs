@@ -28,10 +28,11 @@ impl Dir {
     fn at(&self) -> Location { Location { id: None, path: self.first.clone(), line: 0 } }
 }
 /// What directories use each other, computed once per request.
-fn dirs(cx: &AnalysisContext) -> Result<Arc<BTreeMap<String, Dir>>> {
-    cx.shared(&format!("directories {}", cx.params.str("path")), || {
+fn dirs(cx: &AnalysisContext) -> Result<Arc<BTreeMap<String, Dir>>> { dirs_of(cx, cx.params.str("path")) }
+fn dirs_of(cx: &AnalysisContext, path: &str) -> Result<Arc<BTreeMap<String, Dir>>> {
+    cx.shared(&format!("directories {path}"), || {
         let g = cx.graph()?;
-        let f = load(cx, &g, false)?;
+        let f = crate::load_from(cx, &g, path, false)?;
         let mut dirs: BTreeMap<String, Dir> = BTreeMap::new();
         for n in &f.files { let d = dirs.entry(dir(n.path()).into()).or_default(); d.lines += n.end_line as u64; d.files += 1; if d.first.is_empty() { d.first = n.path().to_string(); } }
         for (i, j, _) in &f.links {
@@ -108,10 +109,11 @@ pub struct DirectoryCycles;
 impl Analysis for DirectoryCycles {
     fn manifest(&self) -> Manifest { smell("directory-cycles", "Which directories depend on each other in circles?") }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
-        let dirs = dirs(cx)?;
+        // A circle that also runs through other directories counts too.
+        let (dirs, own) = (dirs_of(cx, "")?, cx.within(cx.params.str("path"))?);
         let names: Vec<&str> = dirs.keys().map(String::as_str).collect();
         let to: Adjacency = dirs.values().map(|d| d.to.iter().map(|t| names.binary_search(&t.as_str()).unwrap() as u32).collect()).collect();
-        let items = strongly_connected(&to).into_iter().filter(|c| c.len() > 1).map(|mut c| {
+        let items = strongly_connected(&to).into_iter().filter(|c| c.len() > 1 && c.iter().any(|i| own(names[*i as usize]))).map(|mut c| {
             c.sort_unstable();
             let shown: Vec<&str> = c.iter().take(6).map(|i| names[*i as usize]).collect();
             finding("directory-cycle", Severity::Warning, dirs[shown[0]].at(), &c.iter().map(|i| names[*i as usize]).collect::<Vec<_>>().join("\n"), format!("{} directories depend on each other: {}{}", c.len(), shown.join(", "), if c.len() > 6 { ", …" } else { "" }))

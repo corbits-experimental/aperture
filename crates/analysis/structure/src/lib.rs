@@ -17,8 +17,9 @@ fn nested(a: &str, b: &str) -> bool { let within = |x: &str, y: &str| y != "." &
 
 /// Files and what they depend on, as positions in `files`.
 struct Files<'a> { files: Vec<Node<'a>>, links: Vec<(u32, u32, f64)> }
-fn load<'a>(cx: &AnalysisContext, g: &'a CodeGraph, tests: bool) -> Result<Files<'a>> {
-    let ok = cx.scope()?;
+fn load<'a>(cx: &AnalysisContext, g: &'a CodeGraph, tests: bool) -> Result<Files<'a>> { load_from(cx, g, cx.params.str("path"), tests) }
+fn load_from<'a>(cx: &AnalysisContext, g: &'a CodeGraph, path: &str, tests: bool) -> Result<Files<'a>> {
+    let ok = cx.scope_of(path)?;
     let mut ids: Vec<usize> = g.files().filter(|(_, n)| ok(n) && !n.lang().is_empty() && (tests || !cx.tests.file(n.path()))).map(|x| x.0).collect();
     // By name: positions in the graph depend on the order of edits.
     ids.sort_by(|a, b| g.at(*a).path().cmp(g.at(*b).path()));

@@ -201,6 +201,13 @@ fn layering_is_enforced() {
     assert_eq!((s["version"].as_str(), s["runs"][0]["results"].as_array().unwrap().len()), (Some("2.1.0"), 2));
     let c = p.json(&["analyze", "cycles"]);
     assert_eq!(c["items"].as_array().unwrap().len(), 1, "{c}");
+    // A circle that leaves the directory is one of the directory too; and of
+    // a directory that is not there nothing good is said.
+    for a in ["cycles", "directory-cycles"] {
+        assert_eq!(p.json(&["analyze", a, "path=core"])["items"].as_array().unwrap().len(), 1, "{a}");
+        let (code, _, err) = p.raw(&["analyze", a, "path=cores"]);
+        assert!(code == 3 && err.contains("no file or directory \"cores\""), "{code} {err}");
+    }
     p.write(&[("core/load.ts", "export function load() { return 1 }\n")]);
     assert_eq!(p.raw(&["analyze", "layering", "--check"]).0, 0);
 }

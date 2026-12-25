@@ -155,7 +155,7 @@ impl Pattern {
 
 /// Types say nothing of what code does, so a pattern may leave them out.
 fn omissible(n: Node) -> bool {
-    matches!(n.kind(), "type_arguments" | "type_parameters" | "type_parameter_list" | "type_annotation" | "type_predicate_annotation" | "asserts_annotation" | "accessibility_modifier" | "visibility_modifier" | "function_modifiers" | "where_clause")
+    matches!(n.kind(), "type_arguments" | "type_parameters" | "type_parameter_list" | "type_annotation" | "type_predicate_annotation" | "asserts_annotation" | "accessibility_modifier" | "visibility_modifier" | "function_modifiers" | "where_clause" | "optional_chain")
         || n.parent().is_some_and(|p| ["return_type", "result"].iter().chain(matches!(p.kind(), "let_declaration" | "var_spec" | "assignment" | "const_item" | "static_item").then_some(&"type")).any(|f| p.child_by_field_name(f).is_some_and(|x| x.id() == n.id())))
 }
 /// Why a pattern that makes sense found nothing: `files` have all of its
@@ -169,13 +169,21 @@ pub fn nothing(p: &Pattern, files: usize, example: Option<&str>) -> String {
     }
 }
 
+/// The same word or text. How a text is quoted says nothing, where both signs
+/// mean the same; where they do not, the grammar tells them apart. And
+/// `a.b` is meant to find `a?.b` as well, though not the other way round.
+fn alike(p: &str, t: &str, n: Node) -> bool {
+    let bare = |t: &str| -> Option<String> { let q = t.chars().next().filter(|c| matches!(c, '"' | '\''))?; Some(t.strip_prefix(q)?.strip_suffix(q)?.to_string()) };
+    p == t || n.kind() == "string" && !t.starts_with("\"\"\"") && bare(p).is_some_and(|p| bare(t) == Some(p))
+}
 struct Matcher<'s> { src: &'s str, b: Bindings, left: u32 }
 impl Matcher<'_> {
     fn bind(&mut self, name: &str, s: Span) -> bool {
         if name.is_empty() { return true; }
         let get = |s: Span| self.src.get(s.start as usize..s.end as usize).unwrap_or("");
         match self.b.iter().find(|b| b.0 == name) {
-            Some((_, old)) => get(*old).split_whitespace().eq(get(s).split_whitespace()),
+            // `a!` is `a`, known not to be null.
+            Some((_, old)) => get(*old).trim_end_matches('!').split_whitespace().eq(get(s).trim_end_matches('!').split_whitespace()),
             None => { self.b.push((name.into(), s)); true }
         }
     }
@@ -187,7 +195,8 @@ impl Matcher<'_> {
             P::Many(_) | P::Some(_) => false,
             // `f::<T>()` for `f()`.
             P::Leaf(k, ..) | P::Tree(k, _) if n.kind() == "generic_function" && k != "generic_function" => n.child_by_field_name("function").is_some_and(|f| self.node(p, f)),
-            P::Leaf(k, named, t) => n.is_named() == *named && n.kind() == k && text(n, self.src) == t,
+            P::Leaf(_, false, t) if t == "." && n.kind() == "optional_chain" => true,
+            P::Leaf(k, named, t) => n.is_named() == *named && n.kind() == k && alike(t, text(n, self.src), n),
             P::Tree(k, ps) => n.kind() == k && !whole(n) && self.run(ps, &kids(n), false).is_some() || self.declares(k, ps, n),
         }
     }

@@ -50,11 +50,27 @@ impl Engine {
         // The project's own habits first, then what this call asks for.
         let mut given = self.config.defaults.get(id).cloned().unwrap_or_default();
         given.extend(params.clone());
+        let params = Params::build(&m, &given)?;
+        self.known_path(id, &m, &params)?;
         let graph = || Ok(memo.get("graph", || self.code_graph())?.as_ref().clone());
         a.run(&AnalysisContext { id, nested: !outer.is_empty(), analyses: &self.modules.analyses, file_signals: &self.modules.file_signals, change_signals: &self.modules.change_signals, tests: &self.tests, memo,
             // One graph for the whole request, also if an edit arrives meanwhile.
-            load_graph: &graph, load_kept: &|| Ok(self.kept(&graph()?)), files: &files, config: &self.config, vcs: self.stores.vcs.as_deref(), metrics: self.stores.metrics.as_deref(), params: Params::build(&m, &given)?,
+            load_graph: &graph, load_kept: &|| Ok(self.kept(&graph()?)), files: &files, config: &self.config, vcs: self.stores.vcs.as_deref(), metrics: self.stores.metrics.as_deref(), params,
             run: &|id, p| self.analyze_within(id, p.as_object().unwrap_or(&Map::new()), &stack, memo), changes: &|a, b| self.changes(a, b) })
+    }
+    /// To find nothing where there is nothing would look like good news. What
+    /// a change removed may only be there in the older version.
+    fn known_path(&self, id: &str, m: &Manifest, params: &Params) -> Result<()> {
+        let has = |n: &str| m.params.iter().any(|p| p.name == n);
+        if !has("path") || has("from") && !params.str("from").is_empty() { return Ok(()); }
+        let given = params.str("path");
+        let p = given.trim_end_matches('/').trim_start_matches("./");
+        if p.is_empty() || p == "." { return Ok(()); }
+        let g = globset::Glob::new(p).map_err(|e| Error::invalid(format!("path: {e}")))?.compile_matcher();
+        let s = self.state.read().unwrap();
+        // Without an index there is nothing to say about any path.
+        if s.saved.files.is_empty() || s.saved.files.iter().any(|f| f.path == p || f.path.strip_prefix(p).is_some_and(|r| r.starts_with('/')) || g.is_match(&f.path)) { return Ok(()); }
+        Err(Error::not_found(format!("`path` of {id}: the project has no file or directory \"{given}\"")))
     }
     pub fn render(&self, r: &Report, format: &str) -> Result<String> {
         let f = self.modules.renderers.iter().find(|x| x.id() == format).ok_or_else(|| Error::not_found(format!("format `{format}`; available: {}", self.modules.renderers.iter().map(|r| r.id()).collect::<Vec<_>>().join(", "))))?;

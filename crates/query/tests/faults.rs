@@ -150,6 +150,15 @@ fn what_a_thing_stands_in_can_be_asked_further() {
     asks("find `new Stream($_)` x where x.file imports \"src/wording.ts\" show x.line", &["5"]);
     for q in ["find people p where p.function.lines > 1", "find directories d where d.file.lines > 1"] { let e = report(q, serde_json::json!({})).err().unwrap_or_else(|| panic!("{q}")).to_string(); assert!(e.contains("stands in no"), "{q}\n{e}"); }
 }
+/// Two functions of one name are two, wherever a thing says what it is in.
+#[test]
+fn functions_of_one_name_are_not_mixed_up() {
+    asks("find `return { ok: $_, e }` x, `return { ok: $_, e }` y where x.function = y.function and x != y show x.file", &[]);
+    asks("find `return { ok: $_, e }` x group by x.function", &["failed src/one.ts:1 1", "failed src/three.ts:1 1", "failed src/two.ts:1 1"]);
+    asks("find `return { ok: $_, e }` x where x.function = \"failed\" show x.path", &["src/one.ts", "src/three.ts", "src/two.ts"]);
+    asks("find `return { ok: $_, e }` x, functions f where x.function = f and f in \"src/one.ts\" show f.name", &["failed"]);
+    asks("find functions f, g where f.function = g show f.name, g.name", &["walk appFiles"]);
+}
 /// Whoever calls anything in a file or directory calls the file or directory.
 #[test]
 fn a_place_can_be_called_and_used() {

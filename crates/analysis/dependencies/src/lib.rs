@@ -12,8 +12,8 @@ fn group(path: &str, depth: usize) -> String {
     if n == 0 { ".".into() } else { dirs[..n.min(depth)].join("/") }
 }
 struct Links { nodes: Vec<String>, weight: BTreeMap<(usize, usize), (u64, BTreeSet<String>)>, at: BTreeMap<(usize, usize), Location> }
-fn links(cx: &AnalysisContext, depth: usize, external: bool) -> Result<Links> {
-    let ok = cx.scope()?;
+fn links(cx: &AnalysisContext, path: &str, depth: usize, external: bool) -> Result<Links> {
+    let ok = cx.scope_of(path)?;
     let g = cx.graph()?;
     let types = !cx.params.0.contains_key("type_only") || cx.params.bool("type_only");
     let mut names = BTreeSet::new();
@@ -72,7 +72,7 @@ impl Analysis for Dependencies {
             return Ok(Report::ranking("Packages by importing files", "files", items, cx.params.usize("limit")));
         }
         if !matches!(view, "graph" | "matrix") { return Err(Error::invalid(format!("view `{view}`; use graph, matrix or packages"))); }
-        let l = links(cx, cx.params.usize("depth"), cx.params.bool("external") && view == "graph")?;
+        let l = links(cx, cx.params.str("path"), cx.params.usize("depth"), cx.params.bool("external") && view == "graph")?;
         let mut degree = vec![0u64; l.nodes.len()];
         for ((a, b), w) in &l.weight { degree[*a] += w.0; degree[*b] += w.0; }
         let mut top: Vec<usize> = (0..l.nodes.len()).collect();
@@ -105,13 +105,19 @@ impl Analysis for Cycles {
         m
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
-        let l = links(cx, cx.params.usize("depth"), false)?;
+        // On the whole project: a circle that also runs through other
+        // directories is one of this directory too.
+        let depth = cx.params.usize("depth");
+        let l = links(cx, "", depth, false)?;
+        let (ok, g) = (cx.scope()?, cx.graph()?);
+        let mine: BTreeSet<String> = g.files().filter(|(_, n)| ok(n)).map(|(_, n)| group(n.path(), depth)).collect();
+        let mine = |i: &u32| mine.contains(&l.nodes[*i as usize]);
         let adj = l.adjacency();
         let mut items = Vec::new();
-        for c in strongly_connected(&adj).into_iter().filter(|c| c.len() > 1) {
+        for c in strongly_connected(&adj).into_iter().filter(|c| c.len() > 1 && c.iter().any(mine)) {
             let set: BTreeSet<u32> = c.iter().copied().collect();
-            // The shortest loop through the first member is the clearest example.
-            let path = c.iter().take(cx.limit(&STARTS)).filter_map(|s| shortest(&adj, &set, *s)).min_by_key(|p| p.len()).unwrap_or_default();
+            // The shortest loop through one of them is the clearest example.
+            let path = c.iter().filter(|i| mine(i)).take(cx.limit(&STARTS)).filter_map(|s| shortest(&adj, &set, *s)).min_by_key(|p| p.len()).unwrap_or_default();
             let names: Vec<&str> = path.iter().chain(path.first()).map(|i| l.nodes[*i as usize].as_str()).collect();
             let at = path.first().zip(path.get(1)).and_then(|(a, b)| l.at.get(&(*a as usize, *b as usize))).cloned().unwrap_or_default();
             let id = format!("{:016x}", stable_hash(c.iter().map(|i| l.nodes[*i as usize].as_str()).collect::<Vec<_>>().join("\n").as_bytes()));
@@ -138,7 +144,7 @@ pub struct Coupling;
 impl Analysis for Coupling {
     fn manifest(&self) -> Manifest { common(Manifest::new("coupling", "Which modules are most depended on, and which are most fragile?")).param("limit", "rows", 40u64) }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
-        let l = links(cx, cx.params.usize("depth"), false)?;
+        let l = links(cx, cx.params.str("path"), cx.params.usize("depth"), false)?;
         let mut n = vec![(0u64, 0u64); l.nodes.len()];
         for (a, b) in l.weight.keys() { n[*a].1 += 1; n[*b].0 += 1; }
         let mut rows: Vec<(u64, Vec<serde_json::Value>)> = l.nodes.iter().zip(&n).map(|(m, (i, o))| {

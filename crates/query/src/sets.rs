@@ -1,16 +1,27 @@
 //! Sets of things, and answers made of what is certain and what is possible.
 
 /// A set of things. One with few in it is a list in order, for there may be
-/// millions of such sets; one with many has a bit for each number there is.
+/// millions of such sets; one with many has a bit for each number there is,
+/// and how many are set, which is asked for every row.
 #[derive(Clone, Debug)]
-pub enum Bits { Few(Vec<u32>), Many(Vec<u64>) }
+pub enum Bits { Few(Vec<u32>), Many(Vec<u64>, usize) }
 /// The most that a list holds.
 const FEW: usize = 256;
 impl Default for Bits { fn default() -> Self { Bits::Few(vec![]) } }
 impl PartialEq for Bits { fn eq(&self, o: &Bits) -> bool { self.iter().eq(o.iter()) } }
 impl Bits {
+    fn many(v: Vec<u64>) -> Bits { let n = v.iter().map(|w| w.count_ones() as usize).sum(); Bits::Many(v, n) }
+    /// Of these words. Most results for a single thing are small; they never
+    /// take the memory of a wide set.
+    fn of(words: impl Iterator<Item = u64> + Clone) -> Bits {
+        let n: usize = words.clone().map(|w| w.count_ones() as usize).sum();
+        if n > FEW { return Bits::Many(words.collect(), n); }
+        let mut v = Vec::with_capacity(n);
+        for (i, mut w) in words.enumerate() { while w != 0 { v.push(i as u32 * 64 + w.trailing_zeros()); w &= w - 1; } }
+        Bits::Few(v)
+    }
     #[inline]
-    pub fn has(&self, i: u32) -> bool { match self { Bits::Few(v) => v.binary_search(&i).is_ok(), Bits::Many(v) => v.get(i as usize / 64).is_some_and(|w| w >> (i % 64) & 1 == 1) } }
+    pub fn has(&self, i: u32) -> bool { match self { Bits::Few(v) => v.binary_search(&i).is_ok(), Bits::Many(v, _) => v.get(i as usize / 64).is_some_and(|w| w >> (i % 64) & 1 == 1) } }
     /// Was it new?
     pub fn add(&mut self, i: u32) -> bool {
         if let Bits::Few(v) = self {
@@ -18,42 +29,43 @@ impl Bits {
             if v.len() < FEW { v.insert(at, i); return true; }
             let mut all = vec![0; v[FEW - 1].max(i) as usize / 64 + 1];
             for i in v.iter() { all[*i as usize / 64] |= 1 << (i % 64); }
-            *self = Bits::Many(all);
+            *self = Bits::Many(all, FEW);
         }
-        let Bits::Many(v) = self else { unreachable!("made just now") };
+        let Bits::Many(v, n) = self else { unreachable!("made just now") };
         let (w, bit) = (i as usize / 64, 1u64 << (i % 64));
         if w >= v.len() { v.resize(w + 1, 0); }
         let new = v[w] & bit == 0;
         v[w] |= bit;
+        *n += new as usize;
         new
     }
-    pub fn len(&self) -> usize { match self { Bits::Few(v) => v.len(), Bits::Many(v) => v.iter().map(|w| w.count_ones() as usize).sum() } }
-    pub fn is_empty(&self) -> bool { match self { Bits::Few(v) => v.is_empty(), Bits::Many(v) => v.iter().all(|w| *w == 0) } }
+    pub fn len(&self) -> usize { match self { Bits::Few(v) => v.len(), Bits::Many(_, n) => *n } }
+    pub fn is_empty(&self) -> bool { self.len() == 0 }
     /// How much memory it takes.
-    pub fn bytes(&self) -> usize { match self { Bits::Few(v) => v.capacity() * 4, Bits::Many(v) => v.capacity() * 8 } }
+    pub fn bytes(&self) -> usize { match self { Bits::Few(v) => v.capacity() * 4, Bits::Many(v, _) => v.capacity() * 8 } }
     pub fn iter(&self) -> impl Iterator<Item = u32> + '_ {
-        let (few, many): (&[u32], &[u64]) = match self { Bits::Few(v) => (v, &[]), Bits::Many(v) => (&[], v) };
+        let (few, many): (&[u32], &[u64]) = match self { Bits::Few(v) => (v, &[]), Bits::Many(v, _) => (&[], v) };
         few.iter().copied().chain(many.iter().enumerate().flat_map(|(i, w)| { let mut w = *w; std::iter::from_fn(move || { if w == 0 { return None; } let b = w.trailing_zeros(); w &= w - 1; Some(i as u32 * 64 + b) }) }))
     }
     fn only(&self, keep: impl Fn(u32) -> bool) -> Bits { self.iter().filter(|i| keep(*i)).collect() }
     pub fn and(&self, o: &Bits) -> Bits {
         match (self, o) {
-            (Bits::Many(a), Bits::Many(b)) => Bits::Many(a.iter().zip(b).map(|(a, b)| a & b).collect()),
+            (Bits::Many(a, _), Bits::Many(b, _)) => Bits::of(a.iter().zip(b).map(|(a, b)| a & b)),
             (Bits::Few(_), _) => self.only(|i| o.has(i)),
             _ => o.only(|i| self.has(i)),
         }
     }
     pub fn or(&self, o: &Bits) -> Bits {
         match (self, o) {
-            (Bits::Many(a), Bits::Many(b)) => { let (a, b) = if a.len() < b.len() { (b, a) } else { (a, b) }; let mut v = a.clone(); for (x, y) in v.iter_mut().zip(b) { *x |= y; } Bits::Many(v) }
+            (Bits::Many(a, _), Bits::Many(b, _)) => { let (a, b) = if a.len() < b.len() { (b, a) } else { (a, b) }; let mut v = a.clone(); for (x, y) in v.iter_mut().zip(b) { *x |= y; } Bits::many(v) }
             _ => { let (few, many) = if matches!(self, Bits::Few(_)) { (self, o) } else { (o, self) }; let mut v = many.clone(); for i in few.iter() { v.add(i); } v }
         }
     }
     pub fn minus(&self, o: &Bits) -> Bits {
         match (self, o) {
             (Bits::Few(_), _) => self.only(|i| !o.has(i)),
-            (Bits::Many(a), Bits::Many(b)) => { let mut v = a.clone(); for (x, y) in v.iter_mut().zip(b) { *x &= !y; } Bits::Many(v) }
-            (Bits::Many(a), Bits::Few(b)) => { let mut v = a.clone(); for i in b { if let Some(w) = v.get_mut(*i as usize / 64) { *w &= !(1 << (i % 64)); } } Bits::Many(v) }
+            (Bits::Many(a, _), Bits::Many(b, _)) => Bits::of(a.iter().zip(b.iter().copied().chain(std::iter::repeat(0))).map(|(a, b)| a & !b)),
+            (Bits::Many(a, _), Bits::Few(b)) => { let mut v = a.clone(); for i in b { if let Some(w) = v.get_mut(*i as usize / 64) { *w &= !(1 << (i % 64)); } } Bits::many(v) }
         }
     }
 }

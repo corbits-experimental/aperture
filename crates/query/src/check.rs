@@ -10,6 +10,8 @@ use crate::words::{Chain, Prop, Sort, Type, Verb, Words, proper, spelled};
 pub enum Col {
     /// The thing in this position of a row.
     Thing(usize),
+    /// What this leads to from there: functions, not only their names.
+    Near { of: usize, via: Vec<Source> },
     /// Of the thing itself, or of what `via` leads to from it.
     Prop { of: usize, via: Vec<Source>, from: Vec<Source>, sort: Sort },
     Count(Set), List(Set),
@@ -64,8 +66,8 @@ pub fn check(q: &Query, src: &str, w: &Words, now: i64) -> Result<Checked, Vec<P
     }
     let keep = q.keep.as_ref().and_then(|k| match c.cond(k) { Ok(k) => Some(k), Err(e) => { c.bad.push(e); None } });
     macro_rules! ok { ($e:expr) => { match $e { Ok(x) => Some(x), Err(e) => { c.bad.push(e); None } } }; }
-    let group: Vec<(String, Col)> = q.group.iter().filter_map(|e| ok!(c.col(e, false).map(|x| (c.title(e), x)))).collect();
     let grouped = !q.group.is_empty();
+    let group: Vec<(String, Col)> = q.group.iter().filter_map(|e| ok!(c.col(e, matches!(e.x, ExprX::Prop { .. })).map(|x| (c.title(e), x)))).collect();
     let having = q.having.as_ref().and_then(|h| if grouped { ok!(c.having(h)) } else { c.bad.push(wrong(h.at, "`having` needs `group by`; conditions on single things go to `where`")); None });
     let sort: Vec<(Col, bool)> = q.sort.iter().filter_map(|(e, d)| ok!(c.col(e, grouped)).map(|x| (x, *d))).collect();
     let mut show: Vec<(String, Col)> = q.show.iter().filter_map(|e| ok!(c.col(e, grouped).map(|x| (c.title(e), x)))).collect();
@@ -443,8 +445,11 @@ impl Check<'_> {
             let e = wrong(x.at, "this is a thing, not a value; compare one of its properties");
             return Err(if matches!(x.x, ExprX::Set(_)) { e.or(format!("{}.name {} …", self.text(x.at), op.sign())) } else { e });
         };
+        // Two functions of one name are two.
+        let same = matches!(op, Op::Eq | Op::Ne) && word == "function" && rev.is_none() && matches!(y_, ExprX::Prop { word: w, rev: None, .. } if w == word);
+        let whole = |f: (Vec<Source>, Sort)| if same { (vec![Source::new(around("function").1, 1)], f.1) } else { f };
         self.about(of, x.at, |m, v, t| {
-            let (from, sort) = m.prop(word, &t, rev.as_deref(), x.at)?;
+            let (from, sort) = whole(m.prop(word, &t, rev.as_deref(), x.at)?);
             let test = |t: Val| if op == Op::Eq { Test::Is(t) } else { Test::Than(op, t) };
             let mismatch = |what: &str| wrong(y.at, format!("`{word}` is {}, and this is {what}", match sort { Sort::Number => "a number", Sort::YesNo => "a yes or no", Sort::Date => "a date", _ => "text" }));
             let val = match (y_, sort) {
@@ -453,11 +458,11 @@ impl Check<'_> {
                     if matches!(o.x, SetX::Around(..)) {
                         let (s, t) = m.set(o)?;
                         let id = m.fresh("(other");
-                        let (f, _) = m.prop(w, &t, r.as_deref(), y.at)?;
+                        let (f, _) = whole(m.prop(w, &t, r.as_deref(), y.at)?);
                         return Ok(Cond::Some(s.filter(&id, Cond::Compare((id.clone(), f), op.turned(), (v, from))).into()));
                     }
                     let (u, t) = { let (Set::Var(u), t) = m.set(o)? else { return Err(wrong(o.at, "only a named thing can stand on this side").or(format!("{} {} {}", m.text(y.at), op.turned().sign(), m.text(x.at)))) }; (u, t) };
-                    let (f, s) = m.prop(w, &t, r.as_deref(), y.at)?;
+                    let (f, s) = whole(m.prop(w, &t, r.as_deref(), y.at)?);
                     let text = |s: Sort| matches!(s, Sort::Text | Sort::Path | Sort::Choice);
                     if s != sort && !(text(s) && text(sort)) { return Err(wrong(at, format!("`{word}` and `{w}` cannot be compared"))); }
                     return Ok(Cond::Compare((v, from), op, (u, f)));
@@ -502,6 +507,7 @@ impl Check<'_> {
                 let (mut base, mut via) = (of, vec![]);
                 while let SetX::Around(s, w) = &base.x { via.insert(0, Source::new(around(w).1, 1)); base = s; }
                 let i = self.position(base)?;
+                if grouped && word == "function" && rev.is_none() { via.push(Source::new(around(word).1, 1)); return Ok(Col::Near { of: i, via }); }
                 let types = if let SetX::Around(_, w) = &of.x { vec![around(w).0] } else { self.scope[i].types.clone() };
                 let (from, sort) = self.prop(word, &types, rev.as_deref(), e.at)?;
                 Col::Prop { of: i, via, from, sort }

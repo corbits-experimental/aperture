@@ -50,7 +50,7 @@ pub fn run(p: &Plan, db: &Database) -> Result<Answer> {
         (Cond::And(own), Cond::And(rest))
     }).unzip();
 
-    let mut r = Run { held: 0, memory: db.limits.share(REMEMBER), db, names: FxHashMap::default(), memo: FxHashMap::default(), free: FxHashMap::default(), env: vec![], steps: vec![], depth: 0, near: Default::default() };
+    let mut r = Run { held: 0, memory: db.limits.share(REMEMBER), db, names: FxHashMap::default(), memo: FxHashMap::default(), free: FxHashMap::default(), speaks: FxHashMap::default(), own: FxHashMap::default(), env: vec![], steps: vec![], depth: 0, near: Default::default() };
     for (n, s) in &p.define {
         r.names.insert(n, Found::default());
         let again = s.mentions(n);
@@ -63,7 +63,7 @@ pub fn run(p: &Plan, db: &Database) -> Result<Answer> {
             let (yes, may) = (f.yes.len(), f.may.len());
             let done = !again || f == r.names[n.as_str()];
             r.names.insert(n, f);
-            if again { r.memo.clear(); }
+            if again { r.memo.clear(); r.own.clear(); }
             if done { let x = &mut r.steps[from]; (x.yes, x.may, x.time) = (yes, may, at.elapsed()); break; }
             // Only the last round is worth showing.
             r.steps.truncate(from);
@@ -81,7 +81,7 @@ pub fn run(p: &Plan, db: &Database) -> Result<Answer> {
         for (row, sure) in rows {
             r.env = vars.iter().map(String::as_str).zip(row.iter().copied()).collect();
             let of = match &first { Some(f) => f.clone(), None => r.set(s)? };
-            let f = r.filter(&of.may, name, &keep[i])?;
+            let f = if matches!(&keep[i], Cond::And(v) if v.is_empty()) { of.clone() } else { r.filter(&of.may, name, &keep[i])?.into() };
             for x in f.may.iter() { let mut row = row.clone(); row.push(x); next.push((row, sure && of.yes.has(x) && f.yes.has(x))); }
             if next.len() > most { return Err(Error::invalid(format!("more than {most} rows by `{name}`; relate it to what comes before, or narrow it (or raise `{}` under [limits])", ROWS.name))); }
         }
@@ -119,6 +119,10 @@ struct Run<'a, 'd> {
     db: &'a Database<'d>, names: FxHashMap<&'a str, Found>,
     /// What each set was, for these things around it.
     memo: FxHashMap<Key, Rc<Found>>, free: FxHashMap<*const Set, Rc<Vec<String>>>,
+    /// What a condition speaks of; and of those that speak of one thing
+    /// alone, whom they were asked about and for whom they hold. That does
+    /// not change with the things around, so it is asked once.
+    speaks: FxHashMap<*const Cond, Rc<Vec<String>>>, own: FxHashMap<*const Cond, (Bits, Found)>,
     env: Vec<(&'a str, u32)>, steps: Vec<Step>, depth: usize,
     near: RefCell<FxHashMap<(String, bool), Near>>,
     /// Bytes that the sets in `memo` take, and may take.
@@ -144,7 +148,7 @@ impl<'a> Run<'a, '_> {
     fn set(&mut self, s: &'a Set) -> Result<Rc<Found>> {
         if let Set::Var(v) = s { let mut f = Found::default(); f.add(self.is(v), true); return Ok(f.into()); }
         let p: *const Set = s;
-        let free = self.free.entry(p).or_insert_with(|| s.free().into()).clone();
+        let free = self.free(s);
         let key = (p, free.iter().map(|v| self.is(v)).collect::<Vec<_>>());
         if let Some(f) = self.memo.get(&key) { return Ok(f.clone()); }
         // What is done for one row at a time is told by the line above it.
@@ -272,22 +276,39 @@ impl<'a> Run<'a, '_> {
         })
     }
 
+    fn free(&mut self, s: &'a Set) -> Rc<Vec<String>> { self.free.entry(s).or_insert_with(|| s.free().into()).clone() }
+    fn speaks(&mut self, c: &'a Cond) -> Rc<Vec<String>> { self.speaks.entry(c).or_insert_with(|| c.free().into()).clone() }
     /// For which of `these`, called `x`, the condition holds.
     fn filter(&mut self, these: &Bits, x: &'a str, c: &'a Cond) -> Result<Found> {
+        if self.env.is_empty() || matches!(c, Cond::And(_) | Cond::In(..)) || self.speaks(c).iter().any(|v| v != x) { return self.sift(these, x, c); }
+        let (mut asked, mut found) = self.own.remove(&(c as *const Cond)).unwrap_or_default();
+        let new = these.minus(&asked);
+        if !new.is_empty() {
+            for (i, sure) in self.sift(&new, x, c)?.iter() { found.add(i, sure); }
+            for i in new.iter() { asked.add(i); }
+        }
+        let out = Found { yes: these.and(&found.yes), may: these.and(&found.may) };
+        self.own.insert(c, (asked, found));
+        Ok(out)
+    }
+    fn sift(&mut self, these: &Bits, x: &'a str, c: &'a Cond) -> Result<Found> {
         let whole = |these: &Bits, (yes, may): Sure| Found { yes: if yes { these.clone() } else { Bits::default() }, may: if may { these.clone() } else { Bits::default() } };
         if these.is_empty() { return Ok(Found::default()); }
         let tell = self.env.is_empty() && !matches!(c, Cond::And(_));
         let (at, mine) = (Instant::now(), self.steps.len());
         if tell { self.steps.push(Step { depth: self.depth, label: c.label(), yes: 0, may: 0, time: Duration::ZERO }); self.depth += 1; }
-        let about = |s: &Set| s.free().iter().any(|v| v == x);
         let f = match c {
             Cond::And(v) => {
                 // What takes one look at a set comes before what must be asked
                 // for each thing.
                 let mut v: Vec<&Cond> = v.iter().collect();
-                v.sort_by_key(|c| match c { Cond::Test { .. } => 0, Cond::In(a, s) | Cond::Link { var: a, to: s, .. } if a == x && !about(s) => 1, Cond::Compare(..) => 2, _ => 3 });
-                let mut out = whole(these, (true, true));
-                for c in v { let f = self.filter(&out.may, x, c)?; out = Found { yes: out.yes.and(&f.yes), may: f.may }; if out.may.is_empty() { break; } }
+                v.sort_by_key(|c| match c { Cond::Test { .. } => 0, Cond::In(a, s) | Cond::Link { var: a, to: s, .. } if a == x && !self.free(s).iter().any(|v| v == x) => 1, Cond::Compare(..) => 2, _ => 3 });
+                // The first one decides on all of them, so that nothing as
+                // wide as the project is copied for a row.
+                let mut v = v.into_iter();
+                let Some(first) = v.next() else { return Ok(whole(these, (true, true))) };
+                let mut out = self.filter(these, x, first)?;
+                for c in v { if out.may.is_empty() { break; } let f = self.filter(&out.may, x, c)?; out = Found { yes: out.yes.and(&f.yes), may: f.may }; }
                 out
             }
             Cond::Or(v) => { let mut out = Found::default(); for c in v { out = out.either(&self.filter(these, x, c)?); } out }
@@ -298,8 +319,8 @@ impl<'a> Run<'a, '_> {
                 let net = self.db.get(round(s, x).expect("just seen"))?.net()?.expect("just seen");
                 net.cycle(&Found { yes: these.clone(), may: these.clone() })
             }
-            Cond::In(a, s) if a == x && !about(s) => { let s = self.set(s)?; Found { yes: these.and(&s.yes), may: these.and(&s.may) } }
-            Cond::Link { var, rel, back, to } if var == x && !about(to) => { let to = self.set(to)?; self.linked(these, rel, *back, &to)? }
+            Cond::In(a, s) if a == x && !self.free(s).iter().any(|v| v == x) => { let s = self.set(s)?; Found { yes: these.and(&s.yes), may: these.and(&s.may) } }
+            Cond::Link { var, rel, back, to } if var == x && !self.free(to).iter().any(|v| v == x) => { let to = self.set(to)?; self.linked(these, rel, *back, &to)? }
             Cond::Test { var, from, test } if var == x => self.tested(these, from, test)?,
             Cond::Compare(a, op, b) if a.0 == x && b.0 != x => {
                 let mut out = Found::default();
@@ -310,7 +331,7 @@ impl<'a> Run<'a, '_> {
                 }
                 out
             }
-            _ if !c.free().iter().any(|v| v == x) => { let t = self.holds(c)?; whole(these, t) }
+            _ if !self.speaks(c).iter().any(|v| v == x) => { let t = self.holds(c)?; whole(these, t) }
             _ => {
                 let mut out = Found::default();
                 for i in these.iter() {
@@ -390,7 +411,7 @@ pub fn values(db: &Database, from: &[Source], i: u32) -> Result<Vec<(Val, bool)>
 }
 /// What each set holds for each row.
 pub fn each(db: &Database, p: &Plan, sets: &[Set], rows: &[&[u32]]) -> Result<Vec<Vec<Rc<Found>>>> {
-    let mut r = Run { held: 0, memory: db.limits.share(REMEMBER), db, names: FxHashMap::default(), memo: FxHashMap::default(), free: FxHashMap::default(), env: vec![], steps: vec![], depth: 0, near: Default::default() };
+    let mut r = Run { held: 0, memory: db.limits.share(REMEMBER), db, names: FxHashMap::default(), memo: FxHashMap::default(), free: FxHashMap::default(), speaks: FxHashMap::default(), own: FxHashMap::default(), env: vec![], steps: vec![], depth: 0, near: Default::default() };
     // Definitions as `run` leaves them.
     let made: Vec<Found> = p.define.iter().enumerate().map(|(i, d)| Ok(run(&Plan { define: p.define[..=i].to_vec(), find: vec![("it".into(), Set::Name(d.0.clone()))], keep: None }, db)?.found())).collect::<Result<_>>()?;
     for (d, f) in p.define.iter().zip(made) { r.names.insert(&d.0, f); }

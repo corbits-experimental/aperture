@@ -940,6 +940,11 @@ impl Parser<'_> {
             return Ok(if (w == "true") == (op == Op::Eq) { c } else { C { at: c.at, x: CondX::Not(c.into()) } });
         }
         let b = self.expr()?;
+        // `x.function = f`: the same thing, not only one of the same name.
+        if let (ExprX::Prop { of, word, rev: None }, ExprX::Set(s), Op::Eq | Op::Ne) = (&a.x, &b.x, op) && self.w.around(word) {
+            let c = C { at: end(self), x: CondX::Is(S { at: a.at, x: SetX::Around(of.clone().into(), word.clone()) }, How::Same, s.clone()) };
+            return Ok(if op == Op::Eq { c } else { C { at: c.at, x: CondX::Not(c.into()) } });
+        }
         for e in [&a, &b] { if let ExprX::Set(s) = &e.x { let path = matches!(&if std::ptr::eq(e, &a) { &b } else { &a }.x, ExprX::Prop { word, .. } if matches!(word.as_str(), "path" | "file" | "directory")); return Err(wrong(e.at, "this is a thing, not a value; compare one of its properties").or(format!("{}.{}", self.text(s.at), if path { "path" } else { "name" }))); } }
         let value = |e: &E| matches!(e.x, ExprX::Number(_) | ExprX::Text(_));
         if value(&a) && value(&b) { return Err(wrong(end(self), "this compares two values, not anything that was found")); }

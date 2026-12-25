@@ -188,6 +188,11 @@ fn patterns_find_code_by_example() {
     // Bodies, macros, and types that are left out.
     let rs2 = "impl<T> Wire for Disk {\n  fn go(&self) {} }\nfn a() {\n  matches!(x.kind(), A::B | C);\n  matches!(x, y,);\n  parse::<u8>(s);\n  match a {\n    1 => 2, _ => 3 }\n  vec![f(1); 3];\n  assert!(ok);\n  let v: Vec<u8> = g();\n}\n";
     for (p, want) in [("matches!($A, $B)", &[4, 5][..]), ("matches!($A)", &[]), ("impl Wire for $U { $$$ }", &[1]), ("impl $T for $U { $$$ }", &[1]), ("parse($$$)", &[6]), ("match $X { $$$ }", &[7]), ("vec![$X; 3]", &[9]), ("assert!($X, $$$)", &[10]), ("let $V = g();", &[11]), ("fn $F($$$) { $$$ }", &[2, 3])] { check("rs", rs2, p, want); }
+    // How a text is quoted and whether a step is optional does not matter,
+    // unless the pattern asks for it.
+    let ts3 = "s.on('abort', f);\ns.on(\"abort\", f);\ns?.on('abort', f);\ns.on('about', f);\ncall?.(1);\ns!.off(s);\nt.off(s);\n";
+    for (p, want) in [("$S.on(\"abort\", $F)", &[1, 2, 3][..]), ("$S.on('abort', $F)", &[1, 2, 3]), ("$S?.on($$$)", &[3]), ("call($$$)", &[5]), ("$S.off($S)", &[6])] { check("ts", ts3, p, want); }
+    check("rs", "fn a() { f('a'); f(\"a\"); }\n", "f(\"a\")", &[1]);
     let ts2 = "switch (a) {\n case 1: f(); break\n default: g() }\nspeaking<string>('a')\nspeaking('b')\nconst x: number = h()\nclass K { switch(a) { return 1 } }\ninterface I { a: string; b(): void }\n";
     for (p, want) in [("switch ($A) { $$$ }", &[1][..]), ("speaking($$$)", &[4, 5]), ("speaking<$T>($$$)", &[4]), ("const $X = h()", &[6]), ("interface $I { $$$ }", &[8]), ("class $K { $$$ }", &[7])] { check("ts", ts2, p, want); }
     let go2 = "package p\ntype S struct {\n\ta int }\nfunc f() {\n\tswitch x {\n\tcase 1: g()\n\t}\n}\ntype I interface {\n\tM() }\n";
