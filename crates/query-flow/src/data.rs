@@ -31,7 +31,7 @@ impl Supplier for Data {
         links!("data anyhow", |i, w| w.next(i).iter().map(|x| (x.0, true)).collect());
         add!("data guess", "step", |i, w| w.guessed(i));
         add!("data at", "step", |i, w| w.state(i).map(|x| (w.spot(x.file, x.place), true)).into_iter().collect());
-        add!("data into", "thing", |i, w| w.takes(i));
+        add!("data into", "thing", |i, w| w.takes(i).to_vec());
         add!("data covers", "thing", |i, w| w.covers(i));
     }
 }
@@ -100,7 +100,7 @@ pub(crate) struct Book { /// Facts of a function that a call and the one before 
     kinds: Vec<Kind>, kind_ids: FxHashMap<Kind, u32>, /// Where each step goes on: the search and the paths that are shown go
     /// the same ways.
     next: FxHashMap<u32, Arc<[(u32, bool)]>>, spots: FxHashMap<(u32, u32), u32>, states: FxHashMap<u32, State>, /// How many there were when this search began, and if it found too many.
-    before: usize, full: bool, /// Some code that a search starts from is not followed.
+    takes: FxHashMap<u32, Arc<[(u32, bool)]>>, before: usize, full: bool, /// Some code that a search starts from is not followed.
     unread: bool, /// By place and object, the guesses it took to get there.
     ids: FxHashMap<State, u32>, /// Each step: its number, the guesses, and the next one that differs
     /// from it only by these.
@@ -257,7 +257,14 @@ impl<'a> Walk<'a> {
     /// A path to a function or a call ends in what it is given, one to other
     /// code in the value of this. That a name in it holds the value somewhere
     /// is not enough: `q.a` does not use what is in `q.b`.
-    fn takes(&self, i: u32) -> Vec<(u32, bool)> {
+    fn takes(&self, i: u32) -> Arc<[(u32, bool)]> {
+        // Asked again for each start.
+        if let Some(v) = self.book.borrow().takes.get(&i) { return v.clone(); }
+        let v: Arc<[_]> = self.takes_new(i).into();
+        self.book.borrow_mut().takes.insert(i, v.clone());
+        v
+    }
+    fn takes_new(&self, i: u32) -> Vec<(u32, bool)> {
         if self.is_function(i) {
             let Some((file, f, k)) = self.function(i) else { return vec![] };
             return f.flow.functions[k as usize].parameters.iter().filter(|p| p.place != NONE && p.position != Position::Receiver).map(|p| (self.spot(file, p.place), true)).collect();

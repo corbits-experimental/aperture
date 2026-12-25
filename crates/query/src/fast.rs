@@ -107,6 +107,8 @@ fn toward(c: Cond, x: &str) -> Cond {
             Set::Reach { of, rel, back, start, avoid: None } if me(&of) => Cond::In(x.into(), Set::Reach { of: Set::Var(a).into(), rel, back: !back, start, avoid: None }.into()),
             s => Cond::In(a, s.into()),
         },
+        // For all of `x` at once, not for one after the other.
+        Cond::Some(s) if matches!(&*s, Set::Linked { set, within: Some(_), least: 1, .. } if me(set)) => { let Set::Linked { rel, back, within: Some(to), .. } = *s else { unreachable!() }; Cond::Link { var: x.into(), rel, back, to } }
         Cond::Link { var, rel, back, to } if var != x && me(&to) => Cond::Link { var: x.into(), rel, back: !back, to: Set::Var(var).into() },
         Cond::Compare(a, op, b) if a.0 != x && b.0 == x => Cond::Compare(b, op.turned(), a),
         Cond::Not(c) => Cond::Not(toward(*c, x).into()),
