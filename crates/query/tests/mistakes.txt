@@ -193,7 +193,7 @@ find `fetch($$$)` where reached by "main"
 ---
 where "main" calls+ x
                     ^ `calls` needs something of the project, and this is code
-try: x in "main"
+try: "main" calls+ x.function
 
 The whole query, as it is written here:
 find `fetch($$$)` x
@@ -521,14 +521,11 @@ find callers of "chargeCard" where not is_test and file.path != "src/main.ts"
 
 find callers of "chargeCard" where not is_test and file.path != "src/main.ts"
                                        ^^^^^^^ say of which thing, by its name
-
-find callers of "chargeCard" where not is_test and file.path != "src/main.ts"
-                                                   ^^^^ `file of` is said with `in`: files g where … in g
 try:
 find anything g
 where g calls "chargeCard"
   and not g.is_test
-  and (files f where g in f).path != "src/main.ts"
+  and g.file.path != "src/main.ts"
 
 
 find functions f where calls "save" in "src/db/repository.ts" and not is_test
@@ -724,7 +721,7 @@ find functions group by name having count >= 2 show name, count(file of it)
 ---
 show f.name, count(files g where f in g)
                    ^^^^^^^^^^^^^^^^^^^^ in a group, only things named in `find` can be counted
-try: find …, files g where f in g x   and then   count(x)
+try: find …, files g   with its condition after `where`, and then   count(g)
 
 The whole query, as it is written here:
 find functions f
@@ -756,7 +753,7 @@ try: "certain" for a symbol or file of this name
 find types where text like "*id*" show name
 ---
 where t.text like "*id*"
-      ^^^^^^ `text` is known of a comment, code, a loop, a branch, a try, a call or a parameter, not of a type, which has name, qname, path, file, directory, language, line, kind, reexported, exported, is_test, lines, signature
+      ^^^^^^ `text` is known of a comment, code, a loop, a branch, a try, a call or a parameter, not of a type, which has name, qname, path, file, directory, language, function, line, kind, reexported, exported, is_test, lines, signature
 
 The whole query, as it is written here:
 find types t
@@ -786,3 +783,98 @@ where x.function in "src/db"
 where x.function in "src/db"
                  ^^ a thing is in a place, not its `function`
 try: x in "src/db"
+
+
+find types t where t.implements "Repository" and not tests calls+ t
+---
+find types t where t.implements "Repository" and not tests calls+ t
+                     ^^^^^^^^^^ a verb stands by itself, without a dot: `f implements …`
+try:
+find types t
+where t implements "Repository"
+  and not tests calls+ t
+
+
+find directories a, b where a.imports b and b.imports a
+---
+find directories a, b where a.imports b and b.imports a
+                              ^^^^^^^ a verb stands by itself, without a dot: `f imports …`
+try:
+find directories a, b
+where a imports b
+  and b imports a
+
+
+find types t where t in "src/models" and not (anything g where g.file != t.file and g uses t)
+---
+find types t where t in "src/models" and not (anything g where g.file != t.file and g uses t)
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ that there is one is `count(…) > 0`, and that there is none `count(…) = 0`
+try:
+find types t
+where t in "src/models"
+  and count(anything g where g.file != t.file and g uses t) = 0
+
+
+find functions f where f.exported group by f sort by count(anything g where g uses f) show f, count(anything g where g uses f)
+---
+find functions f where f.exported group by f sort by count(anything g where g uses f) show f, count(anything g where g uses f)
+                                           ^ each of these is a row already; leave out `group by`
+try:
+find functions f
+where f.exported
+sort by count(anything g where g uses f)
+show f, count(anything g where g uses f)
+
+
+find functions f where f calls+ f group by f having count >= 2 show f, count
+---
+find functions f where f calls+ f group by f having count >= 2 show f, count
+                                           ^ each of these is a row already; leave out `group by`
+try:
+find functions f
+where f calls+ f
+show f
+
+
+find functions f where f calls+ `fetch($$$)`
+---
+find functions f where f calls+ `fetch($$$)`
+                                ^^^^^^^^^^^^ `calls` needs something of the project, and this is code
+try: f calls+ (functions h where `fetch($$$)` in h)
+
+
+find comments c where c.text like "TODO"
+---
+find comments c where c.text like "TODO"
+                                  ^^^^^^ in `like` a `*` stands for any text; text as it is takes `=`
+try:
+find comments c
+where c.text like "*TODO*"
+
+
+find functions f where f calls "save" and execution path from entry to "save" avoiding "validate"
+---
+find functions f where f calls "save" and execution path from entry to "save" avoiding "validate"
+                                                                       ^^^^^^ an execution path needs code, a part, a call, a loop, a branch, a try, an entry or an exit, and this is a function, a type or a symbol
+try: `save($$$)`
+
+
+find people c where c.date > "90 days ago"
+---
+find people c where c.date > "90 days ago"
+                    ^^^^^^ `date` is known of a commit, not of a person, which has name
+try: find commits x   and then   x.date
+
+
+find code x where x.text like "JSON"
+---
+find code x where x.text like "JSON"
+     ^^^^ code is written as an example, in backticks
+try: find `JSON.parse($$$)` x
+
+
+find directories d, functions f where f in d group by d show d, count(functions g where g in d)
+---
+find directories d, functions f where f in d group by d show d, count(functions g where g in d)
+                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^ in a group, only things named in `find` can be counted
+try: find …, functions g   with its condition after `where`, and then   count(g)

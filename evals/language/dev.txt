@@ -1,0 +1,223 @@
+# Questions about the shop (`crates/query/tests/shop`), each with a query that
+# answers it. The language was shaped with these.
+
+@ Find the functions named `parseConfig`.
+find functions f
+where f.name = "parseConfig"
+
+@ List the exported functions in `src/api`.
+find functions f
+where f.exported
+  and f in "src/api"
+
+@ Which files import `src/db/client.ts`?
+find files f
+where f imports "src/db/client.ts"
+
+@ Who directly calls the function `chargeCard`?
+find anything g
+where g calls "chargeCard"
+
+@ Show the TODO comments in `src/billing`.
+find comments c
+where c.text like "*TODO*"
+  and c in "src/billing"
+
+@ Find every place that calls `JSON.parse`, except in test files.
+find `JSON.parse($$$)` x
+where not x.is_test
+
+@ What are the 20 most complex functions longer than 50 lines?
+find functions f
+where f.lines > 50
+sort by f.complexity
+limit 20
+show f.name, f.complexity
+
+@ Which exported functions does nothing use?
+find functions f
+where f.exported
+  and nothing uses f
+
+@ Which ten directories contain the most functions?
+find functions f
+group by f.directory
+sort by count
+limit 10
+show f.directory, count
+
+@ Which functions take more than 5 parameters and are called from at least 10 different functions?
+find functions f
+where f.parameters > 5
+  and count(anything g where g calls f) >= 10
+
+@ Which types implement `Repository` but are reached by no test?
+find types t
+where t implements "Repository"
+  and not tests calls+ t
+
+@ Find calls to `JSON.parse` that are not inside a `try`.
+find `JSON.parse($$$)` x
+where not x in tries
+
+@ Which functions in `src/db` can `handlePayment` end up calling, directly or through other functions?
+find functions f
+where f in "src/db"
+  and "handlePayment" calls+ f
+
+@ Which files in `src/ui` depend on anything in `src/db`, directly or through other files?
+find files f
+where f in "src/ui"
+  and f imports+ "src/db"
+
+@ Which functions changed since `main` does no test reach?
+find functions f
+where f changed since "main"
+  and not tests calls+ f
+
+@ Whose signature changed since `main`, and which callers of those functions are in files that did not change since `main`?
+find functions f, anything c
+where c calls f
+  and f.signature changed since "main"
+  and not (files g where c in g) changed since "main"
+
+@ Who changed `src/auth` in the last 90 days, and how many commits did each person make there?
+find commits c
+where c touches "src/auth"
+  and c.date >= "90 days ago"
+group by c.author
+
+@ Which files were touched by five or more bug-fix commits since 2026-01-01? Most first.
+find files f
+where count(commits c where c touches f and c.is_fix and c.date >= "330 days ago") >= 5
+show f, count(commits c where c touches f and c.is_fix and c.date >= "330 days ago")
+
+@ Request handlers are the functions passed as second argument to `router.<anything>(path, handler)`. Find `fetch(...)` calls inside a loop, in any function that a handler reaches (or is).
+define handlers = $H of `router.$_($_, $H)`
+find `fetch($$$)` x
+where x in loops
+  and x in (functions f where f in handlers or handlers calls+ f)
+
+@ Find pairs of functions that have the same shape but live in different directories. List each pair once.
+find functions a, b
+where a.shape = b.shape
+  and a.directory < b.directory
+
+@ Which pairs of directories import each other?
+find directories a, b
+where a imports b
+  and b imports a
+  and a.path < b.path
+
+@ For each exported function in `src/api`, how many different functions outside `src/api` call it? Include those with zero.
+find functions f
+where f.exported
+  and f in "src/api"
+show f.name, count(anything g where g calls f and not g in "src/api")
+
+@ Which functions are above complexity 15 now but were at 15 or below at `main`?
+find functions f
+where f.complexity > 15
+  and f.complexity at "main" <= 15
+
+@ Which functions can end up calling themselves through at least one other function?
+find functions f
+where (functions g where g != f and f calls+ g) calls+ f
+
+@ Can a request query parameter (`req.query.<name>`) reach the first argument of `db.query(...)` without passing through `escape(...)`? Show the paths.
+find data path from `req.query.$_` to $SQL of `db.query($SQL, $$$)` avoiding `escape($$$)`
+
+@ Find `<lock>.lock()` calls where some path to the end of the function never calls `unlock()` on the same lock.
+find `$L.lock()` x
+where execution path from x to exit avoiding `$L.unlock()`
+
+@ Find results of `findUser(...)` that are dereferenced (`x.member`) on some path without a check of x against null first.
+find `$X = findUser($$$)` c
+where execution path from c to `$X.$_` avoiding `$X == null`
+
+@ Does any environment variable (`process.env.<NAME>`) flow into a `logger.<method>(...)` argument, in functions changed since `main`? Show the path.
+find data path from `process.env.$_` to $A of `logger.$_($A)`
+new since "main"
+
+@ Which flows from `req.body` into `exec(command)` exist now but did not at `main`?
+find data path from `req.body` to $C of `exec($C, $$$)`
+new since "main"
+
+@ Find functions where, on some path, `fetch(...)` may run between `db.begin()` and `db.commit()`: either directly or inside a function called there. Show the owner, riskiest first.
+find `db.begin()` b, `db.commit()` c
+where execution path from b to `fetch($$$)` avoiding c
+
+@ Which types in `src/models` are used by nothing outside their own file?
+find types t
+where t in "src/models"
+  and count(anything g where g uses t and g.file != t.file) = 0
+
+@ Find comments that mention `hack` inside functions with complexity over 20.
+find comments c
+where c.text like "*hack*"
+  and c in (functions f where f.complexity > 20)
+
+@ Which files import both `src/db/client.ts` and `src/cache/client.ts`?
+find files f
+where f imports "src/db/client.ts"
+  and f imports "src/cache/client.ts"
+
+@ For each directory, how many exported functions are reached by no test? Most first.
+find functions f
+where f.exported
+  and not tests calls+ f
+group by f.directory
+sort by count
+
+@ Which functions in `src/api` are called, but only by tests?
+find functions f
+where f in "src/api"
+  and not f.is_test
+  and anything calls f
+  and count(anything h where h calls f and not h.is_test) = 0
+
+@ Who made more than 10 commits to `src/payments` since 2026-06-01, but owns no file there?
+find people p
+where count(commits c where c.author = p.name and c.date >= "200 days ago" and c touches "src/payments") > 10
+  and count(files f where f in "src/payments" and f.owner = p.name) = 0
+
+@ Find `await <x>.save()` inside a loop, outside test files.
+find `await $X.save()` x
+where x in loops
+  and not x.is_test
+
+@ Which functions can reach both a `db.query(...)` call and a `fetch(...)` call, directly or through other functions?
+find functions f
+where f calls+ (functions g where `db.query($$$)` in g)
+  and f calls+ (functions g where `fetch($$$)` in g)
+
+@ For exported functions changed since `v2.0`, how many different files use each one? Include zero, most used first.
+find functions f
+where f.exported
+  and f changed since "v2.0"
+sort by count(files g where g uses f), f.name asc
+show f.name, count(files g where g uses f)
+
+@ Which functions could `main` reach at `v1.0` that it cannot reach now?
+find functions f
+where "main" calls+ f
+gone since "v1.0"
+
+@ Can a parameter of an exported function reach the first argument of `fs.readFile(...)` without going through `path.basename(...)`? Show the path.
+find data path from (parameters p where p in (functions f where f.exported)) to $P of `fs.readFile($P, $$$)` avoiding `path.basename($$$)`
+
+@ Find `h = openFile(...)` where some path to the end of the function never calls `close()` on the same `h`.
+find `$H = openFile($$$)` x
+where execution path from x to exit avoiding `$H.close($$$)`
+
+@ Find `save(x)` calls that some path from the start of the function reaches without first calling `validate(x)` on the same `x`.
+find `save($X)` s
+where execution path from entry to s avoiding `validate($X)`
+
+@ Find calls to functions named `legacy*` made from functions that were added since `main`.
+find calls c
+where c.name like "legacy*"
+  and c in (functions f where f added since "main")
+
+@ Does any `process.env.<NAME>` value reach the argument of `res.send(...)` in a different file, where the function holding the `res.send` changed since `main`? Show the path and the owner of the receiving file.
+find data path from `process.env.$NAME` to $X of `res.send($X)`

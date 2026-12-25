@@ -1,0 +1,92 @@
+# More questions about the shop, in everyday words. Never tune the language or
+# its page with these: only their total counts.
+
+@ Which functions are more than 15 lines long?
+find functions f where f.lines > 15
+
+@ Who calls `record`?
+find anything g where g calls "record"
+
+@ What does `handlePayment` call directly?
+find functions g where "handlePayment" calls g
+
+@ List all interfaces.
+find types t where t.kind = "interface"
+
+@ Show me every `fetch` call in the server code (src/server).
+find `fetch($$$)` x where x in "src/server"
+
+@ Which files don't import anything?
+find files f where f imports nothing
+
+@ Which three files have the most lines?
+find files f sort by f.lines limit 3
+
+@ Are there functions nobody calls and that aren't exported?
+find functions f where nothing calls f and not f.exported
+
+@ Which functions take two or more parameters?
+find functions f where f.parameters >= 2
+
+@ How many functions does each file in src/db have?
+find functions f where f in "src/db" group by f.file show f.file, count
+
+@ Which classes implement Repository?
+find types t where t implements "Repository"
+
+@ If I change `writeRow`, what could be affected, however far away?
+find functions f where f calls+ "writeRow"
+
+@ How does `main` get to `writeRow`? Show the chain of calls.
+find call path from "main" to "writeRow"
+
+@ Which functions were added since main?
+find functions f where f added since "main"
+
+@ Which functions existed at v2.0 but are gone today?
+find functions f gone since "v2.0"
+
+@ Find `while (true)` loops.
+find `while (true) { $$$ }` x
+
+@ Which methods are called `save`?
+find functions f where f.name = "save"
+
+@ Which files are never imported by any other file?
+find files f where nothing imports f
+
+@ Which commits were bug fixes?
+find commits c where c.is_fix
+
+@ Who has made the most commits?
+find commits c group by c.author sort by count show c.author, count
+
+@ Which functions call `fetch` but contain no `try`?
+find functions f where `fetch($$$)` in f and not `try { $$$ } catch ($E) { $$$ }` in f
+
+@ Which functions both write to the database through `db.query` and call `fetch` themselves?
+find functions f where `db.query($$$)` in f and `fetch($$$)` in f
+
+@ Which test files use something from src/api?
+find files f where f.is_test and f uses "src/api"
+
+@ Which functions in src/db does the server code (src/server) end up calling, directly or not?
+find functions f where f in "src/db" and "src/server" calls+ f
+
+@ Can what comes in as `req.body` end up in a call of `db.query`?
+find data path from `req.body` to `db.query($$$)`
+
+@ Which functions got longer since v1.0?
+find functions f where f.lines at "v1.0" < f.lines
+
+@ Which files changed since main but have no commits by `ann`?
+find files f where f changed since "main" and not (commits c where c.author like "*ann*") touches f
+
+@ Which functions do tests call directly?
+find functions f where tests calls f
+
+@ Which pairs of different functions have the same name?
+find functions f, g where f.name = g.name and f.path < g.path
+
+@ Which functions are called from more than one file?
+find functions f where count(files g where g calls f) > 1

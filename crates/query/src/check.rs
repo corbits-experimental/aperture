@@ -10,7 +10,8 @@ use crate::words::{Chain, Prop, Sort, Type, Verb, Words, proper, spelled};
 pub enum Col {
     /// The thing in this position of a row.
     Thing(usize),
-    Prop { of: usize, from: Vec<Source>, sort: Sort },
+    /// Of the thing itself, or of what `via` leads to from it.
+    Prop { of: usize, via: Vec<Source>, from: Vec<Source>, sort: Sort },
     Count(Set), List(Set),
     /// How many rows a group has, how many different things in one position,
     /// or a number added up or at its greatest.
@@ -87,6 +88,8 @@ pub fn check(q: &Query, src: &str, w: &Words, now: i64) -> Result<Checked, Vec<P
     Ok(Checked { plan, items, group, having, sort, limit: q.limit, show, at: q.at.clone(), new: q.new.clone(), gone: q.gone.clone(), way: c.way, named: c.named })
 }
 
+/// What `x.function` and `x.file` give, and what leads there.
+fn around(w: &str) -> (Type, &'static str) { if w == "file" { ("file", "aroundfile") } else { ("function", "aroundfunction") } }
 /// Where `$hole` of `code` is written.
 fn held(code: &str, of: &str, hole: &str) -> Source { Source { rel: "held".into(), key: 3, col: 4, with: vec![(0, Val::text(code)), (1, Val::text(of)), (2, Val::text(hole))] } }
 /// Every `$X` that is known of a thing in this set.
@@ -170,6 +173,11 @@ impl Check<'_> {
                 if !there.contains(h) { return Err(wrong(s.at, format!("the code has no part `${h}`{}", if there.is_empty() { String::new() } else { format!("; it has {}", there.iter().map(|x| format!("${x}")).collect::<Vec<_>>().join(", ")) }))); }
                 (self.tied(Set::from("part", vec![(0, Test::Is(Val::text(c))), (1, Test::Is(Val::text(h)))], 2), c, h, s.at)?, vec!["part", "code"])
             }
+            SetX::Around(of, w) => {
+                let (x, t) = self.set(of)?;
+                if t == ["directory"] || t.iter().any(|t| ["commit", "person"].contains(t)) { return Err(wrong(s.at, format!("{} stands in no {w}", a(&t)))); }
+                (x.step(around(w).1), vec![around(w).0])
+            }
             SetX::Or(v) => {
                 let (mut out, mut t) = self.set(&v[0])?;
                 // What a definition through itself holds is known from here on.
@@ -200,7 +208,7 @@ impl Check<'_> {
     /// How the path goes, the things in `to` that end one, and their types.
     fn path(&mut self, along: Along, from: &S, to: &S, avoid: Option<&S>, at: At) -> P<(Way, Set, Vec<Type>)> {
         let Some(way) = self.w.along.iter().find(|a| a.word == along.word()) else { return Err(self.later(along.word(), at)) };
-        let mut one = |s: &S| -> P<(Set, Vec<Type>)> { let (x, t) = self.set(s)?; self.fit(x, &t, way.of, s.at, &format!("{} {} path", if along.word().starts_with('e') { "an" } else { "a" }, along.word())) };
+        let mut one = |s: &S| -> P<(Set, Vec<Type>)> { let (x, t) = self.set(s)?; self.fit(x, &t, way.of, s.at, &format!("{} {} path", if along.word().starts_with('e') { "an" } else { "a" }, along.word())).map_err(|e| match &s.x { SetX::Text(n) if way.of.contains(&"code") && e.instead.is_none() => e.or(format!("`{}`", if n.contains('(') { n.clone() } else { format!("{n}($$$)") })), _ => e }) };
         let (a, (b, of)) = (one(from)?.0, one(to)?);
         let c = avoid.map(one).transpose()?.map(|c| c.0);
         let reach = |of: Set, rel: &str, start: bool, avoid: Option<Set>| Set::Reach { of: of.into(), rel: rel.into(), back: false, start, avoid: avoid.map(Box::new) };
@@ -304,6 +312,9 @@ impl Check<'_> {
         let some = |of: &dyn Fn(&Verb) -> &'static [Type]| self.w.kinds_of("anything").map(|k| k.1).filter(|k| all.iter().any(|n| !both(k, of(n)).is_empty())).unwrap_or_default();
         let (mut x, mut t) = if any_s { (None, some(&|v| v.of)) } else { let (x, t) = self.set(s)?; (Some(x), t) };
         let (y, u) = if any_o { (None, some(&|v| v.to)) } else { let (y, u) = self.set(o)?; (Some(y), u) };
+        // `calls "src/db"`: anything in it.
+        let place = |t: &[Type]| !t.is_empty() && t.iter().all(|t| ["file", "directory"].contains(t));
+        let (y, u) = match y { Some(y) if !many && place(&u) && all.iter().filter(|v| v.chain.is_none()).all(|v| both(&u, v.to).is_empty()) => (Some(y.link("inside", true)), vec!["function", "type", "symbol"]), y => (y, u) };
         // Code that names a function does what the function does.
         for h in self.w.holds.iter().filter(|h| t.contains(&h.of)).collect::<Vec<_>>() { x = x.map(|x| x.clone().or(x.step(h.rel))); merge(&mut t, &[h.gives]); }
         // See `Verb`: some are only for what surely is of their types.
@@ -333,6 +344,7 @@ impl Check<'_> {
             if !out.contains(&c) { out.push(c); }
         }
         match out.len() {
+            0 if u == ["code"] && many => Err(wrong(o.at, format!("`{w}` needs something of the project, and this is code")).or(if matches!(o.x, SetX::Word(_)) { format!("{} {w}+ {}.function", self.text(s.at), self.text(o.at)) } else { format!("{} {w}+ (functions h where {} in h)", self.text(s.at), self.text(o.at)) })),
             0 if u == ["code"] => Err(wrong(o.at, format!("`{w}` needs something of the project, and this is code")).or(if t == ["call"] { format!("find {} x", self.text(o.at)) } else { format!("{} in {}", self.text(o.at), self.text(s.at)) })),
             0 if !leads && many => Err(wrong(at, format!("`{w}` does not lead from one to the next, so there is no `{w}+`")).or(format!("{} {w} {}", self.text(s.at), self.text(o.at)))),
             0 => Err(why.unwrap_or_else(|| wrong(at, format!("`{w}` does not fit here")))), 1 => Ok(out.pop().unwrap()), _ => Ok(Cond::Or(out)),
@@ -407,7 +419,7 @@ impl Check<'_> {
             for p in &all { merge(&mut want, p.of); }
             let has: Vec<&str> = self.w.props.iter().filter(|p| !both(t, p.of).is_empty()).map(|p| proper(p.word)).collect();
             let e = wrong(at, format!("`{w}` is known of {}, not of {}, which has {}", a(&want), a(t), has.join(", ")));
-            return Err(if t.contains(&"code") && want.contains(&"function") { e.or(format!("find functions g where … in g   and then   g.{w}")) } else { e });
+            return Err(if t.contains(&"code") && want.contains(&"function") { e.or(format!("find functions g where … in g   and then   g.{w}")) } else if want.len() == 1 && let Some(k) = self.w.kinds.iter().find(|k| k.gives == want[0] && self.w.only(proper(k.word))) { e.or(format!("find {} x   and then   x.{w}", proper(k.word))) } else { e });
         };
         let mut from: Vec<Source> = vec![];
         for p in &here {
@@ -438,6 +450,12 @@ impl Check<'_> {
             let val = match (y_, sort) {
                 (ExprX::Prop { of: o, word: w, rev: r }, _) => {
                     // The other side must be one thing.
+                    if matches!(o.x, SetX::Around(..)) {
+                        let (s, t) = m.set(o)?;
+                        let id = m.fresh("(other");
+                        let (f, _) = m.prop(w, &t, r.as_deref(), y.at)?;
+                        return Ok(Cond::Some(s.filter(&id, Cond::Compare((id.clone(), f), op.turned(), (v, from))).into()));
+                    }
                     let (u, t) = { let (Set::Var(u), t) = m.set(o)? else { return Err(wrong(o.at, "only a named thing can stand on this side").or(format!("{} {} {}", m.text(y.at), op.turned().sign(), m.text(x.at)))) }; (u, t) };
                     let (f, s) = m.prop(w, &t, r.as_deref(), y.at)?;
                     let text = |s: Sort| matches!(s, Sort::Text | Sort::Path | Sort::Choice);
@@ -481,14 +499,17 @@ impl Check<'_> {
     fn col(&mut self, e: &E, grouped: bool) -> P<Col> {
         Ok(match &e.x {
             ExprX::Prop { of, word, rev } => {
-                let i = self.position(of)?;
-                let (from, sort) = self.prop(word, &self.scope[i].types.clone(), rev.as_deref(), e.at)?;
-                Col::Prop { of: i, from, sort }
+                let (mut base, mut via) = (of, vec![]);
+                while let SetX::Around(s, w) = &base.x { via.insert(0, Source::new(around(w).1, 1)); base = s; }
+                let i = self.position(base)?;
+                let types = if let SetX::Around(_, w) = &of.x { vec![around(w).0] } else { self.scope[i].types.clone() };
+                let (from, sort) = self.prop(word, &types, rev.as_deref(), e.at)?;
+                Col::Prop { of: i, via, from, sort }
             }
             ExprX::Count(None) => if grouped { Col::Rows } else { return Err(wrong(e.at, "`count` alone counts the rows of a group; how many there are in all is said with every answer").or("group by …   or   count(functions g where g calls f)")) },
             ExprX::Count(Some(s)) => {
                 if grouped && matches!(&s.x, SetX::Word(w) if self.w.kind(w).is_some() && self.var(w).is_none()) { return Err(wrong(s.at, "the rows of a group are `count`, and different things in it `count(f)`").or("count")); }
-                if grouped { return Ok(Col::Different(self.position(s).map_err(|_| wrong(s.at, "in a group, only things named in `find` can be counted").or(format!("find …, {} x   and then   count(x)", self.text(s.at))))?)); }
+                if grouped { return Ok(Col::Different(self.position(s).map_err(|e| { let e = wrong(e.at, "in a group, only things named in `find` can be counted"); if let SetX::Where { set, name: Some(n), .. } = &s.x { e.or(format!("find …, {} {n}   with its condition after `where`, and then   count({n})", self.text(set.at))) } else { e } })?)); }
                 self.own(s)?; Col::Count(self.set(s)?.0)
             }
             ExprX::Sum(x) | ExprX::Max(x) => {

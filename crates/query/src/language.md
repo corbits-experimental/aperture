@@ -17,7 +17,7 @@ Say what to find, give it a name, and speak of it by that name.
     at REV                                 ask an old version
     new since REV | gone since REV         only results that REV did not have | that are no longer there
 
-**Verbs** say what one thing does to another: `f calls g`. There is one for each relation, so turn the words round to ask from the other side.
+**Verbs** say what one thing does to another, without a dot: `f calls g`. There is one for each relation, so turn the words round to ask from the other side.
 
     f calls "save"         what calls it           "save" calls f         what it calls
     f calls+ "save"        through any number of steps, at least one; `+` works after `uses`, `imports` and `implements` too
@@ -26,9 +26,9 @@ Say what to find, give it a name, and speak of it by that name.
 **A CONDITION is**
 - a verb between two things, as above
 - `f in "src/api"` (a path), `f in g` (stands within it: a function in a file or type, code in a function, a file in a directory), `f in SET` (is one of these)
-- `f.lines > 100`, with `= != < <= > >=`, a number, "text", or another property such as `g.lines`; `f.name like "get*"` (capitals matter)
+- `f.lines > 100`, with `= != < <= > >=`, a number, "text", or another property such as `g.lines`; `f.name like "get*"`, `c.text like "*TODO*"` (`*` is any text; capitals matter)
 - `f.exported`: a yes/no property alone
-- `count(SET) >= 10`; a count that depends on `f` names it: `count(functions g where g calls f)`
+- `count(SET) >= 10`, and for "there is none" `count(SET) = 0`; a count that depends on `f` names it: `count(functions g where g calls f)`
 - `f changed since REV`, `f added since REV`, `f.signature changed since REV`, `f.complexity at REV < 5`
 - `f != g`: another thing, even if it has the same name
 - a PATH: there is one, as in `where data path from `req.body` to f`
@@ -54,7 +54,7 @@ REV is a branch, tag, commit or date in quotes: `f changed since "main"`, `since
 
 - Methods are functions: `f.name` is `save`, `f.qname` is `Cart.save`. `f.kind` is `function`, `method`, `constructor`, `class`, `interface`… `f.language` is `typescript`, `python`…
 - `anything g` is any function, type, other symbol, or file. Code outside functions belongs to its file, so files call and use things too: `count(anything g where g calls f)` counts such callers, `count(functions g where g calls f)` misses them. So "called only by tests" is `tests calls f and not (anything g where not g.is_test) calls f`. `files g where g calls f` counts all code in each file.
-- Members: `symbols s where s in "Cart"`. Around some code `x`: `x.function`, `x.file`, or `functions f where x in f`.
+- Members: `symbols s where s in "Cart"`. Anything `x` stands in `x.function` and `x.file`, and you can go on from there: `x.function.complexity > 20`, `not x.file.is_test`, `x.file changed since "main"`, `show x.function.owner`.
 - `calls+` leads into files, types and directories as a whole: `f calls+ "src/db"`.
 - People and commits: `c touches f` for either; `f.owner` is who changed it most, `c.author` who made a commit, `f.changes` how many commits touched it.
 - `changed` includes what was added. Neither an import nor a re-export is a use; `reexported` tells the latter.

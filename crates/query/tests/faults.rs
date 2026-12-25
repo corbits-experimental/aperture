@@ -139,6 +139,24 @@ fn a_bare_word_means_what_belongs_to_the_row() {
         assert!(e.contains(say), "{q}\n{e}");
     }
 }
+/// `x.function` is a thing, and has all that a function has.
+#[test]
+fn what_a_thing_stands_in_can_be_asked_further() {
+    asks("find `refuse($_)` x show x.function.lines, x.function.file.lines", &["1 7", "1 7"]);
+    asks("find comments c where c.function.name = \"failed\" show c.function.lines", &["4"]);
+    asks("find functions f where f.function.name = \"appFiles\" show f.name, f.function.name", &["walk appFiles"]);
+    asks("find `walk($_)` x where x.function.function.name = \"appFiles\" show x.line", &["4"]);
+    asks("find `refuse($_)` x where nothing calls x.function show x.line", &["4 possibly", "5 possibly"]);
+    asks("find `new Stream($_)` x where x.file imports \"src/wording.ts\" show x.line", &["5"]);
+    for q in ["find people p where p.function.lines > 1", "find directories d where d.file.lines > 1"] { let e = report(q, serde_json::json!({})).err().unwrap_or_else(|| panic!("{q}")).to_string(); assert!(e.contains("stands in no"), "{q}\n{e}"); }
+}
+/// Whoever calls anything in a file or directory calls the file or directory.
+#[test]
+fn a_place_can_be_called_and_used() {
+    asks("find anything g where g calls \"src/stream.ts\" show g.name", &["open"]);
+    asks("find functions f where f uses \"src/index.ts\" or f uses \"src/questions.ts\" show f.name", &["text"]);
+    asks("find functions f where f uses \"src/stream.ts\" show f.name", &["open"]);
+}
 /// A file takes its history along when it moves; a directory keeps its own.
 #[test]
 fn a_directory_was_touched_by_what_changed_in_it() {
@@ -204,4 +222,5 @@ fn moves_are_followed_between_versions() {
     assert_eq!(ask("find functions f gone since \"v1\" show f.name"), ["lost"]);
     assert_eq!(ask("find functions f new since \"v1\" show f.name"), ["fresh"]);
     assert_eq!(ask("find functions f where f.cognitive at \"v1\" < f.cognitive show f.name, f.cognitive at \"v1\""), ["long 3"]);
+    assert_eq!(ask("find functions f where f.lines at \"v1\" < f.lines show f.name, f.lines at \"v1\", f.lines"), ["long 6 7"]);
 }

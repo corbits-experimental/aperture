@@ -23,6 +23,10 @@ pub struct Kind { pub word: &'static str, pub gives: Type, pub set: Set }
 /// of these types: `files f where f uses g` counts all code in a file, but
 /// `anything f where f uses g` only the code outside its functions.
 pub struct Verb { pub word: &'static str, pub of: &'static [Type], pub to: &'static [Type], pub rel: &'static str, pub back: bool, pub chain: Option<Chain> }
+impl Words {
+    /// `x.WORD` is a thing too: what closest around `x` is one.
+    pub fn around(&self, w: &str) -> bool { matches!(w, "function" | "file") }
+}
 impl Verb { pub fn new(word: &'static str, of: &'static [Type], to: &'static [Type], rel: &'static str) -> Self { Verb { word, of, to, rel, back: false, chain: None } } }
 /// Links from thing to thing, `rel` or else those of the verb, and one more at
 /// the end of the object (`first`) or of the subject (`last`). Facts of such an

@@ -1,0 +1,67 @@
+"""bench.py SET [--url URL] [--tries N] [--guide FILE] [--show]: how well does a
+model write the query language after reading its page once?
+
+SET is `dev` or `held`. The model answers at an OpenAI-compatible URL, such as
+that of `llama-server -m MODEL.gguf -c 16384 -np 1 --jinja --port 8817`. Each
+query is run on the shop, and its rows are compared with those of the query in
+the file. A query that is refused goes back with its message, as an agent would
+see it, up to N tries. With --show (dev only), what went wrong."""
+import argparse, json, os, re, subprocess, sys, time, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+here = os.path.dirname(os.path.abspath(__file__))
+a = argparse.ArgumentParser()
+a.add_argument('set', choices=['dev', 'held']); a.add_argument('--url', default='http://127.0.0.1:8817'); a.add_argument('--tries', type=int, default=3)
+a.add_argument('--guide'); a.add_argument('--show', action='store_true'); a.add_argument('--project', required=True); a.add_argument('--think', action='store_true'); a.add_argument('--save'); a.add_argument('--at-once', type=int, default=1)
+a.add_argument('--bin', default=os.path.join(here, '../../target/release/aperture'))
+o = a.parse_args()
+if o.show and o.set == 'held': sys.exit('the held-out set only counts')
+def ask(q, *more):
+    p = subprocess.run([o.bin, '-C', o.project, '-n', '1000', '-f', 'json', 'ask', q, *more], capture_output=True, text=True, timeout=60)
+    if p.returncode: return None, (p.stderr or p.stdout).strip()
+    d = json.loads(p.stdout)['data']
+    return d, ''
+def rows(d):
+    """What was found, without how sure and without columns that were not asked for."""
+    n = len(d.get('columns', []))
+    out = set()
+    for r in d['rows']:
+        r = [x if isinstance(x, (str, int, float)) else json.dumps(x, sort_keys=True) for x in r]
+        out.add(tuple(str(x) for x in r))
+    return out
+def same(got, want, wanted):
+    """The same things: each row of one holds the first cell of one of the other."""
+    g, w = rows(got), rows(want)
+    if g == w: return True
+    if len(g) != len(w): return False
+    pairs = re.search(r'find \w+ \w+, ', wanted) is not None
+    key = (lambda r: frozenset(r[:2])) if pairs else (lambda r: r[0])
+    if {key(r) for r in g} == {key(r) for r in w}: return True
+    return all(any(set(x) & set(y) - {'yes', 'possibly', 'likely'} for y in w) for x in g)
+guide = open(o.guide).read() if o.guide else subprocess.run([o.bin, '-C', o.project, 'ask'], capture_output=True, text=True).stdout
+system = 'You write queries in the query language that this page describes. Answer with one query in a code block and nothing else.\n\n' + guide
+def model(messages):
+    b = json.dumps({'messages': messages, 'temperature': 0, 'max_tokens': 6000 if o.think else 250, 'cache_prompt': True, 'chat_template_kwargs': {'enable_thinking': o.think}}).encode()
+    r = urllib.request.urlopen(urllib.request.Request(o.url + '/v1/chat/completions', b, {'Content-Type': 'application/json'}), timeout=600)
+    return json.load(r)['choices'][0]['message']['content'] or ''
+def query(t):
+    m = re.findall(r'```[a-z]*\n(.*?)\n\s*```', t, re.S)
+    return (m[-1] if m else t).strip()
+def one(c):
+    q, ref = c
+    want, e = ask(ref)
+    if want is None: return q, 'reference refused', [ref, e]
+    talk, log = [{'role': 'system', 'content': system}, {'role': 'user', 'content': q}], []
+    for n in range(o.tries):
+        t = model(talk); x = query(t); got, e = ask(x); log += [x, e]
+        if got is not None: return q, (n + 1 if same(got, want, ref) else 'other rows'), log + ([] if same(got, want, ref) else ['want ' + ref, f"{len(rows(got))} rows, not {len(rows(want))}"])
+        talk += [{'role': 'assistant', 'content': t}, {'role': 'user', 'content': e + '\n\nWrite the whole query again.'}]
+    return q, 'refused', log
+cases = [tuple(x.strip().split('\n', 1)) for x in open(os.path.join(here, o.set + '.txt')).read().split('\n@ ')[1:]]
+t = time.time()
+with ThreadPoolExecutor(o.at_once) as ex: done = list(ex.map(one, cases))
+n = len(done); first = sum(d[1] == 1 for d in done); right = sum(isinstance(d[1], int) for d in done)
+print(f"{o.set}: right at once {first}/{n} ({first / n:.0%}), after messages {right}/{n} ({right / n:.0%}), other rows {sum(d[1] == 'other rows' for d in done)}, still refused {sum(d[1] == 'refused' for d in done)}, bad reference {sum(d[1] == 'reference refused' for d in done)}; {time.time() - t:.0f} s")
+if o.show:
+    for q, r, log in done:
+        if r != 1: print(f"\n=== {r}: {q}\n" + '\n--\n'.join(l for l in log if l))
+if o.save: json.dump(done, open(o.save, 'w'), indent=1)

@@ -161,8 +161,10 @@ fn values(q: &Checked, w: &dyn World, cols: &[&Col], rows: &Rows, paths: &mut Op
         let mut k = 0;
         cols.iter().map(|c| Ok(match c {
             Col::Thing(i) => { let t = w.thing(r[*i]); json!(if t.place.is_empty() || t.place == t.label { t.label } else { format!("{} {}", t.label, t.place) }) }
-            Col::Prop { of, from, sort } => {
-                let v = fast::values(db, from, r[*of])?;
+            Col::Prop { of, via, from, sort } => {
+                let mut at = Some(r[*of]);
+                for s in via { at = match at { Some(i) => fast::values(db, std::slice::from_ref(s), i)?.into_iter().find_map(|v| if let Val::Id(i) = v.0 { Some(i) } else { None }), None => None }; }
+                let v = match at { Some(i) => fast::values(db, from, i)?, None => vec![] };
                 let show = |v: &Val| match (v, sort) { (Val::Int(i), Sort::YesNo) => json!(*i != 0), (Val::Int(i), Sort::Date) => json!(date(*i)), (Val::Int(i), _) => json!(i), (Val::Text(t), _) => json!(t.to_string()), (Val::Id(i), _) => json!(w.thing(*i).label) };
                 match v.as_slice() { [] => Value::Null, [x] => show(&x.0), v => { let mut v: Vec<Value> = v.iter().map(|x| show(&x.0)).collect(); v.sort_by(compare); json!(v.iter().map(|v| v.as_str().map_or(v.to_string(), str::to_string)).collect::<Vec<_>>().join(", ")) } }
             }

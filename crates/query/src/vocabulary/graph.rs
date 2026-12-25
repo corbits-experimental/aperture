@@ -36,9 +36,9 @@ impl Supplier for Symbols {
             props: vec![
                 prop("name", ALL, Sort::Text, "things", 2), prop("qname", ALL, Sort::Text, "things", 3), prop("path", &["function", "type", "symbol", "file", "directory", "comment"], Sort::Path, "things", 4),
                 prop("file", &["function", "type", "symbol", "file", "comment"], Sort::Path, "things", 4), prop("directory", &["function", "type", "symbol", "file", "comment", "directory"], Sort::Path, "things", 5), prop("language", &["function", "type", "symbol", "file", "comment"], Sort::Choice, "things", 6),
-                prop("line", &["function", "type", "symbol", "comment"], Sort::Number, "things", 10), prop("kind", ALL, Sort::Choice, "things", 12), prop("reexported", &["function", "type", "symbol"], Sort::YesNo, "reexported", 1), prop("body", &["function"], Sort::Text, "bodies", 1),
+                prop("function", &["function", "type", "symbol", "comment"], Sort::Text, "enclosing", 1), prop("line", &["function", "type", "symbol", "comment"], Sort::Number, "things", 10), prop("kind", ALL, Sort::Choice, "things", 12), prop("reexported", &["function", "type", "symbol"], Sort::YesNo, "reexported", 1), prop("body", &["function"], Sort::Text, "bodies", 1),
                 old(prop("exported|public|is_exported", &["function", "type", "symbol"], Sort::YesNo, "things", 7), "exported"), prop("is_test|test", &["function", "type", "symbol", "file", "comment"], Sort::YesNo, "things", 9),
-                prop("lines", CODE, Sort::Number, "things", 11), prop("text", &["comment"], Sort::Text, "texts", 1), prop("shape", &["function"], Sort::Number, "shapes", 1),
+                old(prop("lines", CODE, Sort::Number, "things", 11), "lines"), prop("text", &["comment"], Sort::Text, "texts", 1), prop("shape", &["function"], Sort::Number, "shapes", 1),
                 old(prop("signature", &["function", "type", "symbol"], Sort::Text, "signatures", 1), "signature"),
                 measure("complexity", "complexity", true), measure("cognitive", "cognitive", true), measure("nesting", "nesting", true), measure("parameters", "parameters", true),
             ],
@@ -94,6 +94,41 @@ impl Supplier for Symbols {
             direct.chain(apart).filter(|j| g.at(*j).kind == NodeKind::Symbol).map(move |j| (j as u32, i as u32))
         })))));
         db.add(Inside(s));
+        db.add(Closest(s, true));
+        db.add(Closest(s, false));
+        db.add(Told::new("enclosing", &["thing", "function"], n, move |i, ask, take| {
+            node(i)?;
+            let f = g.at(closest(s, i, true)? as usize);
+            take(&[Val::Id(i), ask.text(1, if f.qname().is_empty() { f.name() } else { f.qname() })?]);
+            Some(())
+        }));
+    }
+}
+
+/// The function, or the file, that `i` stands in.
+fn closest(s: &Setting, i: u32, function: bool) -> Option<u32> {
+    let (f, span) = s.at(i)?;
+    if !function { return Some(f); }
+    if i == f { return None; }
+    let g = &s.graph;
+    s.around.all(g.at(f as usize).path(), span, false).into_iter().filter(|o| *o != i && callable(&g.at(*o as usize))).min_by_key(|o| s.at(*o).map_or(u32::MAX, |x| x.1.end - x.1.start))
+}
+/// `aroundfunction(thing, function)` and `aroundfile(thing, file)`.
+struct Closest<'a>(&'a Setting<'a>, bool);
+impl Relation for Closest<'_> {
+    fn name(&self) -> &str { if self.1 { "aroundfunction" } else { "aroundfile" } }
+    fn columns(&self) -> &[&'static str] { &["thing", "around"] }
+    fn cost(&self, known: &[bool]) -> Option<f64> { match known { [true, _] => Some(1.0), [_, true] => Some(60.0), _ => None } }
+    fn rows(&self, known: &[Option<Val>], _: &[bool], take: Take) -> Result<()> {
+        let s = self.0;
+        match (&known[0], &known[1]) {
+            (Some(Val::Id(i)), o) => if let Some(x) = closest(s, *i, self.1).map(Val::Id) && o.as_ref().is_none_or(|o| *o == x) { take(&[Val::Id(*i), x], true); },
+            (None, Some(Val::Id(o))) => if let Some((f, _)) = s.at(*o) {
+                for i in s.nodes_in(f).into_iter().chain(s.made_in(f).into_iter().map(|x| x.0)).collect::<Vec<_>>() { if closest(s, i, self.1) == Some(*o) { take(&[Val::Id(i), Val::Id(*o)], true); } }
+            },
+            _ => {}
+        }
+        Ok(())
     }
 }
 

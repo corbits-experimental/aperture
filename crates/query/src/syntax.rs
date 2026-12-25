@@ -27,6 +27,8 @@ pub enum SetX {
     Word(String), Text(String), Code(String),
     /// `$X of CODE`.
     Part(String, Box<S>),
+    /// `x.function`, `x.file`: what closest around it is one.
+    Around(Box<S>, String),
     Or(Vec<S>),
     Where { set: Box<S>, name: Option<String>, cond: Option<Box<C>> },
     Path { along: Along, from: Box<S>, to: Box<S>, avoid: Option<Box<S>> },
@@ -185,6 +187,15 @@ pub fn understand(src: &str, w: &Words) -> Result<(Query, Vec<Problem>), Vec<Pro
     if !bad.is_empty() { return Err(bad); }
     let all = std::mem::take(&mut p.early).into_iter().chain(q.keep.take()).collect();
     q.keep = p.joined(all);
+    let is = |e: &E, n: &str| matches!(&e.x, ExprX::Set(S { x: SetX::Word(w), .. }) if w == n);
+    if !q.group.is_empty() && q.find.iter().all(|(_, n)| n.as_ref().is_some_and(|n| q.group.iter().any(|e| is(e, n)))) {
+        p.old.push(wrong(q.group[0].at, "each of these is a row already; leave out `group by`"));
+        q.group.clear();
+        q.show.retain(|e| e.x != ExprX::Count(None));
+        q.sort.retain(|e| e.0.x != ExprX::Count(None));
+        // What was asked of the group is asked of the row.
+        if let Some(h) = q.having.take() && !matches!(&h.x, CondX::Compare(E { x: ExprX::Count(None), .. }, ..)) { q.keep = p.joined(q.keep.take().into_iter().chain([h]).collect()); }
+    }
     let mut old = p.old;
     // Who gives a name will use it.
     if old.iter().any(|o| o.say.starts_with(NAME)) { old.retain(|o| o.say != MINE); }
@@ -552,7 +563,9 @@ impl Parser<'_> {
     fn avoiding(&mut self) -> P<Option<S>> {
         let at = self.here();
         if self.is("except") && matches!(self.after(1), T::Word(w) if w == "through") { self.next(); self.next(); self.old(at.to(self.last()), "the word is `avoiding`"); } else if self.eat("avoids") { self.old(at, "the word is `avoiding`"); } else if !self.eat("avoiding") { return Ok(None); }
-        Ok(Some(self.place()?))
+        let s = self.place()?;
+        if matches!(self.peek(), T::Sign(",")) { return Err(wrong(self.here(), "what a path avoids is one set; join several with `or`")); }
+        Ok(Some(s))
     }
     fn primary(&mut self) -> P<S> { self.deeper(Self::primary_) }
     fn primary_(&mut self) -> P<S> {
@@ -623,6 +636,7 @@ impl Parser<'_> {
                         // `count(callers)`, `no users`: those of the thing at hand.
                         if let Some(was) = self.noun(&w) { self.next(); let of = self.me(from)?; return self.related(from, &w, was, false, of); }
                         if GRAMMAR.contains(&w.as_str()) { return Err(self.expected("a set, such as `functions`")); }
+                        if matches!(w.as_str(), "code" | "statements" | "expressions") { return Err(wrong(from, "code is written as an example, in backticks").or("find `JSON.parse($$$)` x")); }
                         let e = wrong(from, format!("nothing is called `{w}`"));
                         return Err(match nearest(&w, self.w.kinds.iter().flat_map(|k| k.word.split('|')).chain(self.names.iter().map(String::as_str))) { Some(n) => e.or(n), None => e.or(format!("\"{w}\" for a symbol or file of this name")) });
                     }
@@ -643,8 +657,20 @@ impl Parser<'_> {
         }
         self.related(from, w, was, many, of)
     }
+    /// `f.imports "a.ts"`: a verb as if it were a property.
+    fn dotted_verb(&self) -> bool {
+        let Some((_, n)) = self.w.verb(&self.words_at(1)) else { return false };
+        let n = n + matches!(self.after(1 + n), T::Sign("+")) as usize;
+        match self.after(1 + n) { T::Text(_) | T::Code(_) | T::Hole(_) | T::Sign("(") => true, T::Word(w) => self.known(w) || matches!(w.as_str(), "anything" | "nothing") || self.w.kind(w).is_some(), _ => false }
+    }
     /// `f.callers`, unless the word is a property.
     fn dots(&mut self, mut s: S) -> P<S> {
+        loop {
+            // `x.function.lines`: of the function that it stands in.
+            if matches!(self.peek(), T::Sign(".")) && let T::Word(w) = self.after(1).clone() && self.w.around(&w) && matches!(self.after(2), T::Sign(".")) { self.next(); self.next(); s = S { at: s.at.to(self.last()), x: SetX::Around(s.into(), w) }; continue; }
+            break;
+        }
+        if matches!(self.peek(), T::Sign(".")) && self.dotted_verb() { return Ok(s); }
         while matches!(self.peek(), T::Sign(".")) && let T::Word(w) = self.after(1).clone() && self.w.prop(&w).is_none() && self.w.since(&self.words_at(1)).is_none() && let Some(was) = self.noun(&w) {
             self.next(); self.next();
             let many = self.sign("+");
@@ -711,7 +737,11 @@ impl Parser<'_> {
             if let Ok(c) = &one && !self.predicate_follows() { return Ok(C { at: from.to(self.last()), x: c.x.clone() }); }
             self.i = back.0;
             self.names.truncate(back.1); self.old.truncate(back.2); self.made.truncate(back.3); self.used.truncate(back.4); self.scope.truncate(back.5);
-            let two = self.primary().and_then(|s| self.said(from, s));
+            let two = self.primary().and_then(|s| {
+                let ends = match self.peek() { T::End | T::Sign(")" | ",") => true, T::Word(w) => matches!(w.as_str(), "and" | "or") || CLAUSES.contains(&w.as_str()) && !matches!(w.as_str(), "at" | "new" | "gone"), _ => false };
+                if ends && matches!(s.x, SetX::Where { .. }) { self.old(s.at, "that there is one is `count(…) > 0`, and that there is none `count(…) = 0`"); return Ok(self.exists(s.at, true, s)); }
+                self.said(from, s)
+            });
             return match (one, two) { (_, Ok(c)) => Ok(c), (Err(a), Err(b)) => Err(if went > self.i || a.at.from >= b.at.from { a } else { b }), (Ok(_), Err(b)) => Err(b) };
         }
         if self.is("count") || self.is("sum") || self.is("max") || matches!(self.peek(), T::Number(_) | T::Date(_)) || matches!((self.peek(), self.after(1)), (T::Text(_), T::Sign("=" | "!=" | "<" | "<=" | ">" | ">="))) { let e = self.expr()?; return self.compared(from, e); }
@@ -740,6 +770,10 @@ impl Parser<'_> {
     }
     fn rest(&self) -> &str { let a = self.here().from; let r = &self.src[a..]; r[..r.find('\n').unwrap_or(r.len())].trim() }
     fn place(&mut self) -> P<S> {
+        if matches!(self.peek(), T::Word(w) if self.known(w)) && matches!(self.after(1), T::Sign(".")) && let T::Word(w) = self.after(2).clone() && matches!(w.as_str(), "entry" | "exit") {
+            let at = self.here().to(self.t[self.i + 2].1);
+            return Err(wrong(at, format!("`{w}` stands alone: it is that of the function in which the path runs")).or("find `CODE` x where execution path from x to exit avoiding `CODE`"));
+        }
         if let T::Word(w) = self.peek().clone() && matches!(w.as_str(), "entry" | "exit") { let at = self.here(); self.next(); return Ok(S { at, x: SetX::Word(w) }); }
         self.primary()
     }
@@ -755,8 +789,10 @@ impl Parser<'_> {
     fn then(&mut self) -> P<Option<String>> { if self.is("at") && !self.first_on_line() && !matches!(self.after(1), T::Hole(_)) { self.next(); Ok(Some(self.rev()?)) } else { Ok(None) } }
     /// What is said of a thing.
     fn said(&mut self, from: At, s: S) -> P<C> {
-        let dotted = self.sign(".");
+        let verb = matches!(self.peek(), T::Sign(".")) && self.dotted_verb();
+        let mut dotted = self.sign(".");
         let at = self.here();
+        if verb { let w = self.text(at).to_string(); self.old(at, format!("a verb stands by itself, without a dot: `f {w} …`")); dotted = false; }
         if self.eat("is") || self.eat("are") || self.eat("was") {
             let not = self.eat("not");
             if self.eat("empty") { self.old(at.to(self.last()), "that there is none is `nothing calls f`, or `count(…) = 0`"); return Ok(self.exists(from.to(self.last()), not, s)); }
@@ -804,7 +840,9 @@ impl Parser<'_> {
                     let verb = self.text(self.t[self.i - 1].1);
                     return Err(wrong(self.here(), format!("nothing is called `{n}` yet; name it where you say what it is")).or(format!("{verb} (functions {n} where …)   or, to see both,   find functions f, {n}")));
                 }
-                let o = self.primary()?;
+                let mut o = self.primary()?;
+                // `nothing calls x.function`.
+                if matches!(self.peek(), T::Sign(".")) && let T::Word(w) = self.after(1).clone() && self.w.around(&w) { self.next(); self.next(); o = S { at: o.at.to(self.last()), x: SetX::Around(o.into(), w) }; }
                 // It would hold for the ends alone, and be read as all that is on the way.
                 if matches!(h, How::In) && matches!(o.x, SetX::Path { .. }) { return Err(wrong(o.at, "a path is found by itself, which shows every step").or(format!("find {}", self.text(o.at)))); }
                 if self.is("except") { return Err(wrong(self.here(), "say this after `where`").or("(functions g where … and not g in …)")); }
@@ -870,7 +908,7 @@ impl Parser<'_> {
         }
         let ExprX::Prop { of, word, rev: None } = e.x else { return Err(self.expected("a comparison")) };
         // `f.file changed since main` speaks of a file, not of its name.
-        if self.predicate_follows() && let Some(was) = self.noun(&word) { let s = self.related(e.at, &word, was, false, of)?; return self.said(from, s); }
+        if self.predicate_follows() && let Some(was) = self.noun(&word) { let s = if self.w.around(&word) { S { at: e.at, x: SetX::Around(of.into(), word) } } else { self.related(e.at, &word, was, false, of)? }; return self.said(from, s); }
         Ok(C { at: e.at, x: CondX::Flag(of, word) })
     }
     fn compared(&mut self, from: At, a: E) -> P<C> {
@@ -888,6 +926,7 @@ impl Parser<'_> {
             if part { s = format!("*{s}*"); self.old(at, "this is `like \"*…*\"`"); }
             // A wildcard of SQL would quietly match nothing.
             else if !s.contains('*') && s.contains('%') { s = s.replace('%', "*"); self.old(to, "any text is `*`, not `%`"); }
+            else if !s.contains(['*', '?']) && !s.is_empty() { s = format!("*{s}*"); self.old(to, "in `like` a `*` stands for any text; text as it is takes `=`"); }
             let c = C { at: end(self), x: CondX::Like(a, s) };
             return Ok(if not { C { at: c.at, x: CondX::Not(c.into()) } } else { c });
         }
@@ -991,6 +1030,7 @@ fn set(s: &S, inner: bool) -> String {
     match &s.x {
         SetX::Word(w) => w.clone(), SetX::Text(t) => quote(t), SetX::Code(c) => code(c),
         SetX::Part(h, of) => format!("${h} of {}", set(of, true)),
+        SetX::Around(of, w) => format!("{}.{w}", subject(of)),
         SetX::Or(v) => { let t = v.iter().map(|s| set(s, true)).collect::<Vec<_>>().join(" or "); if inner { format!("({t})") } else { t } }
         SetX::Where { .. } => format!("({})", narrowed(s)),
         SetX::Path { along, from, to, avoid } => format!("{} path from {} to {}{}", along.word(), set(from, true), set(to, true), avoid.as_ref().map_or(String::new(), |a| format!(" avoiding {}", set(a, true)))),
@@ -1007,6 +1047,7 @@ fn cond(c: &C, inner: bool, gap: &str) -> String {
             CondX::Is(a, How::Same, b) => format!("{} != {}", subject(a), set(b, true)),
             CondX::Is(a, How::Verb(..), _) if is_any(a) => cond(c, true, " ").replacen("anything", "nothing", 1),
             CondX::Is(a, How::Verb(v, many), b) if is_any(b) => format!("{} {v}{} nothing", subject(a), if *many { "+" } else { "" }),
+            CondX::Compare(a @ E { x: ExprX::Count(_), .. }, Op::Gt, E { x: ExprX::Number(0), .. }) => format!("{} = 0", expr(a)),
             _ => format!("not {}", cond(c, true, " ")),
         },
         CondX::Is(s, h, o) => format!("{} {} {}", subject(s), match h { How::In => "in".into(), How::Same => "=".into(), How::Verb(v, many) => format!("{v}{}", if *many { "+" } else { "" }) }, set(o, true)),

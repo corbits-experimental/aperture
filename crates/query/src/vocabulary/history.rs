@@ -4,6 +4,7 @@ use super::*;
 use crate::plan::{Set, Source, Test};
 use crate::words::*;
 use aperture_store_api::Commit;
+use rustc_hash::FxHashSet;
 use std::collections::BTreeMap;
 
 /// Which functions a commit touched takes reading old code; which files it
@@ -100,11 +101,19 @@ impl Supplier for History {
             let c = (cx.changes)(&version(s, rev, false)?, None)?;
             let by: FxHashMap<usize, &SymbolChange> = c.symbols.iter().filter_map(|x| Some((g.idx(x.id?)?, x))).collect();
             let mut out: Facts = vec![];
+            // Files: as long as now, unless they changed.
+            let mut was: BTreeMap<&str, (&str, Vec<(u32, BlobId)>)> = BTreeMap::new();
+            let other: FxHashSet<&str> = c.files.iter().map(|f| f.path.as_str()).collect();
+            for f in &c.files { if let (Some(i), Some(b)) = (s.around.file(&f.path), f.old_blob) { was.entry(f.path.rsplit_once('.').map_or("", |x| x.1)).or_insert((&f.path, vec![])).1.push((i, b)); } }
+            for (path, v) in was.values() {
+                for ((i, _), f) in v.iter().zip(s.cx.files.historical(path, &v.iter().map(|x| x.1).collect::<Vec<_>>())?) { if let Some(f) = f { out.push((vec![Val::Id(*i), Val::text("lines"), Val::Int(f.lines() as i64)], true)); } }
+            }
+            for (i, n) in g.files().filter(|(_, n)| !other.contains(n.path())) { out.push((vec![id(i), Val::text("lines"), Val::Int(metric(&n, "lines").map_or(n.end_line, |l| l as u32) as i64)], true)); }
             for (i, n) in g.nodes().filter(|(_, n)| n.kind == NodeKind::Symbol) {
                 let x = by.get(&i);
                 // What is new had no value then.
                 if x.is_some_and(|x| x.change == "added") { continue; }
-                let known: Vec<(String, f64)> = match x { Some(x) => x.measured.clone(), None => serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(n.attrs()).unwrap_or_default().into_iter().filter_map(|(k, v)| Some((k, v.as_f64()?))).collect() };
+                let known: Vec<(String, f64)> = match x { Some(x) => x.measured.clone(), None => serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(n.attrs()).unwrap_or_default().into_iter().filter_map(|(k, v)| Some((k, v.as_f64()?))).chain([("lines".into(), (n.end_line.saturating_sub(n.line) + 1) as f64)]).collect() };
                 for (k, v) in known { if MEASURED.contains(&k.as_str()) { out.push((vec![id(i), Val::text(&k), Val::Int(v.round() as i64)], true)); } }
                 out.push((vec![id(i), Val::text("exported"), yes(x.map_or(n.exported, |x| x.was_exported))], true));
                 let sign = match x { Some(x) if !x.before.is_empty() => &x.before, _ => n.signature() };
