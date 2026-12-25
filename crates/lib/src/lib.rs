@@ -109,7 +109,7 @@ pub fn limits() -> Vec<&'static Limit> {
     let mut all: Vec<&Limit> = [
         &[&aperture_model::limits::MEMORY][..],
         aperture_engine::LIMITS, aperture_module_api::LIMITS, aperture_syntax_kit::LIMITS, aperture_analysis_flow::LIMITS, aperture_query_flow::LIMITS, aperture_query::LIMITS,
-        aperture_analysis_review::LIMITS, aperture_analysis_structure::LIMITS, aperture_analysis_similarity::LIMITS, aperture_analysis_dependencies::LIMITS,
+        aperture_core::LIMITS, aperture_analysis_structure::LIMITS, aperture_analysis_similarity::LIMITS, aperture_analysis_dependencies::LIMITS,
         aperture_lang_typescript_compiler::LIMITS, aperture_watch::LIMITS,
         #[cfg(feature = "mapped")] aperture_store_mapped::LIMITS,
         #[cfg(feature = "arcadedb")] aperture_store_arcadedb::LIMITS,

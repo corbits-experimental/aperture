@@ -8,6 +8,7 @@
 //! it; see "Evidence" in docs/architecture.md.
 
 use aperture_model::*;
+use aperture_core::{Abilities};
 use aperture_module_api::*;
 use aperture_store_api::*;
 use std::collections::{BTreeMap, BTreeSet};

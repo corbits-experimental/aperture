@@ -94,6 +94,7 @@ dependencies = [
 name = "aperture-analysis-allocation"
 version = "0.1.0"
 dependencies = [
+ "aperture-core",
  "aperture-model",
  "aperture-module-api",
  "aperture-store-api",
@@ -109,6 +110,7 @@ dependencies = [
 name = "aperture-analysis-centrality"
 version = "0.1.0"
 dependencies = [
+ "aperture-core",
  "aperture-model",
  "aperture-module-api",
  "aperture-store-api",
@@ -148,6 +150,7 @@ dependencies = [
 name = "aperture-analysis-dependencies"
 version = "0.1.0"
 dependencies = [
+ "aperture-core",
  "aperture-model",
  "aperture-module-api",
  "aperture-store-api",
@@ -245,6 +248,7 @@ dependencies = [
 name = "aperture-analysis-review"
 version = "0.1.0"
 dependencies = [
+ "aperture-core",
  "aperture-model",
  "aperture-module-api",
  "aperture-store-api",
@@ -256,6 +260,7 @@ dependencies = [
 name = "aperture-analysis-risk"
 version = "0.1.0"
 dependencies = [
+ "aperture-core",
  "aperture-model",
  "aperture-module-api",
  "aperture-store-api",
@@ -282,6 +287,7 @@ dependencies = [
 name = "aperture-analysis-structure"
 version = "0.1.0"
 dependencies = [
+ "aperture-core",
  "aperture-model",
  "aperture-module-api",
  "aperture-store-api",
@@ -308,6 +314,21 @@ dependencies = [
  "tikv-jemallocator",
  "tracing-subscriber",
  "tracing-tracy",
+]
+
+[[package]]
+name = "aperture-core"
+version = "0.1.0"
+dependencies = [
+ "aperture-model",
+ "aperture-module-api",
+ "aperture-store-api",
+ "globset",
+ "rayon",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "tree-sitter",
 ]
 
 [[package]]
@@ -408,6 +429,7 @@ dependencies = [
  "aperture-analysis-risk",
  "aperture-analysis-similarity",
  "aperture-analysis-structure",
+ "aperture-core",
  "aperture-engine",
  "aperture-lang-go",
  "aperture-lang-python",

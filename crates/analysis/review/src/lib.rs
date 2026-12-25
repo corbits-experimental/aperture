@@ -40,6 +40,3 @@ impl Analysis for Problems {
         Ok(titled(cx, &c, Report::findings("Problems on the changed lines", items, cx.params.usize("limit"))))
     }
 }
-
-/// What `[limits]` can set here.
-pub const LIMITS: &[&aperture_model::Limit] = &[&reach::DEPTH];

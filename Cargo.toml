@@ -1,7 +1,7 @@
 [workspace]
 exclude = ["sidecars"]
 resolver = "3"
-members = ["crates/model","crates/store-api","crates/module-api","crates/syntax-kit","crates/sidecar","crates/engine","crates/lib","crates/service","crates/mcp","crates/cli","crates/testkit","crates/render","crates/plugin-host","crates/watch","crates/query","crates/query-flow","crates/store/*","crates/vcs/*","crates/view/*","crates/lang/*","crates/analysis/*","xtask"]
+members = ["crates/model","crates/store-api","crates/module-api","crates/core","crates/syntax-kit","crates/sidecar","crates/engine","crates/lib","crates/service","crates/mcp","crates/cli","crates/testkit","crates/render","crates/plugin-host","crates/watch","crates/query","crates/query-flow","crates/store/*","crates/vcs/*","crates/view/*","crates/lang/*","crates/analysis/*","xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ rust-version = "1.91"
 [workspace.dependencies]
 aperture-model = { path = "crates/model" }
 aperture-store-api = { path = "crates/store-api" }
+aperture-core = { path = "crates/core" }
 aperture-module-api = { path = "crates/module-api" }
 aperture-sidecar = { path = "crates/sidecar" }
 aperture-syntax-kit = { path = "crates/syntax-kit" }

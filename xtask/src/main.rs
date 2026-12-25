@@ -8,15 +8,16 @@ fn layer(name: &str, dir: &str) -> Option<u8> {
     Some(match name {
         "aperture-model" => 0,
         "aperture-store-api" | "aperture-module-api" | "aperture-syntax-kit" | "aperture-sidecar" => 1,
-        "aperture-render" | "aperture-plugin-host" | "aperture-watch" | "aperture-query" => 2,
-        "aperture-engine" => 3,
-        _ if JOINS.contains(&name) => 3,
-        "aperture-lib" => 4,
-        "aperture-service" => 5,
-        "aperture-mcp" => 6,
-        "aperture-cli" => 7,
+        "aperture-core" => 2,
+        "aperture-render" | "aperture-plugin-host" | "aperture-watch" | "aperture-query" => 3,
+        "aperture-engine" => 4,
+        _ if JOINS.contains(&name) => 4,
+        "aperture-lib" => 5,
+        "aperture-service" => 6,
+        "aperture-mcp" => 7,
+        "aperture-cli" => 8,
         "aperture-testkit" | "xtask" => return None,
-        _ if ["store", "vcs", "view", "lang", "analysis"].iter().any(|k| dir.contains(&format!("/crates/{k}/"))) => 2,
+        _ if ["store", "vcs", "view", "lang", "analysis"].iter().any(|k| dir.contains(&format!("/crates/{k}/"))) => 3,
         _ => { eprintln!("{name} has no layer; add it to xtask"); exit(1) }
     })
 }
@@ -50,8 +51,9 @@ fn main() {
                 None => Some("test-only crates may not be shipped"),
                 Some(1) if from == 1 => (name != "aperture-syntax-kit" && name != "aperture-module-api").then_some("ports may not depend on each other"),
                 Some(to) if to >= from => Some("dependencies must point to a lower layer"),
-                Some(2) if from != 4 && !JOINS.contains(&name) => Some("only the facade may name concrete modules"),
-                Some(3) if from != 4 && JOINS.contains(&dep) => Some("only the facade may name concrete modules"),
+                Some(2) if name == "aperture-engine" => Some("the engine provides facts; abilities are built on them"),
+                Some(3) if from != 5 && !JOINS.contains(&name) => Some("only the facade may name concrete modules"),
+                Some(4) if from != 5 && JOINS.contains(&dep) => Some("only the facade may name concrete modules"),
                 _ => None,
             };
             if let Some(w) = why {

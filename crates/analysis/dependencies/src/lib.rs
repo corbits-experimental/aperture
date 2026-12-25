@@ -2,53 +2,12 @@
 
 use aperture_model::*;
 use aperture_module_api::*;
-use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use aperture_core::dependence::{Links, Which, group, shortest};
+use std::collections::BTreeSet;
 
-/// `a/b/c.ts` at depth 2 is `a/b`; depth 0 keeps the file itself.
-fn group(path: &str, depth: usize) -> String {
-    if depth == 0 { return path.into(); }
-    let dirs: Vec<&str> = path.split('/').collect();
-    let n = dirs.len() - 1;
-    if n == 0 { ".".into() } else { dirs[..n.min(depth)].join("/") }
-}
-struct Links { nodes: Vec<String>, weight: BTreeMap<(usize, usize), (u64, BTreeSet<String>)>, at: BTreeMap<(usize, usize), Location> }
+/// The links that the parameters ask for.
 fn links(cx: &AnalysisContext, path: &str, depth: usize, external: bool) -> Result<Links> {
-    let ok = cx.scope_of(path)?;
-    let g = cx.graph()?;
-    let types = !cx.params.0.contains_key("type_only") || cx.params.bool("type_only");
-    let mut names = BTreeSet::new();
-    let label = |n: &Node<'_>| if n.kind == NodeKind::Package { n.qname().to_string() } else { group(n.path(), depth) };
-    for (_, n) in g.files().filter(|(_, n)| ok(n) && !n.lang().is_empty()) { names.insert(label(&n)); }
-    let mut raw = vec![];
-    for e in g.edges().filter(|e| e.kind == EdgeKind::Imports) {
-        let (a, b) = (g.node(e.src()).unwrap(), g.node(e.dst()).unwrap());
-        let mech = e.detail().split(':').next().unwrap_or("").to_string();
-        if !ok(&a) || b.kind == NodeKind::Package && !external || b.kind == NodeKind::File && !ok(&b) || !types && mech == "type-only" { continue; }
-        names.insert(label(&b));
-        raw.push((label(&a), label(&b), mech, Location { id: Some(a.id), path: a.path().to_string(), line: e.line }));
-    }
-    let nodes: Vec<String> = names.into_iter().collect();
-    let ix: BTreeMap<&str, usize> = nodes.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
-    let (mut weight, mut at): (BTreeMap<_, (u64, BTreeSet<String>)>, BTreeMap<_, Location>) = Default::default();
-    for (a, b, m, l) in raw {
-        let k = (ix[a.as_str()], ix[b.as_str()]);
-        if k.0 == k.1 { continue; }
-        let e = weight.entry(k).or_default();
-        e.0 += 1;
-        e.1.insert(m);
-        // The first one, in whatever order the edges come.
-        match at.entry(k) { Entry::Vacant(e) => { e.insert(l); } Entry::Occupied(mut e) => if (&l.path, l.line) < (&e.get().path, e.get().line) { e.insert(l); } }
-    }
-    Ok(Links { nodes, weight, at })
-}
-impl Links {
-    fn adjacency(&self) -> Adjacency {
-        let mut a: Adjacency = vec![vec![]; self.nodes.len()];
-        for (f, t) in self.weight.keys() { a[*f].push(*t as u32); }
-        a
-    }
-    /// Groups ordered so that what others build on comes last.
-    fn order(&self) -> Vec<usize> { strongly_connected(&self.adjacency()).into_iter().rev().flatten().map(|i| i as usize).collect() }
+    aperture_core::dependence::links(cx, Which { path, depth, external, types: !cx.params.0.contains_key("type_only") || cx.params.bool("type_only") })
 }
 fn common(m: Manifest) -> Manifest {
     m.param("depth", "directory depth to group by; 0 keeps files", 2u64).param("path", "directory or glob", "").param("type_only", "count type-only imports", true)
@@ -128,18 +87,6 @@ impl Analysis for Cycles {
         Ok(Report::new("Dependency cycles", Shape::Findings { items }))
     }
 }
-fn shortest(adj: &Adjacency, set: &BTreeSet<u32>, s: u32) -> Option<Vec<u32>> {
-    let mut prev: BTreeMap<u32, u32> = BTreeMap::new();
-    let mut q = std::collections::VecDeque::from([s]);
-    while let Some(x) = q.pop_front() {
-        for y in adj[x as usize].iter().filter(|y| set.contains(y)) {
-            if *y == s { let mut p = vec![x]; let mut c = x; while c != s { c = prev[&c]; p.push(c); } p.reverse(); return Some(p); }
-            if *y != s && !prev.contains_key(y) { prev.insert(*y, x); q.push_back(*y); }
-        }
-    }
-    None
-}
-
 pub struct Coupling;
 impl Analysis for Coupling {
     fn manifest(&self) -> Manifest { common(Manifest::new("coupling", "Which modules are most depended on, and which are most fragile?")).param("limit", "rows", 40u64) }

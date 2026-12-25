@@ -1,6 +1,7 @@
 //! What the rest of the code rests on.
 
 use aperture_model::*;
+use aperture_core::{Abilities, tenths, trust};
 use aperture_module_api::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 

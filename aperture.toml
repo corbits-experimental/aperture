@@ -17,6 +17,11 @@ paths = ["crates/store-api/**", "crates/module-api/**", "crates/syntax-kit/**", 
 may_use = ["model"]
 
 [[layer]]
+name = "core"           # abilities that tools are built from; knows no tool
+paths = ["crates/core/**"]
+may_use = ["model", "ports"]
+
+[[layer]]
 name = "engine"         # not "modules": it sees them only through ports
 paths = ["crates/engine/**"]
 may_use = ["model", "ports"]
@@ -24,12 +29,12 @@ may_use = ["model", "ports"]
 [[layer]]
 name = "facade"         # the one place that names concrete modules
 paths = ["crates/lib/**"]
-may_use = ["model", "ports", "modules", "joins", "engine"]
+may_use = ["model", "ports", "core", "modules", "joins", "engine"]
 
 [[layer]]
 name = "joins"          # makes one module out of two; neither knows of it
 paths = ["crates/query-flow/**"]
-may_use = ["model", "ports", "modules"]
+may_use = ["model", "ports", "core", "modules"]
 
 [[layer]]
 name = "service"
@@ -49,4 +54,4 @@ may_use = ["model", "ports", "engine", "facade", "service", "mcp"]
 [[layer]]
 name = "modules"
 paths = ["crates/store/**", "crates/vcs/**", "crates/view/**", "crates/lang/**", "crates/analysis/**", "crates/render/**", "crates/plugin-host/**", "crates/watch/**", "crates/query/**"]
-may_use = ["model", "ports"]
+may_use = ["model", "ports", "core"]

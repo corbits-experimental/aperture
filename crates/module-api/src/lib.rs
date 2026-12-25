@@ -278,59 +278,6 @@ pub struct SymbolChange {
     #[serde(skip)]
     pub measured: Vec<(String, f64)>,
 }
-/// `trust` in tenths: whole numbers add up the same in any order.
-pub fn tenths(c: Confidence) -> u64 { match c { Confidence::Exact => 10, Confidence::Scoped => 9, Confidence::Heuristic => 3 } }
-/// How much a reference counts, by how sure it is.
-pub fn trust(c: Confidence) -> f64 { tenths(c) as f64 / 10.0 }
-/// Uses as they run, not only as they are written: a call of an interface
-/// method reaches its implementations, and a function in a table goes where
-/// the table goes. Imports are left out.
-pub struct Uses { pub graph: Arc<CodeGraph>, pub dispatch: Arc<Dispatch> }
-impl Uses {
-    /// How much a call counts for one of the `n` methods that it may run.
-    fn share(c: Confidence, n: usize) -> f64 { trust(c) * (1.0 / n.max(1) as f64).max(trust(Confidence::Heuristic)) }
-    fn written<'a>(it: impl Iterator<Item = (Edge<'a>, usize)>) -> impl Iterator<Item = (Edge<'a>, usize)> { it.filter(|(e, _)| e.kind.is_use() && e.detail() != "import") }
-    /// Users of a symbol, and how likely each one is.
-    pub fn of(&self, i: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
-        Self::written(self.graph.inc(i)).map(|(e, j)| (j, trust(e.confidence())))
-            .chain(self.dispatch.above(i).flat_map(move |m| { let n = self.dispatch.below(m).len(); self.graph.inc(m).filter(|(e, _)| e.kind == EdgeKind::Calls).map(move |(e, j)| (j, Self::share(e.confidence(), n))) }))
-            .chain(self.dispatch.holder(i).map(|h| (h, trust(Confidence::Scoped))))
-    }
-    /// What a symbol uses, likewise.
-    pub fn by(&self, i: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
-        Self::written(self.graph.out(i)).flat_map(move |(e, j)| {
-            let n = if e.kind == EdgeKind::Calls { self.dispatch.below(j).len() } else { 0 };
-            std::iter::once((j, trust(e.confidence()))).chain(self.dispatch.below(j).take(n).map(move |o| (o, Self::share(e.confidence(), n))))
-        }).chain(self.dispatch.holds(i).map(|h| (h, trust(Confidence::Scoped))))
-    }
-    /// Places that may call it only by way of a supertype.
-    pub fn dispatched(&self, i: usize) -> impl Iterator<Item = (Edge<'_>, usize)> + '_ { self.dispatch.above(i).flat_map(|m| self.graph.inc(m).filter(|(e, _)| e.kind == EdgeKind::Calls)) }
-}
-/// Which files depend on which, as node positions, with a weight that grows
-/// slowly: repeated use matters less than use from many places. Two files are
-/// tied by an import or by a name that one uses of the other; a call of a
-/// method whose type came from elsewhere adds weight to a tie but makes none.
-/// Guesses are left out, because among many files they add up to ties that do
-/// not exist; so are a parent naming its child modules, which is not a
-/// dependency, and what tests inside a file use.
-fn file_links(g: &CodeGraph, tests: &Tests) -> Vec<(usize, usize, f64)> {
-    let by_path: std::collections::HashMap<&str, usize> = g.files().map(|(i, n)| (n.path(), i)).collect();
-    let mut inner: std::collections::HashMap<&str, Vec<Span>> = Default::default();
-    for (_, n) in g.symbols().filter(|(_, n)| n.sub() == "module" && !tests.file(n.path()) && tests.symbol(n)) { inner.entry(n.path()).or_default().push(Span { start: n.start, end: n.end }); }
-    let mut w: std::collections::BTreeMap<(usize, usize), (u64, bool)> = Default::default();
-    for (i, n) in g.nodes() {
-        let Some(a) = by_path.get(n.path()) else { continue };
-        for (e, j) in g.out(i).filter(|(e, _)| e.kind.is_use() && e.confidence() > Confidence::Heuristic || e.kind == EdgeKind::Imports && e.detail().split(':').next() != Some("mod")) {
-            if inner.get(e.path()).is_some_and(|v| v.iter().any(|s| s.start <= e.start && e.end <= s.end)) { continue; }
-            let to = g.at(j);
-            let Some(b) = by_path.get(to.path()).filter(|b| *b != a) else { continue };
-            let t = w.entry((*a, *b)).or_default();
-            t.0 += tenths(e.confidence());
-            t.1 |= e.kind == EdgeKind::Imports || !SymbolKind::parse(to.sub()).is_some_and(|k| k.is_member());
-        }
-    }
-    w.into_iter().filter(|x| x.1.1).map(|((a, b), (w, _))| (a, b, (w as f64 / 10.0).ln_1p())).collect()
-}
 pub trait FactsView: Sync {
     fn paths(&self) -> Vec<String>;
     fn facts(&self, path: &str) -> Option<Arc<FileFacts>>;
@@ -369,10 +316,6 @@ impl AnalysisContext<'_> {
     pub fn kept_by_content<T: std::any::Any + Send + Sync + Default>(&self, key: &str) -> Result<Arc<T>> { (self.load_kept)()?.content.get(key, || Ok(T::default())) }
     /// See [`Dispatch`].
     pub fn dispatch(&self) -> Result<Arc<Dispatch>> { self.kept("dispatch", || Ok(Dispatch::new(&*self.graph()?))) }
-    /// Who depends on whom, through dynamic dispatch too.
-    pub fn uses(&self) -> Result<Uses> { Ok(Uses { graph: self.graph()?, dispatch: self.dispatch()? }) }
-    /// See `file_links`.
-    pub fn file_links(&self) -> Result<Arc<Vec<(usize, usize, f64)>>> { self.shared("file links", || Ok(file_links(&*self.graph()?, self.tests))) }
     /// Tests paths against a glob or a directory; empty means everywhere.
     pub fn within(&self, p: &str) -> Result<impl Fn(&str) -> bool + use<>> {
         let p = p.trim_end_matches('/').trim_start_matches("./").to_string();

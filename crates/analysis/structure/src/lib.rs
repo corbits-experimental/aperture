@@ -5,6 +5,7 @@ mod smells;
 pub use smells::{DirectoryCycles, HubDirectories, HubFiles, LargeDirectories, Smells, UnstableDependencies};
 
 use aperture_model::*;
+use aperture_core::{Abilities};
 use aperture_module_api::*;
 use rayon::prelude::*;
 use serde_json::json;

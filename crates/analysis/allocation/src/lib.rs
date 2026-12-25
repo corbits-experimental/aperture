@@ -4,6 +4,7 @@
 
 use aperture_model::*;
 use aperture_module_api::tree_sitter::Tree;
+use aperture_core::{Abilities};
 use aperture_module_api::*;
 use rayon::prelude::*;
 
