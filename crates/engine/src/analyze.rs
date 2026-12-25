@@ -22,6 +22,11 @@ impl FactsView for Facts<'_> {
     fn opaque(&self, path: &str) -> Option<(&'static str, &'static [(&'static str, &'static str)])> { self.0.language(path)?.opaque() }
     fn vocabulary(&self, path: &str) -> Option<&'static aperture_module_api::Vocabulary> { Some(self.0.language(path)?.vocabulary()) }
     fn naming(&self, language: &str) -> Naming { self.0.modules.languages.iter().find(|l| l.id() == language).map_or(Naming::default(), |l| l.naming()) }
+    fn packages(&self) -> Vec<Package> {
+        let paths = self.0.paths();
+        let view = Files { engine: self.0, paths: &paths };
+        self.0.modules.languages.iter().flat_map(|l| l.packages(&view)).collect()
+    }
     fn limits(&self) -> &Limits { &self.0.config.limits }
     fn language(&self, path: &str) -> Option<&'static str> { Some(self.0.language(path)?.id()) }
     fn extension(&self, language: &str) -> Result<&'static str> {
@@ -30,6 +35,14 @@ impl FactsView for Facts<'_> {
     }
     fn source(&self, path: &str) -> Option<String> { self.0.source(path).ok() }
     fn source_now(&self, path: &str) -> Option<(String, bool)> { self.0.source_now(path) }
+}
+
+/// The files as the index has them.
+struct Files<'a> { engine: &'a Engine, paths: &'a [String] }
+impl ProjectView for Files<'_> {
+    fn exists(&self, p: &str) -> bool { self.paths.binary_search_by(|x| x.as_str().cmp(p)).is_ok() }
+    fn read(&self, p: &str) -> Option<String> { if self.exists(p) { std::fs::read_to_string(self.engine.root().join(p)).ok() } else { None } }
+    fn paths(&self) -> &[String] { self.paths }
 }
 
 impl Engine {

@@ -20,12 +20,12 @@ struct N { id: i64, kind: u8, sub: String, name: String, qname: String, path: St
 const NODE: &str = "id,kind,sub,name,qname,path,lang,signature,text,s,e,ns,ne,line,eline,exported,ast,shape,views,attrs";
 fn node(n: &NodeRow) -> Value {
     json!({ "id": n.id.0 as i64, "kind": n.kind as u8, "sub": n.sub, "name": n.name, "qname": n.qname, "path": n.path, "lang": n.lang, "signature": n.signature, "text": n.text, "s": n.start, "e": n.end, "ns": n.name_start, "ne": n.name_end,
-        "line": n.line, "eline": n.end_line, "exported": n.exported as u8, "ast": n.ast_hash as i64, "shape": n.shape_hash as i64, "views": n.views, "attrs": n.attrs })
+        "line": n.line, "eline": n.end_line, "exported": n.exported as u8 | (n.public as u8) << 1, "ast": n.ast_hash as i64, "shape": n.shape_hash as i64, "views": n.views, "attrs": n.attrs })
 }
 impl From<N> for NodeRow {
     fn from(n: N) -> Self {
         NodeRow { id: NodeId(n.id as u64), kind: NodeKind::from_code(n.kind), sub: n.sub, name: n.name, qname: n.qname, path: n.path, lang: n.lang, signature: n.signature, text: n.text, start: n.s, end: n.e, name_start: n.ns, name_end: n.ne,
-            line: n.line, end_line: n.eline, exported: n.exported != 0, ast_hash: n.ast as u64, shape_hash: n.shape as u64, views: n.views, attrs: n.attrs }
+            line: n.line, end_line: n.eline, exported: n.exported & 1 != 0, public: n.exported & 2 != 0, ast_hash: n.ast as u64, shape_hash: n.shape as u64, views: n.views, attrs: n.attrs }
     }
 }
 #[derive(Deserialize)]

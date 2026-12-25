@@ -70,6 +70,8 @@ pub struct NodeRow {
     pub line: u32,
     pub end_line: u32,
     pub exported: bool,
+    /// See [`crate::DefFact::public`].
+    pub public: bool,
     pub ast_hash: u64,
     pub shape_hash: u64,
     /// Bit per view that saw this node.

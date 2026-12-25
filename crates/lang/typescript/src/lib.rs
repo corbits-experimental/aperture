@@ -8,6 +8,8 @@ use aperture_module_api::*;
 use aperture_syntax_kit::{self as kit, *};
 use std::collections::BTreeMap;
 
+mod packages;
+
 pub struct TypeScript;
 struct TsRules(&'static str);
 
@@ -23,7 +25,7 @@ const EXTS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 
 impl LanguageModule for TypeScript {
     fn id(&self) -> &'static str { "typescript" }
-    fn version(&self) -> u32 { 4 }
+    fn version(&self) -> u32 { 5 }
     fn extension(&self, name: &str) -> Option<&'static str> { match name { "typescript" | "ts" => Some("ts"), "tsx" => Some("tsx"), "javascript" | "js" => Some("js"), _ => None } }
     fn matches(&self, path: &str) -> bool {
         path.rsplit_once('.').is_some_and(|(_, e)| EXTS.contains(&e))
@@ -33,10 +35,11 @@ impl LanguageModule for TypeScript {
     fn extract(&self, path: &str, src: &str, tree: &Tree, limits: &Limits) -> FileFacts {
         kit::extract(&TsRules(language(path).1), path, src, tree, limits)
     }
+    fn packages(&self, p: &dyn ProjectView) -> Vec<Package> { TsResolver::new(p).packages(p) }
     fn resolver(&self, p: &dyn ProjectView) -> std::sync::Arc<dyn ImportResolver> { std::sync::Arc::new(TsResolver::new(p)) }
     fn tokens(&self, path: &str, src: &str) -> Vec<(Span, u64)> { self.parse(path, src).map(|t| kit::tokens(&TsRules(language(path).1), src, &t)).unwrap_or_default() }
     fn frames(&self) -> &'static [(&'static str, &'static str)] { &[("", ""), ("function* _f() {\n", "\n}"), ("async function _f() {\n", "\n}"), ("class _C {\n", "\n}"), ("(", ")"), ("switch (_x) {\n", "\n}")] }
-    fn naming(&self) -> Naming { Naming { shared: false, types_vanish: true } }
+    fn naming(&self) -> Naming { Naming { types_vanish: true, visibility: &["export", "default", "declare", "public"], ..Default::default() } }
     fn vocabulary(&self) -> &'static Vocabulary { &VOCAB }
     fn library(&self) -> &'static str { include_str!("library.txt") }
 }
@@ -52,6 +55,8 @@ static VOCAB: Vocabulary = Vocabulary {
         ("call_expression", ".map"), ("call_expression", ".filter"), ("call_expression", ".concat"), ("call_expression", ".slice"),
         ("call_expression", "JSON.parse"), ("call_expression", "JSON.stringify"), ("call_expression", "structuredClone")],
     parameters: &["required_parameter", "optional_parameter", "rest_pattern"],
+    optional: &["optional_parameter", "rest_pattern"],
+    by_name: (&[], &[]),
     flow: &flow::FLOW,
     models: include_str!("models.txt"),
     implicit: &["toString", "toJSON", "valueOf", "then", "next", "return", "throw"],
@@ -211,11 +216,12 @@ impl Rules for TsRules {
             _ => {}
         }
     }
+    fn public(&self, d: &Def, _: Option<&DefFact>, _: &str) -> bool { d.exported && d.name.kind() != "private_property_identifier" }
     fn imports(&self, n: Node, src: &str, out: &mut Vec<ImportFact>) {
         let t = |n: Node| kit::text(n, src).to_string();
         let source = n.child_by_field_name("source").map(|s| unquote(kit::text(s, src)).to_string());
         let type_kw = |n: Node| (0..n.child_count()).filter_map(|i| n.child(i)).any(|c| c.kind() == "type");
-        let mk = |specifier: String, mechanism, names, exported| ImportFact { specifier, mechanism, names, span: span(n), in_def: None, exported };
+        let mk = |specifier: String, mechanism, names, exported| ImportFact { specifier, mechanism, names, span: span(n), in_def: None, exported, public: exported };
         match n.kind() {
             "import_statement" => {
                 let mut names = Vec::new();
@@ -286,7 +292,7 @@ impl Rules for TsRules {
                     }
                 }
                 // Cover only the specifier, so other identifiers stay visible.
-                out.push(ImportFact { specifier: unquote(kit::text(arg, src)).into(), mechanism: mech, names, span: span(arg), in_def: None, exported: false });
+                out.push(ImportFact { specifier: unquote(kit::text(arg, src)).into(), mechanism: mech, names, span: span(arg), in_def: None, exported: false, public: false });
             }
             _ => {}
         }
@@ -527,12 +533,7 @@ impl TsResolver {
         tries.iter().filter(|_| !base.is_empty()).map(|e| format!("{base}.{e}")).chain(tries.iter().map(|e| format!("{pre}index.{e}"))).find(|f| p.exists(f))
     }
     fn package(&self, p: &dyn ProjectView, dir: &str, sub: &str) -> Option<String> {
-        // Published entry points name build output; look for its source.
-        let source = |e: &str| -> Option<String> {
-            let direct = join(dir, e)?;
-            let src = direct.replace("/dist/", "/src/").replace("/build/", "/src/").replace("/lib/", "/src/").replace(".d.ts", ".ts");
-            [src, direct].iter().find_map(|b| Self::file(p, b))
-        };
+        let source = |e: &str| packages::source(p, dir, e);
         let v = self.manifests.get(dir)?;
         if !sub.is_empty() {
             if let Some((to, star)) = entry(&v["exports"], &format!("./{sub}")) && let Some(f) = leads(to).into_iter().find_map(|t| source(&t.replace('*', star))) { return Some(f); }

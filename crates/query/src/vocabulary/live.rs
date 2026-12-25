@@ -56,7 +56,8 @@ impl Want<'_> {
 type Tell<'a> = Box<dyn Fn(u32, &Want, &mut dyn FnMut(&[Val])) -> Option<()> + Sync + 'a>;
 /// Facts told by each thing, the first column, whenever they are asked for.
 pub struct Told<'a> { name: &'static str, columns: &'static [&'static str], count: u32, /// Things beyond those numbered up to `count`.
-    more: Box<dyn Fn() -> Vec<u32> + 'a>, extra: OnceLock<Vec<u32>>, tell: Tell<'a>,
+    more: Box<dyn Fn() -> Vec<u32> + 'a>, extra: OnceLock<Vec<u32>>, tell: Tell<'a>, /// See [`Relation::open`].
+    open: Option<usize>,
     /// For each column that is asked for often: things by what they
     /// say, as a number, and how many different ones there are.
     by: Vec<OnceLock<(Vec<(u32, u32)>, f64)>>, asked: Vec<AtomicU32> }
@@ -73,8 +74,10 @@ impl<'a> Told<'a> {
     /// `tell` gives the rows of a thing that is below `count`; it may stop
     /// with `None` as soon as one cannot be what is asked for.
     pub fn new(name: &'static str, columns: &'static [&'static str], count: usize, tell: impl Fn(u32, &Want, &mut dyn FnMut(&[Val])) -> Option<()> + Sync + 'a) -> Self {
-        Told { name, columns, count: count as u32, more: Box::new(Vec::new), extra: OnceLock::new(), tell: Box::new(tell), by: columns.iter().map(|_| OnceLock::new()).collect(), asked: columns.iter().map(|_| AtomicU32::new(0)).collect() }
+        Told { name, columns, count: count as u32, more: Box::new(Vec::new), extra: OnceLock::new(), tell: Box::new(tell), open: None, by: columns.iter().map(|_| OnceLock::new()).collect(), asked: columns.iter().map(|_| AtomicU32::new(0)).collect() }
     }
+    /// This column may be unknown.
+    pub fn open(self, column: usize) -> Self { Told { open: Some(column), ..self } }
     pub fn more(self, more: impl Fn() -> Vec<u32> + 'a) -> Self { Told { more: Box::new(more), ..self } }
     fn extra(&self) -> &[u32] { self.extra.get_or_init(|| (self.more)()) }
     /// Every row that fits, a few parts of all things at a time.
@@ -122,6 +125,7 @@ impl<'a> Told<'a> {
 impl Relation for Told<'_> {
     fn name(&self) -> &str { self.name }
     fn columns(&self) -> &[&'static str] { self.columns }
+    fn open(&self) -> Option<usize> { self.open }
     fn cost(&self, known: &[bool]) -> Option<f64> {
         let n = self.count as f64;
         if known[0] { return Some(1.0); }

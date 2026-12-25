@@ -753,7 +753,7 @@ try: "certain" for a symbol or file of this name
 find types where text like "*id*" show name
 ---
 where t.text like "*id*"
-      ^^^^^^ `text` is known of a comment, code, a loop, a branch, a try, a call or a parameter, not of a type, which has name, qname, path, file, directory, language, function, line, kind, reexported, exported, is_test, lines, signature
+      ^^^^^^ `text` is known of a comment, code, a loop, a branch, a try, a call or a parameter, not of a type, which has name, qname, path, file, directory, language, function, line, kind, reexported, exported, public, is_test, lines, signature
 
 The whole query, as it is written here:
 find types t

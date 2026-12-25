@@ -195,7 +195,7 @@ impl Project {
         path.iter().fold(vec![Found::Module(file)], |cur, s| self.descend(cur, &[], s, self.deep))
     }
     /// What an import statement names before its individual names are looked up.
-    fn targets<'a>(&'a self, f: u32, i: usize) -> impl Iterator<Item = Found> + 'a {
+    pub(crate) fn targets<'a>(&'a self, f: u32, i: usize) -> impl Iterator<Item = Found> + 'a {
         self.files[f as usize].targets.get(i).into_iter().flatten().flat_map(|t| match t {
             ImportTarget::File(p) => self.index.get(p).map(|i| vec![Found::Module(*i)]).unwrap_or_default(),
             ImportTarget::Within { file, path } => self.index.get(file).and_then(|i| self.within.get(&(*i, path.clone()))).cloned().unwrap_or_default(),
@@ -556,7 +556,7 @@ impl Project {
         // `f64::from_key(x)` by an `impl Key for f64`.
         if segs.len() == 1 { let v = self.member(first, name, f); if !v.is_empty() { return Some(v.into_iter().map(|(f, d)| Found::Def(f, d)).collect()); } }
         let l = self.files[f as usize].lang?;
-        let imp = ImportFact { specifier: self.resolvers[l].from_top(q, nesting(x, (in_def != NONE).then_some(in_def))), mechanism: ImportMechanism::Use, names: vec![], span: Span { start: 0, end: 0 }, in_def: None, exported: false };
+        let imp = ImportFact { specifier: self.resolvers[l].from_top(q, nesting(x, (in_def != NONE).then_some(in_def))), mechanism: ImportMechanism::Use, names: vec![], span: Span { start: 0, end: 0 }, in_def: None, exported: false, public: false };
         let view = View { facts: &[], index: &self.index, root: &self.root, paths: &self.paths, read: Default::default() };
         for t in self.resolvers[l].resolve(&self.files[f as usize].path, &imp, &view) {
             if let ImportTarget::Within { file, path } = &t {

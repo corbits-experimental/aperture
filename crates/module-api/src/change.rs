@@ -52,7 +52,9 @@ impl Past {
 pub type Lines = BTreeMap<String, Vec<(u32, u32)>>;
 /// The change under review: between two revisions, or up to the files as they
 /// are now.
-pub struct Change { pub title: String, pub all: Changes, pub lines: Lines, pub from: String, pub sizes: Vec<LineCount>, pub commit: Option<Commit> }
+pub struct Change { pub title: String, pub all: Changes, pub lines: Lines, pub from: String,
+    /// `None` for the files as they are now.
+    pub to: Option<String>, pub sizes: Vec<LineCount>, pub commit: Option<Commit> }
 impl Change {
     /// Is this finding on a line that the change wrote?
     pub fn touches(&self, at: &Location) -> bool { self.lines.get(&at.path).is_some_and(|l| l.iter().any(|(a, b)| (*a..=*b).contains(&at.line))) }
@@ -144,7 +146,7 @@ impl AnalysisContext<'_> {
             }
             // Of several commits, the last speaks for all.
             let commit = match &to { Some(t) => vcs.history(t, 1)?.pop().map(|c| c.commit), None => None };
-            Ok(Change { title, all, lines, from: base, sizes: sizes.into_values().collect(), commit })
+            Ok(Change { title, all, lines, from: base, to, sizes: sizes.into_values().collect(), commit })
         })
     }
 }

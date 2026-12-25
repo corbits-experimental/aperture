@@ -22,6 +22,7 @@ fn start(root: &Path) {
         ("src/other.ts", "import { sub } from './core';\nexport function minus(n: number) {\n  return sub(0, n);\n}\n"),
         ("src/schema.ts", "export const version = 0;\n"),
         ("test/mid.test.ts", "import { twice } from '../src/mid';\nfunction testTwice() {\n  if (twice(2) !== 4) throw 1;\n}\ntestTwice();\n"),
+        ("package.json", "{\"name\":\"p\",\"exports\":{\"./core\":\"./src/core.ts\",\"./other\":\"./src/other.ts\"}}"),
         ("aperture.toml", "[[rule]]\nid = \"no-console\"\nlanguage = \"typescript\"\npattern = \"console.log($$$)\"\nmessage = \"use the logger\"\nseverity = \"error\"\nexcept = [\"scripts/**\"]\n"),
     ]);
     git(root, &["init", "-q"]);
@@ -48,7 +49,7 @@ fn review_of_uncommitted_work() {
     // Files Git has not seen yet are part of it.
     let sym: Vec<(String, String)> = rows(&part(&r, "Changed symbols")).iter().map(|r| (r[0].as_str().unwrap().into(), r[2].as_str().unwrap().into())).collect();
     assert_eq!(sym, [("signature".to_string(), "add".to_string()), ("added".into(), "report".into())]);
-    let api = part(&r, "Changes to exported");
+    let api = part(&r, "Changes to what others");
     assert_eq!(findings(&api), [("api-signature".to_string(), "src/core.ts".to_string())]);
     let Shape::Findings { items } = &api.shape else { panic!() };
     assert!(items[0].severity == Severity::Error && items[0].message.contains("in 1 files") && items[0].message.contains("src/mid.ts"), "{}", items[0].message);

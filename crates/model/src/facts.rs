@@ -74,6 +74,8 @@ pub struct DefFact {
     pub signature: String,
     pub params_hash: u32,
     pub exported: bool,
+    /// Nothing but where it stands keeps it from other packages.
+    pub public: bool,
     /// Structure with this symbol's own name, comments and whitespace removed.
     /// Drives annotation staleness and move detection.
     pub ast_hash: u64,
@@ -134,6 +136,8 @@ pub struct ImportFact {
     pub in_def: Option<u32>,
     /// Re-exported to importers of this file.
     pub exported: bool,
+    /// Passed on to other packages too, if they can reach this place.
+    pub public: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,6 +187,8 @@ pub struct FileFacts {
     pub line_starts: Vec<u32>,
     pub bytes: u32,
     pub parse_errors: u32,
+    /// The names it says are all it offers, as `__all__` does.
+    pub offers: Option<Vec<String>>,
     /// Generated or minified: present in the graph, excluded from rankings.
     pub generated: bool,
 }

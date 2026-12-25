@@ -165,17 +165,17 @@ fn touched(s: &Setting, past: &Past) -> Result<Vec<(usize, u32)>> {
     Ok(out)
 }
 
-/// The risk score of files, 0 to 100; a function has that of its file.
+/// The risk score of files, 0 to 100.
 pub struct Risk;
 impl Supplier for Risk {
-    fn words(&self) -> Words { Words { props: vec![Prop { word: "risk", of: &["function", "file"], sort: Sort::Number, from: Source::new("risk", 1), old: None }], ..Default::default() } }
+    fn words(&self) -> Words { Words { props: vec![Prop { word: "risk", of: &["file"], sort: Sort::Number, from: Source::new("risk", 1), old: None }], ..Default::default() } }
     fn relations<'a>(&self, s: &'a Setting<'a>, db: &mut Database<'a>) {
         db.add(Listed::new("risk", &["thing", "score"], move || {
             if !s.history { return Err(Error::invalid("risk is judged from history, which cannot be asked about here")); }
             let r = (s.cx.run)("risk", serde_json::json!({ "limit": 1_000_000 }))?;
             let Shape::Ranking { items, .. } = r.shape else { return Err(Error::invalid("risk gave no ranking")) };
             let by: FxHashMap<&str, i64> = items.iter().map(|i| (i.at.path.as_str(), (i.value * 100.0).round() as i64)).collect();
-            Ok(s.graph.nodes().filter(|(_, n)| callable(n) || n.kind == NodeKind::File).filter_map(|(i, n)| Some((vec![id(i), Val::Int(*by.get(n.path())?)], true))).collect())
+            Ok(s.graph.nodes().filter(|(_, n)| n.kind == NodeKind::File).filter_map(|(i, n)| Some((vec![id(i), Val::Int(*by.get(n.path())?)], true))).collect())
         }));
     }
 }

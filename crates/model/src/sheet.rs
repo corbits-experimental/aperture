@@ -99,7 +99,8 @@ const LONGEST: usize = (1 << 24) - 1;
 /// What nearly every question asks of a node.
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
-pub(crate) struct Hot { pub id: u64, pub name: Str, pub file: u32, pub start: u32, pub end: u32, pub line: u32, pub end_line: u32, pub sub: u16, pub lang: u16, pub kind: u8, pub exported: u8, _pad: [u8; 6] }
+pub(crate) struct Hot { pub id: u64, pub name: Str, pub file: u32, pub start: u32, pub end: u32, pub line: u32, pub end_line: u32, pub sub: u16, pub lang: u16, pub kind: u8, /// 1 if exported, and 2 if public.
+    pub shown: u8, _pad: [u8; 6] }
 /// The rest.
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
@@ -278,7 +279,7 @@ impl<'p> Writer<'p> {
             let mut order: Vec<&NodeRow> = nodes.to_vec();
             order.sort_unstable_by_key(|n| (n.start, n.end, n.id));
             for n in order {
-                let hot = Hot { id: n.id.0, name: self.str(&n.name)?, file: f, start: n.start, end: n.end, line: n.line, end_line: n.end_line, sub: self.one_word(&n.sub)?, lang: self.one_word(&n.lang)?, kind: n.kind as u8, exported: n.exported as u8, _pad: [0; 6] };
+                let hot = Hot { id: n.id.0, name: self.str(&n.name)?, file: f, start: n.start, end: n.end, line: n.line, end_line: n.end_line, sub: self.one_word(&n.sub)?, lang: self.one_word(&n.lang)?, kind: n.kind as u8, shown: n.exported as u8 | (n.public as u8) << 1, _pad: [0; 6] };
                 let cold = Cold { qname: self.str(&n.qname)?, signature: self.str(&n.signature)?, text: self.str(&n.text)?, attrs: self.str(&n.attrs)?, ast_hash: n.ast_hash, shape_hash: n.shape_hash, name_start: n.name_start, name_end: n.name_end, views: n.views, _pad: 0 };
                 self.hot.add(bytemuck::bytes_of(&hot))?;
                 self.cold.add(bytemuck::bytes_of(&cold))?;

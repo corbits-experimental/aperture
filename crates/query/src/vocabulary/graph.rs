@@ -1,6 +1,7 @@
 //! Functions, types, files and directories, and how they use each other.
 
 use super::*;
+use aperture_core::Abilities;
 use crate::net::Draft;
 use crate::plan::{Set, Source, Test};
 use crate::words::*;
@@ -37,7 +38,7 @@ impl Supplier for Symbols {
                 prop("name", ALL, Sort::Text, "things", 2), prop("qname", ALL, Sort::Text, "things", 3), prop("path", &["function", "type", "symbol", "file", "directory", "comment"], Sort::Path, "things", 4),
                 prop("file", &["function", "type", "symbol", "file", "comment"], Sort::Path, "things", 4), prop("directory", &["function", "type", "symbol", "file", "comment", "directory"], Sort::Path, "things", 5), prop("language", &["function", "type", "symbol", "file", "comment"], Sort::Choice, "things", 6),
                 prop("function", &["function", "type", "symbol", "comment"], Sort::Text, "enclosing", 1), prop("line", &["function", "type", "symbol", "comment"], Sort::Number, "things", 10), prop("kind", ALL, Sort::Choice, "things", 12), prop("reexported", &["function", "type", "symbol"], Sort::YesNo, "reexported", 1), prop("body", &["function"], Sort::Text, "bodies", 1),
-                old(prop("exported|public|is_exported", &["function", "type", "symbol"], Sort::YesNo, "things", 7), "exported"), prop("is_test|test", &["function", "type", "symbol", "file", "comment"], Sort::YesNo, "things", 9),
+                old(prop("exported|is_exported", &["function", "type", "symbol"], Sort::YesNo, "things", 7), "exported"), prop("public|is_public", &["function", "type", "symbol"], Sort::YesNo, "public", 1), prop("is_test|test", &["function", "type", "symbol", "file", "comment"], Sort::YesNo, "things", 9),
                 old(prop("lines", CODE, Sort::Number, "things", 11), "lines"), prop("text", &["comment"], Sort::Text, "texts", 1), prop("shape", &["function"], Sort::Number, "shapes", 1),
                 old(prop("signature", &["function", "type", "symbol"], Sort::Text, "signatures", 1), "signature"),
                 measure("complexity", "complexity", true), measure("cognitive", "cognitive", true), measure("nesting", "nesting", true), measure("parameters", "parameters", true),
@@ -78,6 +79,14 @@ impl Supplier for Symbols {
             Some(())
         }).more(move || g.files().flat_map(|(_, n)| above(n.path())).collect::<std::collections::BTreeSet<_>>().into_iter().map(|d| directory(s, d)).collect()));
         db.add(Told::new("texts", &["thing", "text"], n, move |i, ask, take| { let n = node(i).filter(|n| n.kind == NodeKind::Comment)?; take(&[Val::Id(i), ask.text(1, n.text())?]); Some(()) }));
+        // Worked out once, and only if somebody asks.
+        let surface = std::sync::OnceLock::new();
+        db.add(Told::new("public", &["symbol", "yes"], n, move |i, _, take| {
+            node(i).filter(|n| n.kind == NodeKind::Symbol)?;
+            let known: &Option<std::sync::Arc<aperture_core::surface::Surface>> = surface.get_or_init(|| s.cx.surface().ok());
+            take(&[Val::Id(i), known.as_ref().and_then(|x| x.is_public(g, s.cx.files, i as usize)).map_or(Val::Unknown, yes)]);
+            Some(())
+        }).open(1));
         db.add(Told::new("shapes", &["function", "shape"], n, move |i, _, take| { let n = node(i).filter(callable)?; take(&[Val::Id(i), Val::Int(n.shape_hash() as i64)]); Some(()) }));
         db.add(Told::new("signatures", &["symbol", "signature"], n, move |i, ask, take| { let n = node(i).filter(|n| n.kind == NodeKind::Symbol && !n.signature().is_empty())?; take(&[Val::Id(i), ask.text(1, n.signature())?]); Some(()) }));
         db.add(Told::new("measures", &["function", "name", "value"], n, move |i, ask, take| {

@@ -64,7 +64,7 @@ pub(crate) struct Name<'a> { x: &'a Outline, line: &'a [Text; 2] }
 impl<'a> Import<'a> {
     pub fn specifier(self) -> &'a str { self.x.text(self.line.specifier) }
     pub fn mechanism(self) -> ImportMechanism { ImportMechanism::from_code(self.line.mechanism as u8) }
-    pub fn exported(self) -> bool { self.line.exported != 0 }
+    pub fn exported(self) -> bool { self.line.exported & 1 != 0 }
     pub fn in_def(self) -> Option<u32> { (self.line.in_def != NONE).then_some(self.line.in_def) }
     pub fn names(self) -> impl Iterator<Item = Name<'a>> {
         let (from, n) = (self.line.names as usize, self.line.count as usize);
@@ -72,7 +72,7 @@ impl<'a> Import<'a> {
     }
     pub fn fact(self) -> ImportFact {
         let names = self.names().map(|n| ImportedName { name: n.name().into(), alias: n.alias().into() }).collect();
-        ImportFact { specifier: self.specifier().into(), mechanism: self.mechanism(), names, span: Span { start: self.line.start, end: self.line.end }, in_def: self.in_def(), exported: self.exported() }
+        ImportFact { specifier: self.specifier().into(), mechanism: self.mechanism(), names, span: Span { start: self.line.start, end: self.line.end }, in_def: self.in_def(), exported: self.exported(), public: self.line.exported & 2 != 0 }
     }
 }
 impl<'a> Name<'a> {
@@ -111,7 +111,7 @@ impl Outline {
         let imports: Vec<ImportLine> = f.imports.iter().map(|i| {
             let at = names.len() as u32;
             names.extend(i.names.iter().map(|n| [put(&n.name), put(&n.alias)]));
-            ImportLine { specifier: put(&i.specifier), start: i.span.start, end: i.span.end, in_def: i.in_def.unwrap_or(NONE), names: at, count: i.names.len() as u32, mechanism: i.mechanism as u16, exported: i.exported as u16 }
+            ImportLine { specifier: put(&i.specifier), start: i.span.start, end: i.span.end, in_def: i.in_def.unwrap_or(NONE), names: at, count: i.names.len() as u32, mechanism: i.mechanism as u16, exported: i.exported as u16 | (i.public as u16) << 1 }
         }).collect();
         let mut says: Vec<u32> = f.names.iter().flat_map(|n| std::iter::once(said(n)).chain(words(n).filter(|w| w.len() < n.len()).map(said))).collect();
         says.sort_unstable();
@@ -252,7 +252,7 @@ mod tests {
     fn facts() -> FileFacts {
         let def = |name: &str, signature: &str, parent, owner: Option<&str>| DefFact {
             name: name.into(), kind: if parent == Some(0) { SymbolKind::Method } else { SymbolKind::Class }, name_span: Span { start: 3, end: 9 }, span: Span { start: 0, end: 90 }, parent, owner: owner.map(Into::into),
-            signature: signature.into(), params_hash: 7, exported: true, ast_hash: 1, shape_hash: 2, fingerprint: vec![], nodes: 3, metrics: vec![],
+            signature: signature.into(), params_hash: 7, exported: true, public: true, ast_hash: 1, shape_hash: 2, fingerprint: vec![], nodes: 3, metrics: vec![],
         };
         let reference = |name, qualifier, kind, in_def| RefFact { name, qualifier, span: Span { start: 1, end: 2 }, kind, in_def };
         let named = |name: &str, alias: &str| ImportedName { name: name.into(), alias: alias.into() };
@@ -261,9 +261,9 @@ mod tests {
             defs: vec![def("Store", "class Store<T>", None, None), def("get", "get(k: string): T", Some(0), None), def("Again", "class Again", None, Some("")), def("get", "get()", Some(0), Some("Trait"))],
             refs: vec![reference(0, NONE, RefKind::Extends, 0), reference(1, 0, RefKind::Implements, 2), reference(3, NONE, RefKind::Call, 1), reference(0, NONE, RefKind::Extends, NONE)],
             imports: vec![
-                ImportFact { specifier: "./a".into(), mechanism: ImportMechanism::ReExport, names: vec![named("*", "")], span: Span { start: 4, end: 5 }, in_def: None, exported: true },
-                ImportFact { specifier: "ünï".into(), mechanism: ImportMechanism::Dynamic, names: vec![], span: Span { start: 6, end: 7 }, in_def: Some(1), exported: false },
-                ImportFact { specifier: "./b".into(), mechanism: ImportMechanism::Static, names: vec![named("a", "b"), named("default", "x")], span: Span { start: 8, end: 9 }, in_def: None, exported: false },
+                ImportFact { specifier: "./a".into(), mechanism: ImportMechanism::ReExport, names: vec![named("*", "")], span: Span { start: 4, end: 5 }, in_def: None, exported: true, public: true },
+                ImportFact { specifier: "ünï".into(), mechanism: ImportMechanism::Dynamic, names: vec![], span: Span { start: 6, end: 7 }, in_def: Some(1), exported: false, public: false },
+                ImportFact { specifier: "./b".into(), mechanism: ImportMechanism::Static, names: vec![named("a", "b"), named("default", "x")], span: Span { start: 8, end: 9 }, in_def: None, exported: false, public: false },
             ],
             holds: vec![HoldFact { of: 0, name: "a".into(), holds: "Base".into() }, HoldFact { of: 0, name: "b".into(), holds: "x.y".into() }, HoldFact { of: NONE, name: "a".into(), holds: "ünï".into() }],
             ..Default::default()

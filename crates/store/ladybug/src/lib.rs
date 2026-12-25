@@ -92,7 +92,7 @@ fn node_cols(ns: &[&NodeRow]) -> Vec<Col> {
         i(&|n| n.id.0 as i64), i(&|n| n.kind as i64), s(&|n| &n.sub), s(&|n| &n.name), s(&|n| &n.qname), s(&|n| &n.path),
         s(&|n| &n.lang), s(&|n| &n.signature), s(&|n| &n.text), i(&|n| n.start as i64), i(&|n| n.end as i64),
         i(&|n| n.name_start as i64), i(&|n| n.name_end as i64), i(&|n| n.line as i64), i(&|n| n.end_line as i64),
-        i(&|n| n.exported as i64), i(&|n| n.ast_hash as i64), i(&|n| n.shape_hash as i64), i(&|n| n.views as i64), s(&|n| &n.attrs),
+        i(&|n| n.exported as i64 | (n.public as i64) << 1), i(&|n| n.ast_hash as i64), i(&|n| n.shape_hash as i64), i(&|n| n.views as i64), s(&|n| &n.attrs),
     ]
 }
 fn edge_cols(es: &[&EdgeRow]) -> Vec<Col> {
@@ -128,7 +128,7 @@ fn to_node(mut v: Vec<Value>) -> NodeRow {
         id: NodeId(int(&v[0]) as u64), kind: NodeKind::from_code(int(&v[1]) as u8), sub: text(&mut v[2]), name: text(&mut v[3]),
         qname: text(&mut v[4]), path: text(&mut v[5]), lang: text(&mut v[6]), signature: text(&mut v[7]), text: text(&mut v[8]),
         start: int(&v[9]) as u32, end: int(&v[10]) as u32, name_start: int(&v[11]) as u32, name_end: int(&v[12]) as u32,
-        line: int(&v[13]) as u32, end_line: int(&v[14]) as u32, exported: int(&v[15]) != 0, ast_hash: int(&v[16]) as u64,
+        line: int(&v[13]) as u32, end_line: int(&v[14]) as u32, exported: int(&v[15]) & 1 != 0, public: int(&v[15]) & 2 != 0, ast_hash: int(&v[16]) as u64,
         shape_hash: int(&v[17]) as u64, views: int(&v[18]) as u32, attrs: text(&mut v[19]),
     }
 }
@@ -257,7 +257,7 @@ impl GraphStore for LadybugGraph {
                     let (u, t) = (|a: &Int64Array| a.value(x) as u32, |a: &StringArray| a.value(x).to_string());
                     out.push(NodeRow {
                         id: NodeId(id.value(x) as u64), kind: NodeKind::from_code(kind.value(x) as u8), sub: t(sub), name: t(name), qname: t(qname), path: t(path), lang: t(lang), signature: t(sig), text: t(text),
-                        start: u(st), end: u(en), name_start: u(ns), name_end: u(ne), line: u(li), end_line: u(el), exported: ex.value(x) != 0, ast_hash: ast.value(x) as u64, shape_hash: sh.value(x) as u64, views: u(vi), attrs: t(at),
+                        start: u(st), end: u(en), name_start: u(ns), name_end: u(ne), line: u(li), end_line: u(el), exported: ex.value(x) & 1 != 0, public: ex.value(x) & 2 != 0, ast_hash: ast.value(x) as u64, shape_hash: sh.value(x) as u64, views: u(vi), attrs: t(at),
                     });
                 }
             }

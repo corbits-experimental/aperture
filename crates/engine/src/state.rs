@@ -506,6 +506,7 @@ impl Engine {
         let mut views = self.load_views(saved, &saved.files, &|_| None)?;
         Ok(Project::new(self, saved.files.iter().enumerate().map(|(i, s)| (s.clone(), parsed.get(&i).cloned(), std::mem::take(&mut views[i]))).collect(), None, true))
     }
+    pub(crate) fn paths(&self) -> Vec<String> { self.state.read().unwrap().saved.files.iter().map(|f| f.path.clone()).collect() }
     pub(crate) fn code_paths(&self) -> Vec<String> { self.state.read().unwrap().saved.files.iter().filter(|f| f.key.is_some()).map(|f| f.path.clone()).collect() }
     /// One file's facts, without loading the others.
     pub(crate) fn facts_of(&self, path: &str) -> Option<Arc<FileFacts>> {

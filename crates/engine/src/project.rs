@@ -110,7 +110,7 @@ impl Project {
             nodes.push(NodeRow {
                 id: f.ids[i], kind: NodeKind::Symbol, sub: d.kind.as_str().into(), name: d.name.clone(), qname: x.qualified_name(i), path: f.path.clone(), lang: x.lang.clone(),
                 signature: d.signature.clone(), text: docs.remove(&(i as u32)).unwrap_or_default(), start: d.span.start, end: d.span.end, name_start: d.name_span.start, name_end: d.name_span.end,
-                line: x.line_of(d.span.start), end_line: x.line_of(d.span.end.max(1) - 1), exported: d.exported, ast_hash: d.ast_hash, shape_hash: d.shape_hash, views: views(Some(&d.name_span)), attrs: attrs(a),
+                line: x.line_of(d.span.start), end_line: x.line_of(d.span.end.max(1) - 1), exported: d.exported, public: d.public, ast_hash: d.ast_hash, shape_hash: d.shape_hash, views: views(Some(&d.name_span)), attrs: attrs(a),
             });
             let parent = d.parent.map_or(f.id, |p| f.ids[p as usize]);
             edges.push(edge(parent, f.ids[i], EdgeKind::Contains, d.span, ViewId::Syntax, Confidence::Exact, true, String::new()));
@@ -197,6 +197,8 @@ impl Project {
             if many && !any && let Some(ImportTarget::File(p)) = all.first() && self.file_index(p) != Some(fi) {
                 edges.push(edge(f.id, file_id(p), EdgeKind::Imports, imp.span, ViewId::Syntax, Confidence::Scoped, true, detail));
             }
+            // `use Kind::*`: all that is in an enum or an inline module.
+            if imp.names.iter().any(|n| n.name == "*") { for t in self.targets(fi, i) { if let Found::Def(..) = t { edges.push(edge(f.id, self.found_id(t), EdgeKind::References, imp.span, ViewId::Syntax, Confidence::Scoped, f.views.is_empty(), "import".into())); } } }
             for (k, n) in imp.names.iter().enumerate().filter(|(_, n)| n.name != "*") {
                 let site = x.import_site(i, k);
                 for t in self.import_name(fi, i, &n.name) {

@@ -44,6 +44,8 @@ pub struct Node<'a> {
     pub line: u32,
     pub end_line: u32,
     pub exported: bool,
+    /// Nothing but where it stands keeps it from other packages.
+    pub public: bool,
     from: Kept<'a>,
 }
 #[derive(Clone, Copy)]
@@ -81,7 +83,7 @@ impl Node<'_> {
         if let Kept::Row(r) = self.from { return r.clone(); }
         NodeRow {
             id: self.id, kind: self.kind, sub: self.sub().into(), name: self.name().into(), qname: self.qname().into(), path: self.path().into(), lang: self.lang().into(), signature: self.signature().into(),
-            text: self.text().into(), start: self.start, end: self.end, name_start: self.name_start(), name_end: self.name_end(), line: self.line, end_line: self.end_line, exported: self.exported,
+            text: self.text().into(), start: self.start, end: self.end, name_start: self.name_start(), name_end: self.name_end(), line: self.line, end_line: self.end_line, exported: self.exported, public: self.public,
             ast_hash: self.ast_hash(), shape_hash: self.shape_hash(), views: self.views(), attrs: self.attrs().into(),
         }
     }
@@ -90,7 +92,7 @@ impl Node<'_> {
 impl std::fmt::Debug for Node<'_> { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { self.row().fmt(f) } }
 impl<'a> From<&'a NodeRow> for Node<'a> {
     #[inline]
-    fn from(r: &'a NodeRow) -> Self { Node { id: r.id, kind: r.kind, start: r.start, end: r.end, line: r.line, end_line: r.end_line, exported: r.exported, from: Kept::Row(r) } }
+    fn from(r: &'a NodeRow) -> Self { Node { id: r.id, kind: r.kind, start: r.start, end: r.end, line: r.line, end_line: r.end_line, exported: r.exported, public: r.public, from: Kept::Row(r) } }
 }
 
 /// A link between two nodes, by position.
@@ -164,7 +166,7 @@ impl CodeGraph {
     pub fn at(&self, i: usize) -> Node<'_> {
         if self.over.any && let Some(r) = self.edited(i) { return r.into(); }
         let (s, h) = (&*self.base, &self.base.hot[i]);
-        Node { id: NodeId(h.id), kind: NodeKind::from_code(h.kind), start: h.start, end: h.end, line: h.line, end_line: h.end_line, exported: h.exported != 0, from: Kept::Sheet(s, h, i as u32) }
+        Node { id: NodeId(h.id), kind: NodeKind::from_code(h.kind), start: h.start, end: h.end, line: h.line, end_line: h.end_line, exported: h.shown & 1 != 0, public: h.shown & 2 != 0, from: Kept::Sheet(s, h, i as u32) }
     }
     fn edited(&self, i: usize) -> Option<&NodeRow> {
         match i.checked_sub(self.base.len()) { Some(j) => self.over.more[j].as_deref(), None => self.over.now.get(&(i as u32)).map(|n| &**n) }

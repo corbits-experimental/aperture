@@ -42,6 +42,11 @@ pub trait Rules {
     fn lang(&self) -> &'static str;
     fn defs<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, parent: Option<SymbolKind>, out: &mut Vec<Def<'t>>);
     fn imports(&self, n: Node, src: &str, out: &mut Vec<ImportFact>);
+    /// See [`DefFact::public`], where it is not the same as `exported`.
+    /// `within` is the definition around it.
+    fn public(&self, d: &Def, _within: Option<&DefFact>, _src: &str) -> bool { d.exported }
+    /// See [`FileFacts::offers`].
+    fn offers(&self, _root: Node, _src: &str) -> Option<Vec<String>> { None }
     fn locals<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, out: &mut Vec<Local>);
     /// Called for identifier-like leaves that are not definition names.
     fn reference<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref>;
@@ -135,6 +140,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
     let mut open: Vec<(u32, u32)> = Vec::new(); // (def index, end byte)
     let (mut ds, mut ls, mut spelled) = (Vec::new(), Vec::new(), Vec::new());
 
+    f.offers = rules.offers(tree.root_node(), src);
     if let Some(d) = rules.docstring(tree.root_node()) {
         docstrings.push((span(d), None));
     }
@@ -172,6 +178,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
             for d in ds.drain(..) {
                 let i = f.defs.len() as u32;
                 let outer = span(d.outer);
+                let public = rules.public(&d, within.map(|w| &f.defs[w as usize]), src);
                 let name = d.name_text.unwrap_or_else(|| text(d.name, src).to_string());
                 if name.is_empty() { continue; }
                 // An impl block has no name of its own; it mentions a type.
@@ -184,7 +191,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
                     name, kind: d.kind, name_span: span(d.name), span: outer, parent: within, owner: d.owner,
                     signature: signature(src.get(outer.start as usize..sig_end).unwrap_or(""), long),
                     params_hash: d.params.map_or(0, |p| stable_hash(squash(text(p, src)).as_bytes()) as u32),
-                    exported: d.exported, ast_hash: 0, shape_hash: 0, fingerprint: vec![], nodes: 0,
+                    exported: d.exported, public, ast_hash: 0, shape_hash: 0, fingerprint: vec![], nodes: 0,
                     metrics: if run_elsewhere(src.get(attrs[depth as usize].unwrap_or(outer.start).min(outer.start) as usize..d.name.start_byte()).unwrap_or("")) { vec![("framework".into(), 1.0)] } else { vec![] },
                 });
                 open.push((i, outer.end));
@@ -465,6 +472,8 @@ pub fn join(dir: &str, rel: &str) -> Option<String> {
     }
     Some(parts.join("/"))
 }
+/// Is `path` this directory or in it? All is in the empty one.
+pub fn inside(path: &str, dir: &str) -> bool { dir.is_empty() || path.strip_prefix(dir).is_some_and(|r| r.is_empty() || r.starts_with('/')) }
 pub fn dir_of(path: &str) -> &str {
     path.rfind('/').map_or("", |i| &path[..i])
 }

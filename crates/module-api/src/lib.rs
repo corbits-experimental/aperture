@@ -104,11 +104,37 @@ pub trait LanguageModule: Send + Sync {
     /// - .get .push                        # names that say nothing of a type
     /// ```
     fn library(&self) -> &'static str { "" }
+    /// The packages written here and where others enter them. `project` knows
+    /// its files, not what is imported in them.
+    fn packages(&self, _project: &dyn ProjectView) -> Vec<Package> { vec![] }
     /// What code may name without an import, and which imports say nothing
     /// about the running program.
     fn naming(&self) -> Naming { Naming::default() }
     /// Grammar-specific vocabulary for syntax analyses.
     fn vocabulary(&self) -> &'static Vocabulary;
+}
+
+/// A package that this project makes, for itself or for others.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Package {
+    /// Its directory; what is in a package further in belongs to that one.
+    pub dir: String,
+    pub name: String,
+    pub language: &'static str,
+    /// Where others enter it. `None` if that cannot be told; a program has
+    /// none, and that is known.
+    pub entries: Option<Vec<Entry>>,
+    /// It says that it is never published: whoever uses it is in this project.
+    pub private: bool,
+}
+/// A file whose names others can use.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Entry {
+    /// How others ask for it, after the name of the package; often empty.
+    pub name: String,
+    pub file: String,
+    /// All that it imports is offered on, not only what it says so of.
+    pub all_imports: bool,
 }
 
 /// See [`LanguageModule::naming`].
@@ -118,6 +144,10 @@ pub struct Naming {
     pub shared: bool,
     /// Types are gone when the program runs, and what only imports them too.
     pub types_vanish: bool,
+    /// Names that begin so are not for others: Python's `_`.
+    pub hidden: Option<char>,
+    /// Words before a definition that only say who may reach it.
+    pub visibility: &'static [&'static str],
 }
 
 /// How generic analyses read a grammar without knowing the language.
@@ -134,6 +164,11 @@ pub struct Vocabulary {
     /// `(node kind, substring of its callee or text)` that allocate.
     pub allocations: &'static [(&'static str, &'static str)],
     pub parameters: &'static [&'static str],
+    /// Those of them, or what stands in them, that a caller may leave out.
+    pub optional: &'static [&'static str],
+    /// After these, and in the second ones, arguments are given by name, so
+    /// that their order means nothing.
+    pub by_name: (&'static [&'static str], &'static [&'static str]),
     /// In which order the parts of a node run and where their values go.
     pub flow: &'static flow::Flow,
     /// What well-known calls do with what they are given, one a line, as in
@@ -414,6 +449,8 @@ pub trait FactsView: Sync {
     fn vocabulary(&self, _path: &str) -> Option<&'static Vocabulary> { None }
     /// See [`LanguageModule::naming`]; of a language by its name.
     fn naming(&self, _language: &str) -> Naming { Naming::default() }
+    /// See [`LanguageModule::packages`]; those of all languages.
+    fn packages(&self) -> Vec<Package> { vec![] }
     fn limits(&self) -> &Limits;
     /// The language of a file, or `None` if it is not code.
     fn language(&self, path: &str) -> Option<&'static str>;

@@ -305,7 +305,7 @@ impl Parser<'_> {
             let is = |s: &S| matches!(&s.x, SetX::Word(w) if w == g);
             let any = |s: &S| word(s.at, "anything");
             let x = if is(a) && k == "anything" { Some((any(a), b.clone())) } else if is(b) && !matches!(a.x, SetX::Or(_)) { Some((a.clone(), any(b))) } else { None };
-            if let Some((a, b)) = x { let c = C { at, x: CondX::Is(a, how.clone(), b) }; return if yes { c } else { C { at, x: CondX::Not(c.into()) } }; }
+            if let Some((a, b)) = x { let c = C { at, x: CondX::Is(a, how.clone(), b) }; return if yes { c } else { denied(at, c) }; }
         }
         let s = if cond.is_some() { S { at, x: SetX::Where { set: set.into(), name, cond: cond.map(Box::new) } } } else { set };
         let e = |x| E { at, x };
@@ -486,7 +486,7 @@ impl Parser<'_> {
                     C { at: whole, x: CondX::Is(word(at, &name), if one { How::Same } else { How::In }, s) }
                 }
             };
-            all.push(if m == "and" { c } else { C { at: whole, x: CondX::Not(c.into()) } });
+            all.push(if m == "and" { c } else { denied(whole, c) });
         }
         self.made.push((at.from, at.to));
         Ok(S { at, x: SetX::Where { set: set.into(), name: Some(name), cond: self.joined(all).map(Box::new) } })
@@ -704,7 +704,7 @@ impl Parser<'_> {
     fn atom(&mut self) -> P<C> { if self.is("not") || matches!(self.peek(), T::Sign("(")) { self.deeper(Self::atom_) } else { self.atom_() } }
     fn atom_(&mut self) -> P<C> {
         let from = self.here();
-        if self.eat("not") { let c = self.atom()?; return Ok(C { at: from.to(c.at), x: CondX::Not(c.into()) }); }
+        if self.eat("not") { let c = self.atom()?; return Ok(denied(from.to(c.at), c)); }
         if let Some((along, n)) = self.along(0) { return self.on_path(from, along, n, true); }
         if let T::Word(w) = self.peek().clone() && matches!(w.as_str(), "some" | "any" | "no" | "every") {
             let path = self.along(1);
@@ -723,10 +723,10 @@ impl Parser<'_> {
         }
         // `nothing calls f` is `not anything calls f`.
         if self.is("nothing") {
-            if self.w.verb(&self.words_at(1)).is_none() && self.w.was(&self.words_at(1)).is_none() { self.next(); return Err(self.expected("a verb, as in `nothing calls f`,")); }
+            if self.w.verb(&self.words_at(1)).is_none() && !self.w.was(&self.words_at(1)).is_some_and(|w| matches!(w.0, Was::Passive(_) | Was::Active(_))) { self.next(); return Err(self.expected("a verb, as in `nothing calls f`,")); }
             self.next();
             let c = self.said(from, word(from, "anything"))?;
-            return Ok(C { at: c.at, x: CondX::Not(c.into()) });
+            return Ok(denied(c.at, c));
         }
         if matches!(self.peek(), T::Sign("(")) {
             // Either a condition, or a set about which something is said.
@@ -767,7 +767,7 @@ impl Parser<'_> {
         let (along, a, b) = self.path(along, n)?;
         let avoid = if !yes && (self.eat("through") || self.eat("passes")) { Some(self.place()?) } else { self.avoiding()? };
         let c = C { at: from.to(self.last()), x: CondX::Path { along, from: a, to: b, avoid } };
-        Ok(if yes { c } else { C { at: c.at, x: CondX::Not(c.into()) } })
+        Ok(if yes { c } else { denied(c.at, c) })
     }
     fn rest(&self) -> &str { let a = self.here().from; let r = &self.src[a..]; r[..r.find('\n').unwrap_or(r.len())].trim() }
     fn place(&mut self) -> P<S> {
@@ -798,9 +798,9 @@ impl Parser<'_> {
             let not = self.eat("not");
             if self.eat("empty") { self.old(at.to(self.last()), "that there is none is `nothing calls f`, or `count(…) = 0`"); return Ok(self.exists(from.to(self.last()), not, s)); }
             self.old(at, format!("leave out `{}`", self.text(at)));
-            if not { let c = self.said(from, s)?; return Ok(C { at: c.at, x: CondX::Not(c.into()) }); }
+            if not { let c = self.said(from, s)?; return Ok(denied(c.at, c)); }
         }
-        if self.eat("not") { self.old(at, "`not` comes before the whole condition: `not f in …`"); let c = self.said(from, s)?; return Ok(C { at: c.at, x: CondX::Not(c.into()) }); }
+        if self.eat("not") { self.old(at, "`not` comes before the whole condition: `not f in …`"); let c = self.said(from, s)?; return Ok(denied(c.at, c)); }
         let end = |p: &Self| from.to(p.last());
         if let Some((w, n)) = self.w.since(&self.words()) {
             // `signature changed` is said of a property.
@@ -834,7 +834,7 @@ impl Parser<'_> {
                     if !matches!(h, How::Verb(..)) { return Err(wrong(at, "`nothing` stands on one side of a verb").or("nothing calls f")); }
                     let any = word(at, "anything");
                     let c = C { at: end(self), x: if back { CondX::Is(any, h, s) } else { CondX::Is(s, h, any) } };
-                    return Ok(C { at: c.at, x: CondX::Not(c.into()) });
+                    return Ok(denied(c.at, c));
                 }
                 if (self.is("any") || self.is("some") || self.is("a") && !self.known("a")) && !matches!(self.after(1), T::End) { self.next(); let w = self.text(at).to_string(); self.old(at, format!("leave out `{w}`")); }
                 if let T::Word(n) = self.peek().clone() && n.len() < 3 && !self.known(&n) && self.w.kind(&n).is_none() && self.noun(&n).is_none() && !GRAMMAR.contains(&n.as_str()) {
@@ -862,7 +862,7 @@ impl Parser<'_> {
                 self.next();
                 let o = self.primary()?;
                 let c = C { at: end(self), x: CondX::Is(s, How::Same, o) };
-                return Ok(if x == "=" { c } else { C { at: c.at, x: CondX::Not(c.into()) } });
+                return Ok(if x == "=" { c } else { denied(c.at, c) });
             }
             if let T::Text(t) = self.after(1) { return Err(wrong(self.here(), "compare one of its properties, not the thing itself").or(format!("{}.{} {x} {}", self.text(s.at), if crate::check::is_path(t) { "path" } else { "name" }, quote(t)))); }
         }
@@ -929,7 +929,7 @@ impl Parser<'_> {
             else if !s.contains('*') && s.contains('%') { s = s.replace('%', "*"); self.old(to, "any text is `*`, not `%`"); }
             else if !s.contains(['*', '?']) && !s.is_empty() { s = format!("*{s}*"); self.old(to, "in `like` a `*` stands for any text; text as it is takes `=`"); }
             let c = C { at: end(self), x: CondX::Like(a, s) };
-            return Ok(if not { C { at: c.at, x: CondX::Not(c.into()) } } else { c });
+            return Ok(if not { denied(c.at, c) } else { c });
         }
         let op = match self.peek() { T::Sign("=") => Op::Eq, T::Sign("!=") => Op::Ne, T::Sign("<") => Op::Lt, T::Sign("<=") => Op::Le, T::Sign(">") => Op::Gt, T::Sign(">=") => Op::Ge, _ => return Err(self.expected("a comparison such as `>= 10`")) };
         self.next();
@@ -938,13 +938,13 @@ impl Parser<'_> {
             self.next();
             self.old(self.last(), "this property is a condition by itself: `f.exported`, `not f.exported`");
             let c = C { at: end(self), x: CondX::Flag(of.clone(), word.clone()) };
-            return Ok(if (w == "true") == (op == Op::Eq) { c } else { C { at: c.at, x: CondX::Not(c.into()) } });
+            return Ok(if (w == "true") == (op == Op::Eq) { c } else { denied(c.at, c) });
         }
         let b = self.expr()?;
         // `x.function = f`: the same thing, not only one of the same name.
         if let (ExprX::Prop { of, word, rev: None }, ExprX::Set(s), Op::Eq | Op::Ne) = (&a.x, &b.x, op) && self.w.around(word) {
             let c = C { at: end(self), x: CondX::Is(S { at: a.at, x: SetX::Around(of.clone().into(), word.clone()) }, How::Same, s.clone()) };
-            return Ok(if op == Op::Eq { c } else { C { at: c.at, x: CondX::Not(c.into()) } });
+            return Ok(if op == Op::Eq { c } else { denied(c.at, c) });
         }
         for e in [&a, &b] { if let ExprX::Set(s) = &e.x { let path = matches!(&if std::ptr::eq(e, &a) { &b } else { &a }.x, ExprX::Prop { word, .. } if matches!(word.as_str(), "path" | "file" | "directory")); return Err(wrong(e.at, "this is a thing, not a value; compare one of its properties").or(format!("{}.{}", self.text(s.at), if path { "path" } else { "name" }))); } }
         let value = |e: &E| matches!(e.x, ExprX::Number(_) | ExprX::Text(_));
@@ -1042,6 +1042,13 @@ fn set(s: &S, inner: bool) -> String {
         SetX::Path { along, from, to, avoid } => format!("{} path from {} to {}{}", along.word(), set(from, true), set(to, true), avoid.as_ref().map_or(String::new(), |a| format!(" avoiding {}", set(a, true)))),
     }
 }
+/// That it is not so. That there are none is written one way, `count(…) = 0`.
+fn denied(at: At, c: C) -> C {
+    match c.x {
+        CondX::Compare(a @ E { x: ExprX::Count(_), .. }, Op::Gt, b @ E { x: ExprX::Number(0), .. }) => C { at, x: CondX::Compare(a, Op::Eq, b) },
+        _ => C { at, x: CondX::Not(c.into()) },
+    }
+}
 /// What a condition is about.
 fn subject(s: &S) -> String { match &s.x { SetX::Part(..) | SetX::Path { .. } => format!("({})", set(s, false)), _ => set(s, true) } }
 fn cond(c: &C, inner: bool, gap: &str) -> String {
@@ -1053,7 +1060,6 @@ fn cond(c: &C, inner: bool, gap: &str) -> String {
             CondX::Is(a, How::Same, b) => format!("{} != {}", subject(a), set(b, true)),
             CondX::Is(a, How::Verb(..), _) if is_any(a) => cond(c, true, " ").replacen("anything", "nothing", 1),
             CondX::Is(a, How::Verb(v, many), b) if is_any(b) => format!("{} {v}{} nothing", subject(a), if *many { "+" } else { "" }),
-            CondX::Compare(a @ E { x: ExprX::Count(_), .. }, Op::Gt, E { x: ExprX::Number(0), .. }) => format!("{} = 0", expr(a)),
             _ => format!("not {}", cond(c, true, " ")),
         },
         CondX::Is(s, h, o) => format!("{} {} {}", subject(s), match h { How::In => "in".into(), How::Same => "=".into(), How::Verb(v, many) => format!("{v}{}", if *many { "+" } else { "" }) }, set(o, true)),

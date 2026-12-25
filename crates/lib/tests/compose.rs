@@ -98,7 +98,7 @@ fn a_project_chooses_the_parts() {
     let root = d.path();
     start(root);
     let usual = titles(run(&plain(root, "").unwrap(), "review", json!({})));
-    assert_eq!(usual, ["Risk", "Changed symbols, most depended on first", "Changes to exported symbols", "Problems on the changed lines", "Other files this reaches", "Tests to run", "Changed without a test", "Usually changed together, but not this time"]);
+    assert_eq!(usual, ["Risk", "Changed symbols, most depended on first", "Changes to what others can use", "Problems on the changed lines", "Other files this reaches", "Tests to run", "Changed without a test", "Usually changed together, but not this time"]);
     // Exactly these; also from elsewhere, in this order.
     let a = plain(root, "[compose.review]\nparts = [\"markers\", \"change-risk\"]\n").unwrap();
     assert_eq!(titles(run(&a, "review", json!({})))[1], "Risk");

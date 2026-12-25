@@ -102,7 +102,7 @@ impl Analysis for Ask {
         let mut r = Report::new("Answer", Shape::Table { columns, rows });
         r.omitted = t.more as u64;
         if n == 0 { r = r.note("Nothing matches."); }
-        if unsure > 0 { r = r.note(format!("{unsure} of these {n} rows rest on a link that could not be resolved for certain.")); }
+        if unsure > 0 { r = r.note(format!("{unsure} of these {n} rows rest on something that could not be told for certain.")); }
         for n in t.notes { r = r.note(n); }
         if ranges { r = r.note("`2 to 5` means: certainly 2, possibly up to 5."); }
         if n > 0 && let Some(rev) = &since { r = r.next("changed-symbols", &[("from", rev)], "shows what was moved, renamed or edited"); }

@@ -11,11 +11,31 @@ pub struct Python;
 struct PyRules;
 impl LanguageModule for Python {
     fn id(&self) -> &'static str { "python" }
-    fn version(&self) -> u32 { 3 }
+    fn version(&self) -> u32 { 5 }
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "python" | "py").then_some("py") }
     fn matches(&self, path: &str) -> bool { path.ends_with(".py") || path.ends_with(".pyi") }
     fn parse(&self, _: &str, src: &str) -> Option<Tree> { kit::parse(&tree_sitter_python::LANGUAGE.into(), src) }
     fn extract(&self, path: &str, src: &str, tree: &Tree, limits: &Limits) -> FileFacts { kit::extract(&PyRules, path, src, tree, limits) }
+    fn naming(&self) -> Naming { Naming { hidden: Some('_'), ..Default::default() } }
+    fn packages(&self, p: &dyn ProjectView) -> Vec<Package> {
+        let mut dirs: Vec<&str> = p.paths().iter().filter(|f| matches!(f.rsplit('/').next(), Some("pyproject.toml" | "setup.py" | "setup.cfg"))).map(|f| dir_of(f)).collect();
+        dirs.dedup();
+        let mut out: Vec<Package> = dirs.iter().map(|d| Package { dir: d.to_string(), name: d.rsplit('/').next().unwrap_or("").into(), language: "python", entries: None, private: false }).collect();
+        for f in p.paths().iter().filter(|f| f.ends_with(".py")) {
+            let Some(k) = out.iter_mut().filter(|k| inside(f, &k.dir)).max_by_key(|k| k.dir.len()) else { continue };
+            let inner = f[k.dir.len()..].trim_start_matches('/');
+            let inner = inner.strip_prefix("src/").unwrap_or(inner);
+            let mut parts: Vec<&str> = inner.trim_end_matches(".py").split('/').collect();
+            let whole = parts.last() == Some(&"__init__");
+            if whole { parts.pop(); }
+            // What is installed is a package, not a script beside it.
+            let top = &f[..f.len() - inner.len()];
+            if parts.is_empty() || inner.find('/').is_none_or(|i| !p.exists(&format!("{top}{}/__init__.py", &inner[..i]))) { continue; }
+            if parts.iter().any(|x| x.starts_with('_') || matches!(*x, "test" | "tests" | "testing" | "docs" | "examples" | "conftest")) { continue; }
+            k.entries.get_or_insert_default().push(Entry { name: parts.join("."), file: f.clone(), all_imports: whole });
+        }
+        out
+    }
     fn resolver(&self, p: &dyn ProjectView) -> std::sync::Arc<dyn ImportResolver> {
         // Source roots: the project, `src`, and the parents of top-level packages.
         let mut roots = vec![String::new(), "src".into()];
@@ -41,6 +61,8 @@ static VOCAB: Vocabulary = Vocabulary {
     allocations: &[("list", ""), ("dictionary", ""), ("set", ""), ("list_comprehension", ""), ("dictionary_comprehension", ""), ("set_comprehension", ""),
         ("call", "list("), ("call", "dict("), ("call", ".copy"), ("call", "deepcopy")],
     parameters: &["identifier", "typed_parameter", "default_parameter", "typed_default_parameter", "list_splat_pattern", "dictionary_splat_pattern"],
+    optional: &["default_parameter", "typed_default_parameter", "list_splat_pattern", "dictionary_splat_pattern"],
+    by_name: (&["keyword_separator", "list_splat_pattern"], &["dictionary_splat_pattern"]),
     flow: &flow::FLOW,
     models: include_str!("models.txt"),
     implicit: &["__*__"],
@@ -90,9 +112,29 @@ impl Rules for PyRules {
             _ => {}
         }
     }
+    fn offers(&self, root: Node, src: &str) -> Option<Vec<String>> {
+        // `__all__ = [...]`, and what is added to it later. What only running
+        // it can tell leaves the rest to the names.
+        let mut all: Option<Vec<String>> = None;
+        for s in children(root).filter(|s| s.kind() == "expression_statement").filter_map(|s| s.named_child(0)) {
+            let (list, first) = match s.kind() {
+                "assignment" | "augmented_assignment" if s.child_by_field_name("left").is_some_and(|l| kit::text(l, src) == "__all__") => (s.child_by_field_name("right")?, s.kind() == "assignment"),
+                "call" if s.child_by_field_name("function").is_some_and(|f| matches!(kit::text(f, src), "__all__.extend" | "__all__.append")) => (s.child_by_field_name("arguments").and_then(|a| a.named_child(0))?, false),
+                _ => continue,
+            };
+            if !matches!(list.kind(), "list" | "tuple" | "expression_list" | "string") { return None; }
+            let mut names = vec![];
+            if list.kind() == "string" { names.push(list) } else { names.extend(children(list).filter(|c| !c.kind().ends_with("comment"))) }
+            if names.iter().any(|c| c.kind() != "string") { return None; }
+            let v = if first { all.insert(vec![]) } else { all.get_or_insert_default() };
+            v.extend(names.iter().map(|c| kit::text(*c, src).trim_matches(['"', '\'']).to_string()));
+        }
+        all
+    }
     fn imports(&self, n: Node, src: &str, out: &mut Vec<ImportFact>) {
         let t = |n: Node| squash(kit::text(n, src)).replace(' ', "");
-        let mk = |specifier, names| ImportFact { specifier, mechanism: ImportMechanism::Static, names, span: span(n), in_def: None, exported: true };
+        // `from .a import b as b` says that it passes `b` on.
+        let mk = |specifier, names: Vec<ImportedName>| { let public = names.iter().any(|m| m.alias.is_empty()) || children(n).any(|c| c.kind() == "aliased_import" && c.child_by_field_name("name").map(t) == c.child_by_field_name("alias").map(t)); ImportFact { specifier, mechanism: ImportMechanism::Static, names, span: span(n), in_def: None, exported: true, public } };
         match n.kind() {
             "import_statement" => for c in children(n) {
                 match c.kind() {

@@ -11,12 +11,30 @@ pub struct Go;
 struct GoRules;
 impl LanguageModule for Go {
     fn id(&self) -> &'static str { "go" }
-    fn version(&self) -> u32 { 4 }
+    fn version(&self) -> u32 { 5 }
     fn extension(&self, name: &str) -> Option<&'static str> { (name == "go").then_some("go") }
     fn matches(&self, path: &str) -> bool { path.ends_with(".go") }
     fn config_files(&self) -> &[&'static str] { &["go.mod"] }
     fn parse(&self, _: &str, src: &str) -> Option<Tree> { kit::parse(&tree_sitter_go::LANGUAGE.into(), src) }
     fn extract(&self, path: &str, src: &str, tree: &Tree, limits: &Limits) -> FileFacts { kit::extract(&GoRules, path, src, tree, limits) }
+    fn packages(&self, p: &dyn ProjectView) -> Vec<Package> {
+        let mut out: Vec<Package> = p.paths().iter().filter(|f| f.as_str() == "go.mod" || f.ends_with("/go.mod")).filter_map(|f| {
+            let name = p.read(f)?.lines().find_map(|l| Some(l.trim().strip_prefix("module")?.split_whitespace().next()?.trim_matches('"').to_string()))?;
+            Some(Package { dir: dir_of(f).into(), name, language: "go", entries: Some(vec![]), private: false })
+        }).collect();
+        for f in p.paths().iter().filter(|f| f.ends_with(".go") && !f.ends_with("_test.go")) {
+            let dir = dir_of(f);
+            // Only the module and what stands below `internal/`'s parent may
+            // name what is in it.
+            if dir.split('/').any(|x| matches!(x, "internal" | "testdata" | "vendor") || x.starts_with(['_', '.'])) { continue; }
+            let Some(m) = out.iter_mut().filter(|m| inside(dir, &m.dir)).max_by_key(|m| m.dir.len()) else { continue };
+            // A program can stand beside a package, left out of the usual build.
+            if p.read(f).is_some_and(|s| s.lines().find_map(|l| l.strip_prefix("package ")).is_some_and(|n| n.split_whitespace().next() == Some("main"))) { continue; }
+            let name = dir[m.dir.len()..].trim_start_matches('/').to_string();
+            m.entries.get_or_insert_default().push(Entry { name, file: f.clone(), all_imports: false });
+        }
+        out
+    }
     fn resolver(&self, p: &dyn ProjectView) -> std::sync::Arc<dyn ImportResolver> {
         let mut mods: Vec<(String, String)> = p.paths().iter().filter(|f| *f == "go.mod" || f.ends_with("/go.mod")).filter_map(|f| {
             let t = p.read(f)?;
@@ -29,7 +47,7 @@ impl LanguageModule for Go {
     }
     fn tokens(&self, path: &str, src: &str) -> Vec<(Span, u64)> { self.parse(path, src).map(|t| kit::tokens(&GoRules, src, &t)).unwrap_or_default() }
     fn frames(&self) -> &'static [(&'static str, &'static str)] { &[("package p\n", ""), ("package p\nfunc _() {\n", "\n}"), ("package p\nvar _ = ", ""), ("package p\ntype _ struct {\n", "\n}")] }
-    fn naming(&self) -> Naming { Naming { shared: true, types_vanish: false } }
+    fn naming(&self) -> Naming { Naming { shared: true, ..Default::default() } }
     fn vocabulary(&self) -> &'static Vocabulary { &VOCAB }
     fn library(&self) -> &'static str { include_str!("library.txt") }
 }
@@ -43,6 +61,8 @@ static VOCAB: Vocabulary = Vocabulary {
     calls: &["call_expression"],
     allocations: &[("call_expression", "make("), ("call_expression", "new("), ("call_expression", "append("), ("composite_literal", ""), ("func_literal", ""), ("call_expression", "fmt.Sprintf")],
     parameters: &["parameter_declaration", "variadic_parameter_declaration"],
+    optional: &["variadic_parameter_declaration"],
+    by_name: (&[], &[]),
     flow: &flow::FLOW,
     models: include_str!("models.txt"),
     implicit: &["String", "Error", "Unwrap", "Is", "As", "ServeHTTP", "MarshalJSON", "UnmarshalJSON", "MarshalText", "UnmarshalText", "MarshalYAML", "UnmarshalYAML", "Read", "Write", "Close", "Seek", "ReadFrom", "WriteTo", "ReadAt", "WriteAt", "Len", "Less", "Swap", "Push", "Pop", "Scan", "Value", "Format", "GoString", "RoundTrip", "Lock", "Unlock", "Deadline", "Done", "Err"],
@@ -107,7 +127,7 @@ impl Rules for GoRules {
         if last.starts_with('v') && last[1..].parse::<u32>().is_ok() { last = s.rsplit('/').nth(1).unwrap_or(last); }
         let alias = n.child_by_field_name("name").map(|x| kit::text(x, src).to_string()).unwrap_or_else(|| last.trim_start_matches("go-").to_string());
         let names = match alias.as_str() { "_" => vec![], "." => vec![ImportedName { name: "*".into(), alias: String::new() }], _ => vec![ImportedName { name: "*".into(), alias }] };
-        out.push(ImportFact { specifier: s, mechanism: ImportMechanism::Static, names, span: span(n), in_def: None, exported: false });
+        out.push(ImportFact { specifier: s, mechanism: ImportMechanism::Static, names, span: span(n), in_def: None, exported: false, public: false });
     }
     fn locals<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, out: &mut Vec<Local>) {
         let block = || ancestor(at, n, &["block", "if_statement", "for_statement", "expression_switch_statement", "type_switch_statement", "expression_case", "communication_case"]);

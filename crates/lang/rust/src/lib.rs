@@ -13,7 +13,7 @@ struct RustRules;
 
 impl LanguageModule for Rust {
     fn id(&self) -> &'static str { "rust" }
-    fn version(&self) -> u32 { 6 }
+    fn version(&self) -> u32 { 8 }
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "rust" | "rs").then_some("rs") }
     /// `mod tests` beside the code it tests.
     fn is_test(&self, n: &aperture_model::Node<'_>) -> bool { n.qname().split('.').rev().skip(1).any(|p| matches!(p, "tests" | "test")) || n.sub() == "module" && matches!(n.name(), "tests" | "test") }
@@ -21,6 +21,23 @@ impl LanguageModule for Rust {
     fn config_files(&self) -> &[&'static str] { &["Cargo.toml"] }
     fn parse(&self, _: &str, src: &str) -> Option<Tree> { kit::parse(&tree_sitter_rust::LANGUAGE.into(), src) }
     fn extract(&self, path: &str, src: &str, tree: &Tree, limits: &Limits) -> FileFacts { kit::extract(&RustRules, path, src, tree, limits) }
+    fn packages(&self, p: &dyn ProjectView) -> Vec<Package> {
+        p.paths().iter().filter(|f| f.as_str() == "Cargo.toml" || f.ends_with("/Cargo.toml")).filter_map(|f| {
+            let (dir, v) = (dir_of(f), p.read(f)?.parse::<toml::Table>().ok()?);
+            let name = v.get("package")?.get("name")?.as_str()?.to_string();
+            let lib = v.get("lib");
+            let file = join(dir, lib.and_then(|l| l.get("path")).and_then(|x| x.as_str()).unwrap_or("src/lib.rs")).filter(|f| p.exists(f));
+            // Without a library it is a program, or its files are not here.
+            let entries = match file {
+                Some(file) => Some(vec![Entry { file, ..Default::default() }]),
+                None if lib.is_none() && (v.contains_key("bin") || p.exists(&join(dir, "src/main.rs")?) || p.paths().iter().any(|x| inside(x, &join(dir, "src/bin").unwrap_or_default()))) => Some(vec![]),
+                None => None,
+            };
+            let private = match v.get("package")?.get("publish") { Some(toml::Value::Boolean(b)) => !b, Some(toml::Value::Array(a)) => a.is_empty(), _ => false };
+            Some(Package { dir: dir.into(), name, language: "rust", entries, private })
+        }).collect()
+    }
+    fn naming(&self) -> Naming { Naming { visibility: &["pub"], ..Default::default() } }
     fn resolver(&self, p: &dyn ProjectView) -> std::sync::Arc<dyn ImportResolver> { std::sync::Arc::new(RustResolver::new(p)) }
     fn tokens(&self, path: &str, src: &str) -> Vec<(Span, u64)> { self.parse(path, src).map(|t| kit::tokens(&RustRules, src, &t)).unwrap_or_default() }
     fn frames(&self) -> &'static [(&'static str, &'static str)] { &[("", ""), ("fn _f() {\n", "\n}"), ("impl _T {\n", "\n}"), ("fn _f() { match _x {\n", "\n} }"), ("struct _S {\n", "\n}")] }
@@ -40,6 +57,8 @@ static VOCAB: Vocabulary = Vocabulary {
         ("call_expression", ".to_string"), ("call_expression", ".to_owned"), ("call_expression", ".to_vec"), ("call_expression", ".clone"),
         ("call_expression", ".collect"), ("call_expression", "String::from"), ("macro_invocation", "vec!"), ("macro_invocation", "format!")],
     parameters: &["parameter", "self_parameter"],
+    optional: &[],
+    by_name: (&[], &[]),
     flow: &flow::FLOW,
     models: include_str!("models.txt"),
     implicit: &[],
@@ -47,6 +66,10 @@ static VOCAB: Vocabulary = Vocabulary {
 };
 
 fn is_pub(n: Node) -> bool { children(n).any(|c| c.kind() == "visibility_modifier") }
+/// `pub`, and not only `pub(crate)` or the like.
+fn wide(n: Node) -> bool { children(n).any(|c| c.kind() == "visibility_modifier" && c.child_count() == 1) }
+/// Is this written in an `impl` of a trait?
+fn implements(n: Node) -> bool { ancestor(Path(&[]), n, &["impl_item"]).is_some_and(|i| i.child_by_field_name("trait").is_some()) }
 /// `Vec<Foo>` → `Vec`, `a::B<T>` → `B`, `&mut C` → `C`.
 fn type_name<'t>(n: Node<'t>) -> Option<Node<'t>> {
     match n.kind() {
@@ -99,6 +122,15 @@ impl Rules for RustRules {
             out.push(Def { kind, name, name_text: None, owner: None, outer: n, params: field("parameters"), body: field("body"), exported });
         }
     }
+    fn public(&self, d: &Def, within: Option<&DefFact>, src: &str) -> bool {
+        match d.kind {
+            SymbolKind::EnumMember | SymbolKind::Impl => true,
+            // It then belongs to the crate, wherever it is written.
+            SymbolKind::Macro => { let mut a = d.outer.prev_named_sibling(); while let Some(x) = a.filter(|x| x.kind() == "attribute_item" || x.kind().ends_with("comment")) { if kit::text(x, src).contains("macro_export") { return true; } a = x.prev_named_sibling(); } false }
+            // What a trait has is as public as the trait.
+            _ => wide(d.outer) || within.is_some_and(|w| w.kind == SymbolKind::Trait || w.kind == SymbolKind::Impl && implements(d.outer) || w.kind == SymbolKind::EnumMember),
+        }
+    }
     fn imports(&self, n: Node, src: &str, out: &mut Vec<ImportFact>) {
         match n.kind() {
             "mod_item" if n.child_by_field_name("body").is_none() => if let Some(name) = n.child_by_field_name("name") {
@@ -108,7 +140,7 @@ impl Rules for RustRules {
                     let a = kit::text(p, src);
                     a.contains("path").then(|| a.split('"').nth(1).map(String::from)).flatten()
                 });
-                out.push(ImportFact { specifier: path.unwrap_or_else(|| t.clone()), mechanism: ImportMechanism::Mod, names: vec![ImportedName { name: "*".into(), alias: t }], span: span(n), in_def: None, exported: true });
+                out.push(ImportFact { specifier: path.unwrap_or_else(|| t.clone()), mechanism: ImportMechanism::Mod, names: vec![ImportedName { name: "*".into(), alias: t }], span: span(n), in_def: None, exported: true, public: wide(n) });
             },
             "use_declaration" => {
                 let mut leaves = Vec::new();
@@ -116,8 +148,11 @@ impl Rules for RustRules {
                 // Child modules see private imports too (`use super::*`), and code
                 // elsewhere that names one does not compile, so follow them all.
                 let exported = ancestor(Path(&[]), n, &["function_item"]).is_none();
-                for (prefix, name, alias) in leaves {
-                    out.push(ImportFact { specifier: prefix, mechanism: ImportMechanism::Use, names: vec![ImportedName { name, alias }], span: span(n), in_def: None, exported });
+                for (mut prefix, name, alias) in leaves {
+                    // `use kind::*` may mean the module that stands beside it.
+                    let first = prefix.split("::").next().unwrap_or("");
+                    if !matches!(first, "" | "crate" | "self" | "super" | "std" | "core" | "alloc" | "$crate") && n.parent().is_some_and(|p| children(p).any(|m| m.kind() == "mod_item" && m.child_by_field_name("body").is_some() && m.child_by_field_name("name").is_some_and(|x| kit::text(x, src) == first))) { prefix.insert_str(0, "self::"); }
+                    out.push(ImportFact { specifier: prefix, mechanism: ImportMechanism::Use, names: vec![ImportedName { name, alias }], span: span(n), in_def: None, exported, public: exported && wide(n) });
                 }
             }
             _ => {}
