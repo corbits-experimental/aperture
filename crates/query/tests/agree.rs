@@ -8,10 +8,11 @@ use aperture_query::plan::Op;
 use aperture_query::*;
 
 /// Facts in a list. It may refuse to be asked in some ways, as real ones do.
-struct Facts { name: &'static str, columns: &'static [&'static str], rows: Vec<(Vec<Val>, bool)>, needs: Option<usize> }
+struct Facts { name: &'static str, columns: &'static [&'static str], rows: Vec<(Vec<Val>, bool)>, needs: Option<usize>, open: Option<usize> }
 impl Relation for Facts {
     fn name(&self) -> &str { self.name }
     fn columns(&self) -> &[&'static str] { self.columns }
+    fn open(&self) -> Option<usize> { self.open }
     fn cost(&self, known: &[bool]) -> Option<f64> {
         if self.needs.is_some_and(|n| !known[n]) { return None; }
         Some(self.rows.len() as f64 / (1 + known.iter().filter(|k| **k).count()) as f64)
@@ -29,12 +30,12 @@ fn facts(d: &mut Dice) -> Database<'static> {
     let mut db = Database::default();
     let id = |x: u64| Val::Id(x as u32);
     let things = (0..n).map(|i| (vec![id(i), Val::Int(d.roll(4) as i64), Val::text(["a/x", "a/y", "ab/z"][d.roll(3) as usize])], d.roll(5) > 0)).collect();
-    db.add(Facts { name: "thing", columns: &["thing", "size", "path"], rows: things, needs: None });
+    db.add(Facts { name: "thing", columns: &["thing", "size", "path"], rows: things, needs: None, open: None });
     for name in ["calls", "uses"] {
         // The same link may be there twice, once as a guess.
         let rows = (0..d.roll(n * 2 + 1)).map(|_| (vec![id(d.roll(n)), id(d.roll(n))], d.roll(3) > 0)).collect();
         // As a list, or as real ones are kept, some of them by way of hubs.
-        if d.roll(2) == 0 { db.add(Facts { name, columns: &["from", "to"], rows, needs: None }); continue; }
+        if d.roll(2) == 0 { db.add(Facts { name, columns: &["from", "to"], rows, needs: None, open: None }); continue; }
         let hubs = d.roll(3) as u32;
         let mut pairs = |a: u64, b: u64| (0..if hubs == 0 { 0 } else { d.roll(5) }).map(|_| (d.roll(a) as u32, d.roll(b) as u32)).collect::<Vec<_>>();
         let (into, out) = (pairs(n, hubs as u64), pairs(hubs as u64, n));
@@ -43,9 +44,9 @@ fn facts(d: &mut Dice) -> Database<'static> {
         db.add(vocabulary::Linked::new(name, ["from", "to"], move || Ok(net::Draft { links: links.clone(), hubs, into: into.clone(), out: out.clone(), apart, ..Default::default() })));
     }
     let rows = (0..d.roll(n * 2)).map(|_| (vec![Val::text(["p", "q"][d.roll(2) as usize]), id(d.roll(n))], d.roll(4) > 0)).collect();
-    db.add(Facts { name: "like", columns: &["pattern", "thing"], rows, needs: Some(0) });
-    let rows = (0..d.roll(n * 2)).map(|_| (vec![Val::text(["p", "q"][d.roll(2) as usize]), id(d.roll(n)), Val::Int(d.roll(4) as i64)], d.roll(4) > 0)).collect();
-    db.add(Facts { name: "size", columns: &["of", "thing", "size"], rows, needs: None });
+    db.add(Facts { name: "like", columns: &["pattern", "thing"], rows, needs: Some(0), open: None });
+    let rows = (0..d.roll(n * 2)).map(|_| (vec![Val::text(["p", "q"][d.roll(2) as usize]), id(d.roll(n)), match d.roll(6) { 4 => Val::Unknown, 5 => Val::Unknown, x => Val::Int(x as i64) }], d.roll(4) > 0)).collect();
+    db.add(Facts { name: "size", columns: &["of", "thing", "size"], rows, needs: None, open: Some(2) });
     db
 }
 /// What the generator may speak of: definitions, and things named around.
@@ -140,11 +141,11 @@ fn compare(part: u64) {
 
 fn links(rows: &[(u32, u32, bool)]) -> Database<'static> {
     let mut db = Database::default();
-    db.add(Facts { name: "calls", columns: &["from", "to"], rows: rows.iter().map(|(a, b, s)| (vec![Val::Id(*a), Val::Id(*b)], *s)).collect(), needs: None });
+    db.add(Facts { name: "calls", columns: &["from", "to"], rows: rows.iter().map(|(a, b, s)| (vec![Val::Id(*a), Val::Id(*b)], *s)).collect(), needs: None, open: None });
     let mut all: Vec<u32> = rows.iter().flat_map(|r| [r.0, r.1]).collect();
     all.sort_unstable();
     all.dedup();
-    db.add(Facts { name: "thing", columns: &["thing"], rows: all.into_iter().map(|i| (vec![Val::Id(i)], true)).collect(), needs: None });
+    db.add(Facts { name: "thing", columns: &["thing"], rows: all.into_iter().map(|i| (vec![Val::Id(i)], true)).collect(), needs: None, open: None });
     db
 }
 fn ids(b: &sets::Bits) -> Vec<u32> { b.iter().collect() }

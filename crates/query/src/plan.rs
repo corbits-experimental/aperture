@@ -14,8 +14,10 @@ impl Op {
     pub fn sign(self) -> &'static str { match self { Op::Eq => "=", Op::Ne => "!=", Op::Lt => "<", Op::Le => "<=", Op::Gt => ">", Op::Ge => ">=" } }
     /// The same seen from the other side.
     pub fn turned(self) -> Op { match self { Op::Lt => Op::Gt, Op::Le => Op::Ge, Op::Gt => Op::Lt, Op::Ge => Op::Le, x => x } }
+    /// The same, or `None` if one of them is unknown.
+    pub fn told(self, a: &Val, b: &Val) -> Option<bool> { if *a == Val::Unknown || *b == Val::Unknown { None } else { Some(self.vals(a, b)) } }
     /// Values of different sorts are different, and neither is the greater.
-    pub fn vals(self, a: &Val, b: &Val) -> bool { if std::mem::discriminant(a) == std::mem::discriminant(b) { self.ok(a, b) } else { self == Op::Ne } }
+    fn vals(self, a: &Val, b: &Val) -> bool { if std::mem::discriminant(a) == std::mem::discriminant(b) { self.ok(a, b) } else { self == Op::Ne } }
 }
 
 /// A condition on one column.
@@ -26,6 +28,11 @@ pub enum Test { Is(Val), Than(Op, Val), /// In this directory, or this very file
 impl Test {
     pub fn not(v: Val) -> Test { Test::Than(Op::Ne, v) }
     pub fn at_least(n: i64) -> Test { Test::Than(Op::Ge, Val::Int(n)) }
+    /// Is it so? `None` if nobody knows.
+    pub fn told(&self, v: &Val) -> Option<bool> { if *v == Val::Unknown || matches!(self, Test::Is(Val::Unknown) | Test::Than(_, Val::Unknown)) { None } else { Some(self.ok(v)) } }
+    /// All of these tests together: is it certain, if it can be at all?
+    pub fn all(tests: &[(usize, Test)], row: &[Val]) -> Option<bool> { tests.iter().try_fold(true, |s, (i, t)| match t.told(&row[*i]) { Some(true) => Some(s), Some(false) => None, None => Some(false) }) }
+    /// Of a value that is known.
     pub fn ok(&self, v: &Val) -> bool {
         match (self, v) {
             (Test::Is(x), _) => x == v,
@@ -36,7 +43,7 @@ impl Test {
         }
     }
     fn label(&self) -> String {
-        let v = |v: &Val| match v { Val::Text(s) => format!("{s:?}"), Val::Int(i) => i.to_string(), Val::Id(i) => format!("#{i}") };
+        let v = |v: &Val| match v { Val::Text(s) => format!("{s:?}"), Val::Int(i) => i.to_string(), Val::Id(i) => format!("#{i}"), Val::Unknown => "unknown".into() };
         match self { Test::Is(x) => format!("= {}", v(x)), Test::Than(o, x) => format!("{} {}", o.sign(), v(x)), Test::Under(p) => format!("under {p:?}"), Test::Like { glob, .. } => format!("like {glob:?}") }
     }
 }

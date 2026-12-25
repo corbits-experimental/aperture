@@ -7,7 +7,9 @@ use std::sync::Arc;
 /// One value in a fact. Things (functions, commits, places) are numbers that
 /// mean something only to the relations that share them.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Val { Id(u32), Int(i64), Text(Arc<str>) }
+pub enum Val { Id(u32), Int(i64), Text(Arc<str>), /// There is a value, and nobody knows which. Every condition on it is
+    /// possibly so, and possibly not.
+    Unknown }
 impl Val {
     pub fn text(s: &str) -> Val { Val::Text(s.into()) }
     pub fn id(&self) -> Option<u32> { if let Val::Id(i) = self { Some(*i) } else { None } }
@@ -29,6 +31,9 @@ pub trait Relation {
     /// Every fact that agrees with the known values. The same fact may come
     /// twice; it is certain if it is so once. For `want`, see [`wants`].
     fn rows(&self, known: &[Option<Val>], want: &[bool], take: Take) -> Result<()>;
+    /// The column that may hold [`Val::Unknown`]. It is not asked with a value
+    /// for that column.
+    fn open(&self) -> Option<usize> { None }
     /// All of a relation between two things, if it is kept that way.
     fn net(&self) -> Result<Option<&Net>> { Ok(None) }
     /// Of a relation that starts from one thing: those that it links this one
@@ -67,12 +72,16 @@ impl<'a> Database<'a> {
         Ok(Link { db: self, r, back, direct, net: r.net()? })
     }
     /// Look up with as many of the known values as the relation can use, and
-    /// check the others here.
+    /// check the others here. An unknown value may be the one that is asked
+    /// for.
     pub fn lookup(&self, name: &str, known: &[Option<Val>], want: &[bool], take: Take) -> Result<()> {
+        // To ask for what nobody knows is to ask for all.
+        if known.contains(&Some(Val::Unknown)) { let known: Vec<_> = known.iter().map(|k| k.clone().filter(|v| *v != Val::Unknown)).collect(); return self.lookup(name, &known, want, &mut |r, _| take(r, false)); }
         let r = self.get(name)?;
         if r.columns().len() != known.len() { return Err(Error::invalid(format!("`{name}` has the columns {}", r.columns().join(", ")))); }
         let n = known.len();
-        let given: Vec<usize> = (0..n).filter(|i| known[*i].is_some()).collect();
+        let open = r.open();
+        let given: Vec<usize> = (0..n).filter(|i| known[*i].is_some() && open != Some(*i)).collect();
         let mut best: Option<(f64, u32)> = None;
         for pick in 0..1u32 << given.len() {
             let mask: Vec<bool> = (0..n).map(|i| given.iter().position(|g| *g == i).is_some_and(|p| pick >> p & 1 == 1)).collect();
@@ -80,9 +89,9 @@ impl<'a> Database<'a> {
         }
         let Some((_, pick)) = best else { return Err(Error::invalid(format!("`{name}` cannot be listed as a whole; it needs more known values"))) };
         let ask: Vec<Option<Val>> = (0..n).map(|i| given.iter().position(|g| *g == i).filter(|p| pick >> p & 1 == 1).and(known[i].clone())).collect();
-        let all = pick.count_ones() as usize == given.len();
+        let all = pick.count_ones() as usize == given.len() && open.is_none_or(|c| known[c].is_none());
         let want: Vec<bool> = (0..n).map(|i| wants(want, i) || known[i].is_some()).collect();
-        r.rows(&ask, &want, &mut |row, sure| if all || known.iter().zip(row).all(|(k, v)| k.as_ref().is_none_or(|k| k == v)) { take(row, sure) })
+        r.rows(&ask, &want, &mut |row, sure| if all || known.iter().zip(row).all(|(k, v)| k.as_ref().is_none_or(|k| k == v || *v == Val::Unknown)) { take(row, sure && (all || open.is_none_or(|c| known[c].is_none() || row[c] != Val::Unknown))) })
     }
 }
 

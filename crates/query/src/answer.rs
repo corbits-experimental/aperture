@@ -71,6 +71,8 @@ pub fn named(q: &Checked, w: &dyn World) -> Result<Vec<Problem>> {
     Ok(out)
 }
 
+/// How a value that nobody knows is shown.
+const UNKNOWN: &str = "unknown";
 fn number(v: &Value) -> f64 { v.as_f64().or_else(|| v.as_array().and_then(|a| a.first()?.as_f64())).unwrap_or(f64::MIN) }
 fn compare(a: &Value, b: &Value) -> Ordering { match (a, b) { (Value::String(a), Value::String(b)) => a.cmp(b), (Value::Bool(a), Value::Bool(b)) => a.cmp(b), _ => number(a).total_cmp(&number(b)) } }
 /// `12`, or `[12, 15]` if it is only known to lie between them.
@@ -129,7 +131,7 @@ pub fn answer(q: &Checked, w: &dyn World, then: Option<&Keys>, limit: usize, pla
     let sure = out.iter().map(|r| Sure::of(r.1)).collect();
     Ok(Table { columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: out.into_iter().map(|r| r.0).collect(), sure, more, steps: got.steps, notes: w.notes(), found: vec![], since: None })
 }
-fn by(a: &[Value], b: &[Value], down: &[bool]) -> Ordering { a.iter().zip(b).zip(down).map(|((a, b), d)| if *d { compare(b, a) } else { compare(a, b) }).find(|o| o.is_ne()).unwrap_or(Ordering::Equal) }
+fn by(a: &[Value], b: &[Value], down: &[bool]) -> Ordering { a.iter().zip(b).zip(down).map(|((a, b), d)| match (a.as_str() == Some(UNKNOWN), b.as_str() == Some(UNKNOWN)) { (true, false) => Ordering::Greater, (false, true) => Ordering::Less, _ => if *d { compare(b, a) } else { compare(a, b) } }).find(|o| o.is_ne()).unwrap_or(Ordering::Equal) }
 
 /// How sure an answer is, the surest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -178,7 +180,7 @@ fn values(q: &Checked, w: &dyn World, cols: &[&Col], rows: &Rows, paths: &mut Op
             Col::Near { of, via } => near(db, r[*of], via)?.map_or(Value::Null, named),
             Col::Prop { of, via, from, sort } => {
                 let v = match near(db, r[*of], via)? { Some(i) => fast::values(db, from, i)?, None => vec![] };
-                let show = |v: &Val| match (v, sort) { (Val::Int(i), Sort::YesNo) => json!(*i != 0), (Val::Int(i), Sort::Date) => json!(date(*i)), (Val::Int(i), _) => json!(i), (Val::Text(t), _) => json!(t.to_string()), (Val::Id(i), _) => json!(w.thing(*i).label) };
+                let show = |v: &Val| match (v, sort) { (Val::Int(i), Sort::YesNo) => json!(*i != 0), (Val::Int(i), Sort::Date) => json!(date(*i)), (Val::Int(i), _) => json!(i), (Val::Text(t), _) => json!(t.to_string()), (Val::Id(i), _) => json!(w.thing(*i).label), (Val::Unknown, _) => json!(UNKNOWN) };
                 match v.as_slice() { [] => Value::Null, [x] => show(&x.0), v => { let mut v: Vec<Value> = v.iter().map(|x| show(&x.0)).collect(); v.sort_by(compare); json!(v.iter().map(|v| v.as_str().map_or(v.to_string(), str::to_string)).collect::<Vec<_>>().join(", ")) } }
             }
             Col::Count(_) => { k += 1; let f = &found[n][k - 1]; range(f.yes.len(), f.may.len()) }
@@ -222,14 +224,14 @@ fn groups(q: &Checked, w: &dyn World, rows: &Rows, paths: &mut Option<Paths>) ->
         match c {
             Col::Rows => range(v.iter().filter(|i| rows[**i].1).count(), v.len()),
             Col::Different(p) => { let set = |sure: bool| v.iter().filter(|i| !sure || rows[**i].1).map(|i| rows[*i].0[*p]).collect::<std::collections::HashSet<_>>().len(); range(set(true), set(false)) }
-            Col::Sum(c) => { let p = place(c); json!(v.iter().map(|i| number(&nums[*i][p]).max(0.0)).sum::<f64>() as i64) }
-            Col::Max(c) => { let p = place(c); v.iter().map(|i| &nums[*i][p]).max_by(|a, b| compare(a, b)).cloned().unwrap_or(Value::Null) }
+            Col::Sum(c) => { let p = place(c); let n = v.iter().map(|i| number(&nums[*i][p]).max(0.0)).sum::<f64>() as i64; if v.iter().any(|i| nums[*i][p] == UNKNOWN) { json!(format!("at least {n}")) } else { json!(n) } }
+            Col::Max(c) => { let p = place(c); if v.iter().any(|i| nums[*i][p] == UNKNOWN) { json!(UNKNOWN) } else { v.iter().map(|i| &nums[*i][p]).max_by(|a, b| compare(a, b)).cloned().unwrap_or(Value::Null) } }
             c => q.group.iter().position(|g| format!("{:?}", g.1) == format!("{c:?}")).map_or(Value::Null, |i| k[i].clone()),
         }
     };
     fn holds(h: &Having, value: &dyn Fn(&Col) -> Value) -> (bool, bool) {
         match h {
-            Having::Is(c, op, n) => { let v = value(c); let (a, b) = match &v { Value::Array(x) => (x[0].as_i64().unwrap_or(0), x[1].as_i64().unwrap_or(0)), v => { let n = number(v) as i64; (n, n) } }; fast::between(*op, a, b, *n) }
+            Having::Is(c, op, n) => { let v = value(c); if v.as_str().is_some_and(|v| v == UNKNOWN || v.starts_with("at least ")) { return (false, true); } let (a, b) = match &v { Value::Array(x) => (x[0].as_i64().unwrap_or(0), x[1].as_i64().unwrap_or(0)), v => { let n = number(v) as i64; (n, n) } }; fast::between(*op, a, b, *n) }
             Having::Not(h) => { let (a, b) = holds(h, value); (!b, !a) }
             Having::And(v) => v.iter().map(|h| holds(h, value)).fold((true, true), |a, b| (a.0 && b.0, a.1 && b.1)),
             Having::Or(v) => v.iter().map(|h| holds(h, value)).fold((false, false), |a, b| (a.0 || b.0, a.1 || b.1)),

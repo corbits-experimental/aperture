@@ -244,7 +244,7 @@ impl<'a> Run<'a, '_> {
                 for (i, t) in tests { if let Test::Is(v) = t { known[*i] = Some(v.clone()); } }
                 let mut out = Found::default();
                 let want: Vec<bool> = (0..n).map(|c| c == *take || tests.iter().any(|t| t.0 == c)).collect();
-                self.db.lookup(rel, &known, &want, &mut |r, s| if tests.iter().all(|(i, t)| t.ok(&r[*i])) && let Some(i) = r[*take].id() { out.add(i, s); })?;
+                self.db.lookup(rel, &known, &want, &mut |r, s| if let (Some(t), Some(i)) = (Test::all(tests, r), r[*take].id()) { out.add(i, s && t); })?;
                 out
             }
             Set::Both(a, b) => { let a = self.set(a)?; if a.may.is_empty() { Found::default() } else { a.both(&*self.set(b)?) } }
@@ -394,9 +394,9 @@ impl<'a> Run<'a, '_> {
             let one = self.db.cost(&s.rel, &mask)?;
             if all.is_some_and(|a| one.is_none_or(|o| a < (o + 2.0) * 4.0 * these.len() as f64)) {
                 known[s.key] = None;
-                self.db.lookup(&s.rel, &known, &want, &mut |r, sure| if let Some(i) = r[s.key].id() && these.has(i) && test.ok(&r[s.col]) { out.add(i, sure); })?;
+                self.db.lookup(&s.rel, &known, &want, &mut |r, sure| if let Some(i) = r[s.key].id() && these.has(i) { let t = test.told(&r[s.col]); if t != Some(false) { out.add(i, sure && t.is_some()); } })?;
             } else {
-                for i in these.iter() { known[s.key] = Some(Val::Id(i)); self.db.lookup(&s.rel, &known, &want, &mut |r, sure| if test.ok(&r[s.col]) { out.add(i, sure); })?; }
+                for i in these.iter() { known[s.key] = Some(Val::Id(i)); self.db.lookup(&s.rel, &known, &want, &mut |r, sure| { let t = test.told(&r[s.col]); if t != Some(false) { out.add(i, sure && t.is_some()); } })?; }
             }
         }
         Ok(out)
@@ -411,10 +411,10 @@ impl<'a> Run<'a, '_> {
                 let s = self.set(s)?;
                 between(*op, s.yes.len() as i64, s.may.len() as i64, *n)
             }
-            Cond::Test { var, from, test } => { let v = self.values(from, self.is(var))?; (v.iter().any(|(v, s)| *s && test.ok(v)), v.iter().any(|(v, _)| test.ok(v))) }
+            Cond::Test { var, from, test } => { let v = self.values(from, self.is(var))?; (v.iter().any(|(v, s)| *s && test.told(v) == Some(true)), v.iter().any(|(v, _)| test.told(v) != Some(false))) }
             Cond::Compare(a, op, b) => {
                 let (x, y) = (self.values(&a.1, self.is(&a.0))?, self.values(&b.1, self.is(&b.0))?);
-                let some = |sure: bool| x.iter().any(|(a, s)| y.iter().any(|(b, t)| (!sure || *s && *t) && op.vals(a, b)));
+                let some = |sure: bool| x.iter().any(|(a, s)| y.iter().any(|(b, t)| if sure { *s && *t && op.told(a, b) == Some(true) } else { op.told(a, b) != Some(false) }));
                 (some(true), some(false))
             }
             Cond::Not(_) | Cond::And(_) | Cond::Or(_) => unreachable!("`filter` takes these apart"),
