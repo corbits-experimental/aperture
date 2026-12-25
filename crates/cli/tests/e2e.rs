@@ -690,6 +690,22 @@ fn typescript_answers_about_types() {
     assert_ne!(p.raw(&["lang", "typescript", "any", "path=a.ts"]).0, 0, "ran an untrusted compiler");
 }
 
+/// The same for a plugin, down to what code in an object, a constructor and a
+/// function in a wrapper reach, and how far away a test may be.
+#[test]
+fn a_plugin_can_do_what_untested_changes_does() {
+    let chain: String = (1..10).map(|n| format!("export function f{n}() {{ return f{}(); }}\n", n + 1)).collect();
+    let p = P::new(&[("aperture.toml", "[[plugin]]\nname='cwt'\ncommand=['python3','p.py']\n"), ("p.py", include_str!("../../../examples/plugins/untested_changes.py")), ("a.ts", "export {};\n"), ("a.test.ts", "export {};\n")]);
+    p.git(&["init", "-q"]);
+    p.commit("one");
+    p.write(&[
+        ("a.ts", &format!("{chain}export function f10() {{}}\nfunction inObject() {{ return 1; }}\nexport function sheet() {{ return {{ columns: [1].map(() => inObject()) }}; }}\nexport class Box {{\n  constructor() {{ made(); }}\n}}\nfunction made() {{}}\nfunction deep() {{}}\nexport const Button = forwardRef(function Button() {{ deep(); }});\nexport function alone() {{}}\n")),
+        ("a.test.ts", "import { f1, sheet, Box, Button } from './a';\nf1(); sheet(); new Box(); Button();\n")]);
+    let names = |id: &str| { let (c, o, e) = p.raw(&["--trust", "--bare", "analyze", id]); assert_eq!(c, 0, "{e}"); strs(&serde_json::from_str::<Value>(&o).unwrap()["items"], "message") };
+    assert_eq!(names("untested-changes"), ["alone was added and no test is seen to reach it"]);
+    assert_eq!(names("changed-without-test"), names("untested-changes"));
+}
+
 /// What our own report can say, a rule of a project can say as well.
 #[test]
 fn a_rule_can_do_what_unused_does() {

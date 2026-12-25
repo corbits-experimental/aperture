@@ -25,7 +25,7 @@ const EXTS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 
 impl LanguageModule for TypeScript {
     fn id(&self) -> &'static str { "typescript" }
-    fn version(&self) -> u32 { 5 }
+    fn version(&self) -> u32 { 6 }
     fn extension(&self, name: &str) -> Option<&'static str> { match name { "typescript" | "ts" => Some("ts"), "tsx" => Some("tsx"), "javascript" | "js" => Some("js"), _ => None } }
     fn matches(&self, path: &str) -> bool {
         path.rsplit_once('.').is_some_and(|(_, e)| EXTS.contains(&e))
@@ -64,6 +64,17 @@ static VOCAB: Vocabulary = Vocabulary {
 };
 
 const FN_VALUES: [&str; 4] = ["arrow_function", "function_expression", "generator_function", "class"];
+/// What gives back the function that it is given, or one that runs it.
+const WRAPPERS: [&str; 8] = ["forwardRef", "memo", "useCallback", "useEffectEvent", "observer", "cache", "debounce", "throttle"];
+/// The function that a name stands for: one written here, or one in a wrapper,
+/// as in `const Button = memo(forwardRef(function Button() {}))`.
+fn function_in<'t>(v: Node<'t>, src: &str) -> Option<Node<'t>> {
+    if FN_VALUES.contains(&v.kind()) { return Some(v); }
+    if v.kind() != "call_expression" { return None; }
+    let callee = kit::text(v.child_by_field_name("function")?, src);
+    if !WRAPPERS.contains(&callee.rsplit('.').next()?) { return None; }
+    function_in(v.child_by_field_name("arguments")?.named_child(0)?, src)
+}
 const DEF_NODES: [&str; 30] = [
     "required_parameter", "optional_parameter", "pair", "shorthand_property_identifier", "shorthand_property_identifier_pattern", "object_assignment_pattern",
     "function_declaration", "generator_function_declaration", "function_signature", "class_declaration", "abstract_class_declaration", "interface_declaration",
@@ -168,7 +179,7 @@ impl Rules for TsRules {
                 let Some(name) = field("name").or_else(|| field("property")) else { return };
                 if parent.is_none() { return; }
                 let v = field("value");
-                let f = v.filter(|v| FN_VALUES.contains(&v.kind()));
+                let f = v.and_then(|v| function_in(v, src));
                 let private = children(n).any(|c| c.kind() == "accessibility_modifier" && kit::text(c, src) != "public");
                 push(if f.is_some() { SymbolKind::Method } else { SymbolKind::Property }, name, n,
                     f.and_then(|f| f.child_by_field_name("parameters")), f.and_then(|f| f.child_by_field_name("body")), !private)
@@ -185,7 +196,7 @@ impl Rules for TsRules {
             "pair" => {
                 let Some(name) = field("key").filter(|k| k.kind() == "property_identifier") else { return };
                 if parent.is_none() || !kept(at, n) { return; }
-                let f = field("value").filter(|v| FN_VALUES.contains(&v.kind()));
+                let f = field("value").and_then(|v| function_in(v, src));
                 push(if f.is_some() { SymbolKind::Method } else { SymbolKind::Property }, name, n, f.and_then(|f| f.child_by_field_name("parameters")), f.and_then(|f| f.child_by_field_name("body")), false)
             }
             "shorthand_property_identifier" if parent.is_some() && kept(at, n) => push(SymbolKind::Property, n, n, None, None, false),
@@ -199,7 +210,7 @@ impl Rules for TsRules {
             "variable_declarator" => {
                 let Some(name) = field("name").filter(|x| x.kind() == "identifier") else { return };
                 let Some(decl) = at.parent(n) else { return };
-                let f = field("value").filter(|v| FN_VALUES.contains(&v.kind()));
+                let f = field("value").and_then(|v| function_in(v, src));
                 if f.is_none() && !at_module_level(at, n) { return; }
                 let is_const = decl.child(0).is_some_and(|c| c.kind() == "const");
                 let kind = match f { Some(f) if f.kind() == "class" => SymbolKind::Class, Some(_) => SymbolKind::Function, None if is_const => SymbolKind::Constant, None => SymbolKind::Variable };
@@ -279,7 +290,9 @@ impl Rules for TsRules {
                 let mech = match kit::text(f, src) { "import" => ImportMechanism::Dynamic, "require" => ImportMechanism::Require, _ => return };
                 let Some(arg) = n.child_by_field_name("arguments").and_then(|a| a.named_child(0)).filter(|a| a.kind() == "string") else { return };
                 let mut names = Vec::new();
-                if let Some(d) = n.parent().filter(|p| p.kind() == "variable_declarator") && let Some(b) = d.child_by_field_name("name") {
+                let mut up = n.parent();
+                while let Some(x) = up.filter(|x| matches!(x.kind(), "await_expression" | "parenthesized_expression" | "as_expression")) { up = x.parent(); }
+                if let Some(d) = up.filter(|p| p.kind() == "variable_declarator") && let Some(b) = d.child_by_field_name("name") {
                     if b.kind() == "identifier" { names.push(ImportedName { name: "*".into(), alias: t(b) }) }
                     for c in children(b).filter(|_| b.kind() == "object_pattern") {
                         match c.kind() {
@@ -308,7 +321,7 @@ impl Rules for TsRules {
             "variable_declarator" if !at_module_level(at, n) => {
                 // A function kept in a constant is a definition, which calls
                 // of it lead to, not a value of unknown origin.
-                if takes_module(n, src) || n.child_by_field_name("value").is_some_and(|v| FN_VALUES.contains(&v.kind())) { return; }
+                if takes_module(n, src) || n.child_by_field_name("value").is_some_and(|v| function_in(v, src).is_some()) { return; }
                 (n.child_by_field_name("name"), ancestor(at, n, &["statement_block", "for_statement", "program"]))
             }
             "type_parameter" => (n.child_by_field_name("name"), at.parent(n).and_then(|p| at.parent(p))),

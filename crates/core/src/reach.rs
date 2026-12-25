@@ -24,7 +24,7 @@ pub fn users_of(u: &Uses, start: &[usize], depth: u32) -> BTreeMap<usize, (u32, 
     }
     dist
 }
-pub const DEPTH: Limit = Limit::new("dependent_steps", 6, "Steps from use to use through which code counts as depending on a change, or as reached by a test.").within(1, 1_000);
+pub const DEPTH: Limit = Limit::new("dependent_steps", 6, "Steps from use to use through which code counts as depending on a change.").within(1, 1_000);
 /// For each symbol, how many others very likely depend on it.
 pub fn dependents(u: &Uses, of: &[Option<usize>], depth: usize) -> Vec<usize> {
     of.par_iter().map_init(|| vec![0.0f64; u.graph.len()], |best, s| {
@@ -46,12 +46,12 @@ pub fn dependents(u: &Uses, of: &[Option<usize>], depth: usize) -> Vec<usize> {
         seen.len() - 1
     }).collect()
 }
-/// Everything that tests use, directly or in a few steps.
-pub fn tested(t: &Tests, u: &Uses, depth: usize) -> Vec<bool> {
+/// Everything that tests use, through any number of steps.
+pub fn tested(t: &Tests, u: &Uses) -> Vec<bool> {
     let g = &u.graph;
     let mut seen: Vec<bool> = g.nodes().map(|n| n.1).map(|n| matches!(n.kind, NodeKind::Symbol | NodeKind::File) && t.symbol(&n)).collect();
     let mut level: Vec<usize> = (0..seen.len()).filter(|i| seen[*i]).collect();
-    for _ in 0..depth { if level.is_empty() { break; } let mut next = vec![]; for i in level { for (j, _) in u.by(i) { if !seen[j] { seen[j] = true; next.push(j); } } } level = next; }
+    while !level.is_empty() { let mut next = vec![]; for i in level { for (j, _) in u.by(i) { if !seen[j] { seen[j] = true; next.push(j); } } } level = next; }
     seen
 }
 

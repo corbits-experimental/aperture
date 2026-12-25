@@ -53,7 +53,7 @@ pub trait Abilities {
     fn file_links(&self) -> Result<Arc<Vec<(usize, usize, f64)>>>;
 }
 impl Abilities for AnalysisContext<'_> {
-    fn uses(&self) -> Result<Uses> { Ok(Uses { graph: self.graph()?, dispatch: self.dispatch()? }) }
+    fn uses(&self) -> Result<Uses> { Ok(Uses { graph: self.graph()?, dispatch: self.dispatch()?, within: self.kept("within", || Ok(users::Within::new(&*self.graph()?)))? }) }
     fn ties(&self) -> Result<Arc<Vec<dependence::Tie>>> { self.kept("ties", || Ok(dependence::ties(&*self.graph()?, self.tests, self.files))) }
     fn surface(&self) -> Result<Arc<surface::Surface>> { self.kept("surface", || Ok(surface::surface(&*self.graph()?, self.files))) }
     fn coverage(&self) -> Result<Arc<coverage::Coverage>> { coverage::coverage(self) }

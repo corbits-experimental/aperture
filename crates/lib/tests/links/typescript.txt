@@ -106,6 +106,12 @@ export function view({ width = WIDTH, name: n = NAME }: { width?: number; name?:
   const { deep = WIDTH } = { deep: width }; //> WIDTH=packages/core/src/sizes.ts
   return Button({ label: n + deep, onPress() {} });
 }
+=== packages/core/src/later.ts
+export async function later() {
+  const { NAME, WIDTH: w } = await import("./sizes");
+  const all = await import("./sizes");
+  console.log(NAME, w, all.WIDTH); //> NAME=packages/core/src/sizes.ts w=packages/core/src/sizes.ts WIDTH=packages/core/src/sizes.ts
+}
 === packages/core/src/sizes.ts
 export const WIDTH = 1;
 export const NAME = "n";

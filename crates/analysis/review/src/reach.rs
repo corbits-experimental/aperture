@@ -84,6 +84,9 @@ impl Analysis for AffectedTests {
     }
 }
 
+/// Tests need no function of their own: `test("…", () => …)` is code of a file.
+fn any_test(cx: &AnalysisContext, g: &CodeGraph) -> bool { g.nodes().any(|(_, n)| matches!(n.kind, NodeKind::Symbol | NodeKind::File) && cx.tests.symbol(&n)) }
+
 pub struct UntestedChanges;
 impl Analysis for UntestedChanges {
     fn manifest(&self) -> Manifest { Manifest::new("untested-changes", "Which changed functions does no test reach?").group("change").words("coverage gap,missing tests").of_change().param("limit", "rows", 200u64).part_of("review") }
@@ -91,15 +94,15 @@ impl Analysis for UntestedChanges {
         let (c, g, limit) = (cx.change()?, cx.graph()?, cx.params.usize("limit"));
         let title = "Changed without a test";
         // Without any visible test the list would be everything.
-        if !g.nodes().map(|n| n.1).any(|n| n.kind == NodeKind::Symbol && cx.tests.symbol(&n)) { return Ok(titled(cx, &c, Report::findings(title, vec![], limit).note("This project has no visible tests."))); }
-        let seen = tested(cx.tests, &cx.uses()?, cx.limit(&DEPTH));
+        if !any_test(cx, &g) { return Ok(titled(cx, &c, Report::findings(title, vec![], limit).note("This project has no visible tests."))); }
+        let seen = tested(cx.tests, &cx.uses()?);
         let items = c.all.symbols.iter().filter(|s| matches!(s.change.as_str(), "added" | "modified" | "signature") && SymbolKind::parse(&s.kind).is_some_and(|k| k.is_callable())).filter_map(|s| {
             let i = g.idx(s.id?)?;
             let n = &g.at(i);
             (!seen[i] && !cx.tests.symbol(n)).then(|| Finding::new("untested-change", Severity::Note, location(n), format!("{} was {} and no test is seen to reach it", s.name, if s.change == "added" { "added" } else { "changed" }), format!("untested:{}", n.id)))
         });
         let r = Report::findings(title, items, limit);
-        Ok(titled(cx, &c, if r.shape.is_empty() { r } else { r.note(format!("Reached means through calls the index can see, up to {} steps; calls through interfaces count for every implementation; calls through macros or HTTP are not seen.", cx.limit(&DEPTH))) }))
+        Ok(titled(cx, &c, if r.shape.is_empty() { r } else { r.note("Reached means through any number of uses the index can see; calls through interfaces count for every implementation; calls through macros or HTTP are not seen.") }))
     }
 }
 
@@ -127,8 +130,8 @@ impl Analysis for Untested {
             }
             notes.push("Nothing here was measured, so this goes by the calls that can be seen.".into());
         }
-        if !g.nodes().any(|(_, n)| matches!(n.kind, NodeKind::Symbol | NodeKind::File) && cx.tests.symbol(&n)) { return Err(Error::not_found("tests in this project")); }
-        let seen = tested(cx.tests, &cx.uses()?, usize::MAX);
+        if !any_test(cx, &g) { return Err(Error::not_found("tests in this project")); }
+        let seen = tested(cx.tests, &cx.uses()?);
         let items: Vec<RankItem> = ours.iter().filter(|(i, _)| !seen[*i]).map(|(i, n)| {
             let users = g.inc(*i).filter(|e| e.0.kind.is_use()).map(|e| e.1).collect::<BTreeSet<_>>().len();
             rank(n, (complexity(n) * (2.0 + users as f64).log2() * 10.0).round() / 10.0, [("complexity", json!(complexity(n))), ("users", json!(users))])
