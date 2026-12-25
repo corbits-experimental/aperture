@@ -29,6 +29,7 @@ fn breaks(t: &Tests, g: &CodeGraph, c: &Change, limit: usize) -> Report {
             "removed" => ("removed", Severity::Error, format!("{} {} was removed", s.kind, s.name)),
             "renamed" => ("renamed", Severity::Error, format!("{} {} is now called {}", s.kind, s.old_name.as_deref().unwrap_or(""), s.name)),
             "moved" => ("moved", Severity::Warning, format!("{} {} moved here from {}", s.kind, s.name, s.old_path.as_deref().unwrap_or(""))),
+            "modified" if s.old_path.is_some() => ("moved", Severity::Warning, format!("{} {} moved here from {} and was edited", s.kind, s.name, s.old_path.as_deref().unwrap_or(""))),
             "signature" => ("signature", if n > 0 { Severity::Error } else { Severity::Warning }, format!("{} changed from `{}` to `{}`; {used}", s.name, s.before, s.after)),
             _ => continue,
         };

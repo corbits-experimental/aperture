@@ -43,6 +43,9 @@ pub trait ImportResolver: Send + Sync {
     /// Rewrite a specifier written inside `depth` nested inline modules as if
     /// it stood at the top of its file.
     fn from_top(&self, specifier: &str, _depth: u32) -> String { specifier.into() }
+    /// Whether an import depends on where a name is defined rather than on the
+    /// module that passes it on. True where that module is not run for it.
+    fn sees_through(&self) -> bool { false }
     /// Files that share a namespace with `path` without importing each other.
     fn same_scope(&self, _path: &str, _project: &dyn ProjectView) -> Vec<String> {
         vec![]
@@ -119,6 +122,11 @@ pub struct Vocabulary {
     /// What well-known calls do with what they are given, one a line, as in
     /// `$S.trim(): $S -> result`.
     pub models: &'static str,
+    /// Methods that the language or its standard library calls by name, such
+    /// as `toString`.
+    pub implicit: &'static [&'static str],
+    /// Supertypes that call nothing of what extends them.
+    pub inert: &'static [&'static str],
 }
 
 /// An analysis that needs the syntax tree. Runs during indexing and is cached
@@ -266,25 +274,62 @@ pub struct SymbolChange {
     pub was_exported: bool,
     /// Cyclomatic complexity before and after; zero where it does not exist.
     pub complexity: (u32, u32),
+    /// What was measured of it before, such as `cognitive`.
+    #[serde(skip)]
+    pub measured: Vec<(String, f64)>,
 }
 /// `trust` in tenths: whole numbers add up the same in any order.
 pub fn tenths(c: Confidence) -> u64 { match c { Confidence::Exact => 10, Confidence::Scoped => 9, Confidence::Heuristic => 3 } }
 /// How much a reference counts, by how sure it is.
 pub fn trust(c: Confidence) -> f64 { tenths(c) as f64 / 10.0 }
+/// Uses as they run, not only as they are written: a call of an interface
+/// method reaches its implementations, and a function in a table goes where
+/// the table goes. Imports are left out.
+pub struct Uses { pub graph: Arc<CodeGraph>, pub dispatch: Arc<Dispatch> }
+impl Uses {
+    /// How much a call counts for one of the `n` methods that it may run.
+    fn share(c: Confidence, n: usize) -> f64 { trust(c) * (1.0 / n.max(1) as f64).max(trust(Confidence::Heuristic)) }
+    fn written<'a>(it: impl Iterator<Item = (Edge<'a>, usize)>) -> impl Iterator<Item = (Edge<'a>, usize)> { it.filter(|(e, _)| e.kind.is_use() && e.detail() != "import") }
+    /// Users of a symbol, and how likely each one is.
+    pub fn of(&self, i: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
+        Self::written(self.graph.inc(i)).map(|(e, j)| (j, trust(e.confidence())))
+            .chain(self.dispatch.above(i).flat_map(move |m| { let n = self.dispatch.below(m).len(); self.graph.inc(m).filter(|(e, _)| e.kind == EdgeKind::Calls).map(move |(e, j)| (j, Self::share(e.confidence(), n))) }))
+            .chain(self.dispatch.holder(i).map(|h| (h, trust(Confidence::Scoped))))
+    }
+    /// What a symbol uses, likewise.
+    pub fn by(&self, i: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
+        Self::written(self.graph.out(i)).flat_map(move |(e, j)| {
+            let n = if e.kind == EdgeKind::Calls { self.dispatch.below(j).len() } else { 0 };
+            std::iter::once((j, trust(e.confidence()))).chain(self.dispatch.below(j).take(n).map(move |o| (o, Self::share(e.confidence(), n))))
+        }).chain(self.dispatch.holds(i).map(|h| (h, trust(Confidence::Scoped))))
+    }
+    /// Places that may call it only by way of a supertype.
+    pub fn dispatched(&self, i: usize) -> impl Iterator<Item = (Edge<'_>, usize)> + '_ { self.dispatch.above(i).flat_map(|m| self.graph.inc(m).filter(|(e, _)| e.kind == EdgeKind::Calls)) }
+}
 /// Which files depend on which, as node positions, with a weight that grows
-/// slowly: repeated use matters less than use from many places. Guesses are
-/// left out, because among many files they add up to ties that do not exist;
-/// so is a parent naming its child modules, which is not a dependency.
-fn file_links(g: &CodeGraph) -> Vec<(usize, usize, f64)> {
+/// slowly: repeated use matters less than use from many places. Two files are
+/// tied by an import or by a name that one uses of the other; a call of a
+/// method whose type came from elsewhere adds weight to a tie but makes none.
+/// Guesses are left out, because among many files they add up to ties that do
+/// not exist; so are a parent naming its child modules, which is not a
+/// dependency, and what tests inside a file use.
+fn file_links(g: &CodeGraph, tests: &Tests) -> Vec<(usize, usize, f64)> {
     let by_path: std::collections::HashMap<&str, usize> = g.files().map(|(i, n)| (n.path(), i)).collect();
-    let mut w: std::collections::BTreeMap<(usize, usize), u64> = Default::default();
+    let mut inner: std::collections::HashMap<&str, Vec<Span>> = Default::default();
+    for (_, n) in g.symbols().filter(|(_, n)| n.sub() == "module" && !tests.file(n.path()) && tests.symbol(n)) { inner.entry(n.path()).or_default().push(Span { start: n.start, end: n.end }); }
+    let mut w: std::collections::BTreeMap<(usize, usize), (u64, bool)> = Default::default();
     for (i, n) in g.nodes() {
         let Some(a) = by_path.get(n.path()) else { continue };
         for (e, j) in g.out(i).filter(|(e, _)| e.kind.is_use() && e.confidence() > Confidence::Heuristic || e.kind == EdgeKind::Imports && e.detail().split(':').next() != Some("mod")) {
-            if let Some(b) = by_path.get(g.at(j).path()) && a != b { *w.entry((*a, *b)).or_default() += tenths(e.confidence()); }
+            if inner.get(e.path()).is_some_and(|v| v.iter().any(|s| s.start <= e.start && e.end <= s.end)) { continue; }
+            let to = g.at(j);
+            let Some(b) = by_path.get(to.path()).filter(|b| *b != a) else { continue };
+            let t = w.entry((*a, *b)).or_default();
+            t.0 += tenths(e.confidence());
+            t.1 |= e.kind == EdgeKind::Imports || !SymbolKind::parse(to.sub()).is_some_and(|k| k.is_member());
         }
     }
-    w.into_iter().map(|((a, b), w)| (a, b, (w as f64 / 10.0).ln_1p())).collect()
+    w.into_iter().filter(|x| x.1.1).map(|((a, b), (w, _))| (a, b, (w as f64 / 10.0).ln_1p())).collect()
 }
 pub trait FactsView: Sync {
     fn paths(&self) -> Vec<String>;
@@ -322,8 +367,12 @@ impl AnalysisContext<'_> {
     /// A place that stays through changes, for what follows from the text of a
     /// file alone. Whoever uses it must check that the text is the same.
     pub fn kept_by_content<T: std::any::Any + Send + Sync + Default>(&self, key: &str) -> Result<Arc<T>> { (self.load_kept)()?.content.get(key, || Ok(T::default())) }
+    /// See [`Dispatch`].
+    pub fn dispatch(&self) -> Result<Arc<Dispatch>> { self.kept("dispatch", || Ok(Dispatch::new(&*self.graph()?))) }
+    /// Who depends on whom, through dynamic dispatch too.
+    pub fn uses(&self) -> Result<Uses> { Ok(Uses { graph: self.graph()?, dispatch: self.dispatch()? }) }
     /// See `file_links`.
-    pub fn file_links(&self) -> Result<Arc<Vec<(usize, usize, f64)>>> { self.shared("file links", || Ok(file_links(&*self.graph()?))) }
+    pub fn file_links(&self) -> Result<Arc<Vec<(usize, usize, f64)>>> { self.shared("file links", || Ok(file_links(&*self.graph()?, self.tests))) }
     /// Tests paths against a glob or a directory; empty means everywhere.
     pub fn within(&self, p: &str) -> Result<impl Fn(&str) -> bool + use<>> {
         let p = p.trim_end_matches('/').trim_start_matches("./").to_string();

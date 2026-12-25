@@ -42,6 +42,8 @@ static VOCAB: Vocabulary = Vocabulary {
     parameters: &["parameter", "self_parameter"],
     flow: &flow::FLOW,
     models: include_str!("models.txt"),
+    implicit: &[],
+    inert: &[],
 };
 
 fn is_pub(n: Node) -> bool { children(n).any(|c| c.kind() == "visibility_modifier") }
@@ -302,12 +304,17 @@ fn use_tree(n: Node, prefix: String, src: &str, out: &mut Vec<(String, String, S
     }
 }
 
+/// Of folders with a package of the same name, the one nearest to `dir`.
+fn nearest<'a, T>(dir: &str, all: impl Iterator<Item = (&'a str, T)>) -> Option<T> {
+    let near = |d: &str| d.split('/').zip(dir.split('/')).take_while(|(a, b)| a == b).count();
+    all.min_by_key(|(d, _)| (std::cmp::Reverse(near(d)), d.matches('/').count(), *d)).map(|x| x.1)
+}
 /// A folder and those around it, nearest first.
 fn up(dir: &str) -> impl Iterator<Item = &str> { std::iter::successors(Some(dir), |d| (!d.is_empty()).then(|| dir_of(d))) }
 
 struct RustResolver {
     /// Crate name as written in code → crate root file.
-    crates: BTreeMap<String, String>,
+    crates: BTreeMap<String, Vec<String>>,
     /// What one crate calls another, where that is not its name: folder of the
     /// manifest and name → crate root file.
     called: BTreeMap<String, BTreeMap<String, String>>,
@@ -331,7 +338,7 @@ impl RustResolver {
             let lib = v.get("lib");
             let file = lib.and_then(|l| l.get("path")).and_then(|x| x.as_str()).unwrap_or("src/lib.rs");
             let name = lib.and_then(|l| l.get("name")).and_then(|x| x.as_str()).unwrap_or(package).replace('-', "_");
-            if let Some(f) = join(dir, file).filter(|f| p.exists(f)) { packages.insert(dir.to_string(), (package.to_string(), f.clone())); r.crates.insert(name, f.clone()); r.roots.push(f); }
+            if let Some(f) = join(dir, file).filter(|f| p.exists(f)) { packages.insert(dir.to_string(), (package.to_string(), f.clone())); r.crates.entry(name).or_default().push(f.clone()); r.roots.push(f); }
         }
         for (dir, v) in &manifests {
             let shared = up(dir).find_map(|d| manifests.get(d)?.get("workspace")?.get("dependencies").map(|x| (d, x)));
@@ -342,9 +349,9 @@ impl RustResolver {
                 let get = |k: &str| d.get(k).and_then(|x| x.as_str());
                 let package = get("package").unwrap_or(name);
                 let there = get("path").and_then(|x| packages.get(&join(at, x)?)).filter(|x| x.0 == package);
-                if let Some((_, f)) = there.or_else(|| packages.values().find(|x| x.0 == package)) {
+                if let Some((_, f)) = there.or_else(|| nearest(dir, packages.iter().filter(|x| x.1.0 == package).map(|x| (x.0.as_str(), x.1)))) {
                     // Without a new name it is called what its library is.
-                    let known = r.crates.iter().find(|c| c.1 == f).map(|c| c.0.clone());
+                    let known = r.crates.iter().find(|c| c.1.contains(f)).map(|c| c.0.clone());
                     called.insert(if get("package").is_some() { name.replace('-', "_") } else { known.unwrap_or_else(|| name.replace('-', "_")) }, f.clone());
                 }
             }
@@ -389,7 +396,7 @@ impl RustResolver {
     }
     /// The crate that `from` calls by this name.
     fn named(&self, from: &str, name: &str) -> Option<&String> {
-        up(dir_of(from)).find_map(|d| self.called.get(d)).and_then(|c| c.get(name)).or_else(|| self.crates.get(name))
+        up(dir_of(from)).find_map(|d| self.called.get(d)).and_then(|c| c.get(name)).or_else(|| nearest(dir_of(from), self.crates.get(name)?.iter().map(|f| (dir_of(f), f))))
     }
     fn root(&self, f: &str) -> String {
         let mut f = f.to_string();
@@ -398,6 +405,7 @@ impl RustResolver {
     }
 }
 impl ImportResolver for RustResolver {
+    fn sees_through(&self) -> bool { true }
     fn from_top(&self, specifier: &str, depth: u32) -> String {
         let segs: Vec<&str> = specifier.split("::").collect();
         let up = segs.iter().take_while(|s| **s == "super").count();

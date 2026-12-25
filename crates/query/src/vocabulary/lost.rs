@@ -14,7 +14,9 @@ struct Use { from: u32, name: u32, member: bool, other: bool, kind: Option<u8> }
 pub struct Lost { uses: Vec<Use>, /// Names, and the symbols that have them.
     named: Vec<(u32, u32)>, names: u32,
     /// What each file only names to export it again.
-    offers: FxHashMap<u32, Vec<Span>> }
+    offers: FxHashMap<u32, Vec<Span>>,
+    /// Types and implementation blocks with a supertype from outside.
+    foreign: Vec<u32> }
 
 impl Lost {
     pub(super) fn new(s: &Setting) -> Lost {
@@ -23,7 +25,7 @@ impl Lost {
         let mut named: Vec<(u32, u32)> = g.symbols().map(|(i, n)| { let next = names.len() as u32; (*names.entry((n.lang(), n.name())).or_insert(next), i as u32) }).collect();
         let files: Vec<(u32, &str, &str)> = g.files().map(|(i, n)| (i as u32, n.path(), n.lang())).collect();
         let (view, around) = (s.cx.files, &s.around);
-        type Told = (Vec<Use>, Option<(u32, Vec<Span>)>);
+        type Told = (Vec<Use>, Option<(u32, Vec<Span>)>, Vec<u32>);
         let told: Vec<Told> = files.par_iter().with_max_len(16).filter_map(|(i, path, lang)| {
             let f = view.facts(path)?;
             let done: FxHashSet<u32> = g.written_in(path).filter(|e| e.best()).map(|e| e.start).collect();
@@ -48,15 +50,37 @@ impl Lost {
             for (a, b, x) in &f.import_sites { if let Some(m) = f.imports.get(*a as usize) && let Some(n) = m.names.get(*b as usize) && n.alias != n.name { may(&n.name, *x, &|| (true, true), None); } }
             uses.sort_unstable();
             uses.dedup();
+            let inert = view.vocabulary(path).map_or(&[][..], |v| v.inert);
+            let foreign: Vec<u32> = f.refs.iter().filter(|r| matches!(r.kind, RefKind::Extends | RefKind::Implements) && r.in_def != NONE && !done.contains(&r.span.start) && !inert.contains(&f.name(r.name)))
+                .filter_map(|r| { let d = f.defs.get(r.in_def as usize)?; g.in_file(path).find(|(_, n)| n.kind == NodeKind::Symbol && n.start == d.span.start && n.end == d.span.end).map(|n| n.0 as u32) }).collect();
             let offers: Vec<Span> = f.imports.iter().filter(|m| m.exported).map(|m| m.span).collect();
-            Some((uses, (!offers.is_empty()).then_some((*i, offers))))
+            Some((uses, (!offers.is_empty()).then_some((*i, offers)), foreign))
         }).collect();
         let count = names.len() as u32;
         let mut used = vec![false; count as usize];
         let (mut uses, mut offers) = (Vec::with_capacity(told.iter().map(|t| t.0.len()).sum()), FxHashMap::default());
-        for (u, o) in told { for u in &u { used[u.name as usize] = true; } uses.extend(u); offers.extend(o); }
+        let mut foreign = vec![];
+        for (u, o, t) in told { foreign.extend(t); for u in &u { used[u.name as usize] = true; } uses.extend(u); offers.extend(o); }
         named.retain(|n| used[n.0 as usize]);
-        Lost { uses, named, names: count, offers }
+        foreign.sort_unstable();
+        foreign.dedup();
+        Lost { uses, named, names: count, offers, foreign }
+    }
+    /// Methods that code outside of the project may call, each with the type
+    /// or the file that offers it: those of a type with a foreign supertype,
+    /// those that a framework or the language itself runs by name.
+    pub fn open(&self, s: &Setting) -> Vec<(u32, u32)> {
+        let g = &s.graph;
+        let methods = |t: usize| g.out(t).filter(|(e, m)| e.kind == EdgeKind::Contains && callable(&g.at(*m))).map(|x| x.1);
+        let mut out: Vec<(u32, u32)> = self.foreign.iter().flat_map(|t| methods(*t as usize).filter(|m| g.at(*t as usize).sub() == "impl" || g.at(*m).exported).map(move |m| (*t, m as u32))).collect();
+        let fits = |names: &[&str], n: &str| names.iter().any(|x| x.split_once('*').map_or(*x == n, |(a, b)| n.len() > a.len() + b.len() && n.starts_with(a) && n.ends_with(b)));
+        out.par_extend((0..g.len()).into_par_iter().filter(|i| g.is(*i)).filter_map(|i| {
+            let n = g.at(i);
+            if !callable(&n) { return None; }
+            let named = SymbolKind::parse(n.sub()) == Some(SymbolKind::Method) && s.cx.files.vocabulary(n.path()).is_some_and(|v| fits(v.implicit, n.name()));
+            (named || n.attrs().contains("\"framework\"")).then(|| Some((s.around.file(n.path())?, i as u32)))?
+        }));
+        out
     }
     /// Is it named here only to export it again?
     pub fn passes_on(&self, file: u32, e: &Edge<'_>) -> bool { self.offers.get(&file).is_some_and(|v| v.iter().any(|m| m.start <= e.start && e.end <= m.end)) }

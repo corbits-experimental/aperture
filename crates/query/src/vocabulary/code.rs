@@ -74,12 +74,16 @@ impl Supplier for Syntax {
         }));
         // The smallest call that a use stands in.
         db.add(Listed::new("sites", &["function", "call"], move || {
-            let mut edges: FxHashMap<u32, Vec<(usize, Edge<'_>)>> = FxHashMap::default();
-            for (i, _) in g.nodes().filter(|(_, n)| callable(n)) { for (e, _) in g.inc(i) { if e.kind == EdgeKind::Calls && let Some(f) = s.around.file(&e.path()) { edges.entry(f).or_default().push((i, e)); } } }
+            let v = s.cx.dispatch()?;
+            let mut edges: FxHashMap<u32, Vec<(usize, Edge<'_>, bool)>> = FxHashMap::default();
+            for (i, _) in g.nodes().filter(|(_, n)| callable(n)) {
+                let direct = g.inc(i).map(|(e, _)| { let sure = e.confidence() > Confidence::Heuristic; (e, sure) });
+                for (e, sure) in direct.chain(v.above(i).flat_map(|m| g.inc(m)).map(|(e, _)| (e, false))) { if e.kind == EdgeKind::Calls && let Some(f) = s.around.file(&e.path()) { edges.entry(f).or_default().push((i, e, sure)); } }
+            }
             let mut out: Facts = vec![];
             for (f, src, calls) in syntax(s, "call") {
                 let (mut x, mut to) = (vec![], vec![]);
-                for (i, e) in edges.get(&f).into_iter().flatten() { if let Some(c) = calls.iter().filter(|c| c.start <= e.start && e.end <= c.end).min_by_key(|c| c.end - c.start) { x.push(*c); to.push((*i, e.confidence() > Confidence::Heuristic)); } }
+                for (i, e, sure) in edges.get(&f).into_iter().flatten() { if let Some(c) = calls.iter().filter(|c| c.start <= e.start && e.end <= c.end).min_by_key(|c| c.end - c.start) { x.push(*c); to.push((*i, *sure)); } }
                 out.extend(s.places("call", f, &src, &x).into_iter().zip(to).map(|(p, (i, sure))| (vec![id(i), Val::Id(p)], sure)));
             }
             Ok(out)
@@ -125,7 +129,9 @@ fn aims(s: &Setting, i: u32, call: bool) -> Facts {
     }
     let here = s.uses_ending(f, end as u32);
     for e in here.iter().filter(|e| e.kind.is_use() && e.start >= span.start) {
-        if let Some(t) = g.idx(e.dst()).filter(|t| callable(&g.at(*t))) { out.push((vec![id(t)], e.confidence() > Confidence::Heuristic)); }
+        let Some(t) = g.idx(e.dst()) else { continue };
+        if callable(&g.at(t)) { out.push((vec![id(t)], e.confidence() > Confidence::Heuristic)); }
+        if e.kind == EdgeKind::Calls && let Ok(v) = s.cx.dispatch() { out.extend(v.below(t).map(|o| (vec![id(o)], false))); }
     }
     if out.is_empty() {
         let name = src[..end].rsplit(|c: char| !c.is_alphanumeric() && c != '_' && c != '$').next().unwrap_or("");
@@ -157,6 +163,15 @@ fn matches(s: &Setting, pattern: &str) -> Result<Vec<(u32, String, Vec<Match>)>>
         (!m.is_empty()).then(|| Some((around.file(p)?, src, m)))?
     }).collect();
     out.sort_by_key(|x| x.0);
+    if out.is_empty() && let Some(p) = by.values().find_map(|q| q.find.as_ref()) {
+        let rare = p.words.iter().max_by_key(|w| w.len());
+        let mut all: Vec<String> = paths.par_iter().filter(|x| by.contains_key(extension(x))).filter_map(|x| {
+            let src = f.source(x).filter(|s| p.words.iter().all(|w| s.contains(w.as_str())))?;
+            Some(format!("{x}:{}", src.as_bytes()[..src.find(rare?.as_str())?].iter().filter(|b| **b == b'\n').count() + 1))
+        }).collect();
+        all.sort();
+        s.note(format!("`{pattern}` matches nothing. {}", aperture_syntax_kit::pattern::nothing(p, all.len(), all.first().map(String::as_str))));
+    }
     Ok(out)
 }
 fn span(n: Node) -> Span { Span { start: n.start_byte() as u32, end: n.end_byte() as u32 } }

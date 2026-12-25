@@ -2,7 +2,7 @@
 
 use aperture_model::*;
 use aperture_module_api::*;
-use aperture_syntax_kit::pattern::{Match, Pattern, Query};
+use aperture_syntax_kit::pattern::{self, Match, Pattern, Query};
 use rayon::prelude::*;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -46,6 +46,20 @@ fn search(cx: &AnalysisContext, language: &str, t: &Texts, ok: &(dyn Fn(&str) ->
     out.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
     Ok(out)
 }
+/// Why nothing was found, for whoever wonders if the pattern was understood.
+fn nothing(cx: &AnalysisContext, language: &str, p: &str, ok: &dyn Fn(&str) -> bool) -> Result<String> {
+    let own = format!("x.{}", cx.files.extension(language)?);
+    let (q, lang) = (compile(cx, &own, &[p, "", "", "", ""])?, cx.files.language(&own));
+    let p = q.find.as_ref().expect("a pattern");
+    let rare = p.words.iter().max_by_key(|w| w.len());
+    let (mut files, mut example) = (0, None);
+    for f in cx.files.paths().into_iter().filter(|f| cx.files.language(f) == lang && ok(f)) {
+        let Some(src) = cx.files.source(&f).filter(|s| p.words.iter().all(|w| s.contains(w.as_str()))) else { continue };
+        files += 1;
+        if example.is_none() && let Some(at) = rare.and_then(|w| src.find(w.as_str())) { example = Some(format!("{f}:{}", src.as_bytes()[..at].iter().filter(|b| **b == b'\n').count() + 1)); }
+    }
+    Ok(pattern::nothing(p, files, example.as_deref()))
+}
 fn short(s: &str, n: usize) -> String { if s.chars().count() <= n { s.into() } else { s.chars().take(n).collect::<String>() + "…" } }
 
 pub struct Find;
@@ -64,6 +78,7 @@ impl Analysis for Find {
         let limit = cx.params.usize("limit");
         let rows: Vec<Vec<Value>> = hits.iter().take(limit).map(|h| vec![json!(h.path), json!(h.line), json!(h.end_line), json!(short(&h.text, 400)), Value::Object(h.bindings.iter().map(|(k, v)| (k.clone(), json!(short(v, 200)))).collect())]).collect();
         let mut r = Report::new("Code like the pattern", Shape::Table { columns: ["path", "line", "end_line", "code", "parts"].map(String::from).to_vec(), rows });
+        if hits.is_empty() { r = r.note(nothing(cx, p("language"), p("pattern"), &ok)?); }
         r.omitted = hits.len().saturating_sub(limit) as u64;
         Ok(r)
     }

@@ -62,11 +62,11 @@ impl Analysis for Allocation {
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let ok = cx.scope()?;
-        let g = cx.graph()?;
+        let (g, u) = (cx.graph()?, cx.uses()?);
         let items: Vec<_> = g.par_nodes().filter(|(_, n)| n.kind == NodeKind::Symbol && ok(n)).filter_map(|(i, n)| {
             let all = metric(&n, "allocations")?;
             let looped = metric(&n, "allocations_in_loops").unwrap_or(0.0);
-            let callers = g.inc(i).filter(|e| e.0.kind == EdgeKind::Calls).count() as f64;
+            let callers = (g.inc(i).filter(|e| e.0.kind == EdgeKind::Calls).count() + u.dispatched(i).count()) as f64;
             Some(rank(&n, ((all + 9.0 * looped) * (1.0 + callers).log2().max(1.0) * 10.0).round() / 10.0, [("sites", all.into()), ("in_loops", looped.into()), ("call_sites", callers.into())]))
         }).collect();
         Ok(Report::ranking("Allocation pressure", "score", items, cx.params.usize("limit")).note("score = (sites + 9 × sites in loops) × log2(1 + call sites). Confirm with a profiler."))

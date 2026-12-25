@@ -53,6 +53,8 @@ static VOCAB: Vocabulary = Vocabulary {
     parameters: &["required_parameter", "optional_parameter", "rest_pattern"],
     flow: &flow::FLOW,
     models: include_str!("models.txt"),
+    implicit: &["toString", "toJSON", "valueOf", "then", "next", "return", "throw"],
+    inert: &[],
 };
 
 const FN_VALUES: [&str; 4] = ["arrow_function", "function_expression", "generator_function", "class"];
@@ -307,9 +309,13 @@ impl Rules for TsRules {
         };
         let (Some(p), Some(s)) = (pattern, scope) else { return };
         let mut v = Vec::new();
-        // Defaults and computed keys inside patterns are expressions, but
-        // treating their names as bound only costs a heuristic reference.
-        leaves(p, &["identifier", "shorthand_property_identifier_pattern", "type_identifier"], &mut v);
+        // Defaults, computed keys and types inside patterns are uses.
+        let mut todo = vec![p];
+        while let Some(x) = todo.pop() {
+            if matches!(x.kind(), "identifier" | "shorthand_property_identifier_pattern" | "type_identifier") { v.push(x); }
+            let used = |c: &Node| matches!(x.kind(), "assignment_pattern" | "object_assignment_pattern") && x.child_by_field_name("right").is_some_and(|r| r.id() == c.id()) || matches!(c.kind(), "computed_property_name" | "type_annotation");
+            todo.extend(children(x).filter(|c| !used(c)));
+        }
         out.extend(v.into_iter().map(|x| Local { name: kit::text(x, src).into(), scope: span(s) }));
     }
     fn reference<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref> {
@@ -366,9 +372,28 @@ impl Rules for TsRules {
 
 struct TsResolver {
     configs: BTreeMap<String, TsConfig>,
-    packages: BTreeMap<String, String>,
+    /// Folders by the name of the package in them. More than one can have it,
+    /// for example a fixture or a copy.
+    packages: BTreeMap<String, Vec<String>>,
     /// `package.json` by its folder.
     manifests: BTreeMap<String, serde_json::Value>,
+    /// Roots of workspaces and the folders they say are members.
+    workspaces: BTreeMap<String, Vec<String>>,
+}
+/// Does a path fit a member pattern such as `packages/*` or `apps/**`?
+fn member(pattern: &[&str], path: &[&str]) -> bool {
+    match (pattern.split_first(), path.split_first()) {
+        (None, None) => true,
+        (Some((&"**", rest)), _) => member(rest, path) || path.split_first().is_some_and(|(_, p)| member(pattern, p)),
+        (Some((a, rest)), Some((b, path))) => a.split_once('*').map_or(a == b, |(x, y)| b.len() >= x.len() + y.len() && b.starts_with(x) && b.ends_with(y)) && member(rest, path),
+        _ => false,
+    }
+}
+fn parts(p: &str) -> Vec<&str> { p.split('/').filter(|s| !s.is_empty() && *s != ".").collect() }
+/// The list under `packages:` in `pnpm-workspace.yaml`.
+fn pnpm(s: &str) -> Vec<String> {
+    s.lines().skip_while(|l| l.trim_end() != "packages:").skip(1).take_while(|l| l.trim().is_empty() || l.trim_start().starts_with(['-', '#']))
+        .filter_map(|l| Some(l.trim().strip_prefix('-')?.split(" #").next()?.trim().trim_matches(['"', '\'']).to_string())).collect()
 }
 /// What an `exports` or `imports` entry leads to; the source before what is
 /// built from it.
@@ -420,10 +445,14 @@ fn jsonc(s: &str) -> Option<serde_json::Value> {
 }
 impl TsResolver {
     fn new(p: &dyn ProjectView) -> Self {
-        let mut r = TsResolver { configs: BTreeMap::new(), packages: BTreeMap::new(), manifests: BTreeMap::new() };
+        let mut r = TsResolver { configs: BTreeMap::new(), packages: BTreeMap::new(), manifests: BTreeMap::new(), workspaces: BTreeMap::new() };
         for path in p.paths().iter().filter(|x| x.as_str() == "package.json" || x.ends_with("/package.json")) {
             let Some(v) = p.read(path).and_then(|s| jsonc(&s)) else { continue };
-            if let Some(n) = v["name"].as_str() { r.packages.insert(n.into(), dir_of(path).into()); }
+            let dir = dir_of(path);
+            if let Some(n) = v["name"].as_str() { r.packages.entry(n.into()).or_default().push(dir.into()); }
+            let w = v["workspaces"].as_array().or_else(|| v["workspaces"]["packages"].as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>())
+                .or_else(|| p.read(&join(dir, "pnpm-workspace.yaml")?).map(|s| pnpm(&s)));
+            if let Some(w) = w { r.workspaces.insert(dir.into(), w); }
             r.manifests.insert(dir_of(path).into(), v);
         }
         for path in p.paths() {
@@ -435,6 +464,23 @@ impl TsResolver {
         }
         r
     }
+    /// The packages of this name, the one that `from` means first: itself, a
+    /// member of the same workspace, then whichever is nearest.
+    fn called(&self, from: &str, name: &str) -> Vec<&String> {
+        let mut all: Vec<&String> = self.packages.get(name).into_iter().flatten().collect();
+        if all.len() < 2 { return all; }
+        let holds = |d: &str| d.is_empty() || from.strip_prefix(d).is_some_and(|r| r.starts_with('/'));
+        let root = self.workspaces.iter().filter(|(d, _)| holds(d)).max_by_key(|(d, _)| d.len());
+        let member = |d: &str| root.is_some_and(|(r, all)| {
+            let Some(inner) = (if r.is_empty() { Some(d) } else { d.strip_prefix(r.as_str()).and_then(|x| x.strip_prefix('/')) }) else { return false };
+            let fits = |x: &str| member(&parts(x), &parts(inner));
+            all.iter().any(|x| !x.starts_with('!') && fits(x)) && !all.iter().filter_map(|x| x.strip_prefix('!')).any(fits)
+        });
+        let near = |d: &str| parts(d).iter().zip(parts(from)).take_while(|(a, b)| **a == *b).count();
+        let own = all.iter().filter(|d| holds(d)).map(|d| d.len()).max();
+        all.sort_by_key(|d| (!(holds(d) && Some(d.len()) == own), !member(d), std::cmp::Reverse(near(d)), parts(d).len(), d.as_str()));
+        all
+    }
     fn config(&self, p: &dyn ProjectView, path: &str, depth: u8) -> TsConfig {
         let Some(v) = p.read(path).and_then(|s| jsonc(&s)) else { return TsConfig::default() };
         let dir = dir_of(path);
@@ -444,7 +490,7 @@ impl TsResolver {
         };
         for e in ext.into_iter().filter(|_| depth < 8) {
             // `@repo/tsconfig/base.json` is a file of another package.
-            let whole = if e.starts_with('.') { join(dir, e) } else { self.packages.iter().find_map(|(n, d)| join(d, e.strip_prefix(n.as_str())?.strip_prefix('/').unwrap_or("tsconfig.json"))) };
+            let whole = if e.starts_with('.') { join(dir, e) } else { self.packages.keys().find_map(|n| join(self.called(path, n).first()?, e.strip_prefix(n.as_str()).filter(|r| r.is_empty() || r.starts_with('/'))?.strip_prefix('/').unwrap_or("tsconfig.json"))) };
             if let Some(j) = whole {
                 let f = if p.exists(&j) { j } else { format!("{j}.json") };
                 if p.exists(&f) { c = self.config(p, &f, depth + 1); }
@@ -534,11 +580,9 @@ impl ImportResolver for TsResolver {
             let to = ["dependencies", "devDependencies", "peerDependencies"].iter().find_map(|k| v[*k][&name].as_str())?;
             if let Some(path) = to.strip_prefix("file:").or_else(|| to.strip_prefix("link:")) { return join(d, path).filter(|x| self.manifests.contains_key(x)); }
             let t = to.strip_prefix("workspace:").or_else(|| to.strip_prefix("npm:"))?;
-            self.packages.get(&t[..t.rfind('@').filter(|i| *i > 0).unwrap_or(t.len())]).cloned()
+            self.called(from, &t[..t.rfind('@').filter(|i| *i > 0).unwrap_or(t.len())]).first().map(|d| d.to_string())
         });
-        if let Some(dir) = called.as_ref().or_else(|| self.packages.get(&name)) && let Some(f) = self.package(p, dir, s[name.len()..].trim_start_matches('/')) {
-            return vec![ImportTarget::File(f)];
-        }
+        if let Some(f) = called.as_ref().into_iter().chain(self.called(from, &name)).find_map(|dir| self.package(p, dir, s[name.len()..].trim_start_matches('/'))) { return vec![ImportTarget::File(f)]; }
         let manager = if s.starts_with("node:") { "node" } else { "npm" };
         vec![ImportTarget::Package { manager: manager.into(), name: name.trim_start_matches("node:").into() }]
     }

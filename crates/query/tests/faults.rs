@@ -98,8 +98,8 @@ fn a_local_function_is_seen_to_call_itself() {
 #[test]
 fn methods_of_an_object_are_functions() {
     asks("find anything g where g calls \"refuse\" show g.qname, g.kind", &["createSecrets.resolve method", "createSecrets.seal method"]);
-    // `Promise.resolve` is not one of ours.
-    asks("find anything g where g calls \"resolve\" show g.name", &[]);
+    // `Promise.resolve` is not one of ours; who gets the object may call it.
+    asks("find anything g where g calls \"resolve\" show g.name", &["createSecrets possibly"]);
 }
 #[test]
 fn offering_something_on_does_not_use_it() {
@@ -171,4 +171,37 @@ fn a_directory_was_touched_by_what_changed_in_it() {
     assert_eq!(ask("src/new/moved.ts"), ["edit in old", "move", "start"]);
     assert_eq!(ask("src/new"), ["edit what goes", "move", "start"]);
     assert_eq!(ask("src/old"), ["edit in old", "move", "start"]);
+}
+
+/// What moved is neither gone nor new, however much was done to it, and what
+/// was measured of it before is still known.
+#[test]
+fn moves_are_followed_between_versions() {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    let git = |a: &[&str]| assert!(Command::new("git").args(["-c", "user.name=a", "-c", "user.email=a@b", "-c", "commit.gpgsign=false"]).args(a).current_dir(r).output().unwrap().status.success());
+    let write = |p: &str, t: &str| { let p = r.join(p); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, t).unwrap(); };
+    let long = |extra: &str| format!("export function long(a: number[]) {{\n  let total = 0;\n  for (const x of a) {{ if (x > 1) {{ total += x; }} }}\n{extra}  console.log(total, a.length, a[0]);\n  return total;\n}}\n");
+    write("src/a.ts", &format!("export const tiny = () => 1;\n{}export function lost() {{ return [1, 2, 3].map((x) => x + 4); }}\n", long("")));
+    write("src/whole.ts", "export function whole() { return tinyThing(); }\nfunction tinyThing() { return 1; }\n");
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "one"]);
+    git(&["tag", "v1"]);
+    std::fs::remove_file(r.join("src/a.ts")).unwrap();
+    write("src/new/b.ts", &format!("export const tiny = () => 1;\n{}export function fresh() {{ return \"entirely other text\".split(\" \"); }}\n", long("  while (total > 9) { total -= 1; }\n")));
+    std::fs::rename(r.join("src/whole.ts"), r.join("src/new/whole.ts")).unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "two"]);
+    let a = Aperture::open(r, Options { ephemeral: true, ..Default::default() }).unwrap();
+    a.refresh().unwrap();
+    let ask = |q: &str| -> Vec<String> {
+        let Shape::Table { rows, .. } = a.analyze("ask", serde_json::json!({ "query": q }).as_object().unwrap()).unwrap().shape else { panic!() };
+        let mut v: Vec<String> = rows.iter().map(|r| r.iter().map(|v| v.as_str().map_or(v.to_string(), str::to_string)).collect::<Vec<_>>().join(" ")).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(ask("find functions f gone since \"v1\" show f.name"), ["lost"]);
+    assert_eq!(ask("find functions f new since \"v1\" show f.name"), ["fresh"]);
+    assert_eq!(ask("find functions f where f.cognitive at \"v1\" < f.cognitive show f.name, f.cognitive at \"v1\""), ["long 3"]);
 }

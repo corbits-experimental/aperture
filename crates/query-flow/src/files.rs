@@ -1,7 +1,6 @@
 //! The flow of each file, and how it meets the graph: which function of the
 //! file is which in the graph, and what its calls call.
 
-use crate::kin::Kin;
 use crate::stored::Stored;
 use crate::models::{End, Flow, Model, Models, Of};
 use aperture_analysis_flow::{Back, ANY, Argument, FileFlow, Held, NONE, Position, analyze};
@@ -153,7 +152,7 @@ impl File {
 
 /// What is worked out once for a state of the project.
 #[derive(Default)]
-pub struct Project { all: Mutex<FxHashMap<u32, Option<Arc<File>>>>, groups: OnceLock<FxHashMap<u32, u32>>, kin: OnceLock<Kin>, models: Mutex<FxHashMap<&'static str, Arc<(Models, Vec<String>)>>>, pub stored: OnceLock<Arc<Stored>> }
+pub struct Project { all: Mutex<FxHashMap<u32, Option<Arc<File>>>>, groups: OnceLock<FxHashMap<u32, u32>>, models: Mutex<FxHashMap<&'static str, Arc<(Models, Vec<String>)>>>, pub stored: OnceLock<Arc<Stored>> }
 /// The flow of each file as it was last, with its text. Edits elsewhere do not
 /// change it.
 #[derive(Default)]
@@ -183,7 +182,7 @@ impl Files {
         let (src, flow, indexed) = x?;
         let f = flow.and_then(|flow| {
             let models = self.models(s, file);
-            let mut f = meet(s, file, src.into(), flow, self.groups(s), self.kin(s), &models.0)?;
+            let mut f = meet(s, file, src.into(), flow, self.groups(s), &*s.cx.dispatch().ok()?, &models.0)?;
             f.notes.extend(models.1.iter().cloned());
             Some(Arc::new(f))
         });
@@ -204,7 +203,7 @@ impl Files {
             (m, bad.into_iter().map(|e| format!("In `[models]` of aperture.toml, {l}, {e}.")).collect()).into()
         }).clone()
     }
-    pub fn kin(&self, s: &Setting) -> &Kin { self.project.kin.get_or_init(|| Kin::new(&s.graph)) }
+    
     /// Files that imports join, whichever way: a program has some of these.
     pub fn groups(&self, s: &Setting) -> &FxHashMap<u32, u32> {
         self.project.groups.get_or_init(|| {
@@ -245,7 +244,7 @@ fn flow(view: &dyn FactsView, path: &str, src: &str) -> Option<FileFlow> {
     let reparse = |code: &str| view.opaque(path)?.1.iter().find_map(|(a, b)| { let s = format!("{a}{code}{b}"); let t = view.parse(path, &s).filter(|t| !t.root_node().has_error())?; Some((s, t, a.len())) });
     Some(analyze(src, &tree, words, &reparse, view.limits()))
 }
-fn meet(s: &Setting, file: u32, src: Arc<str>, flow: Arc<FileFlow>, groups: &FxHashMap<u32, u32>, kin: &Kin, models: &Models) -> Option<File> {
+fn meet(s: &Setting, file: u32, src: Arc<str>, flow: Arc<FileFlow>, groups: &FxHashMap<u32, u32>, kin: &Dispatch, models: &Models) -> Option<File> {
     let path = &s.node(file)?.path();
     let mut notes = vec![];
     if !flow.gaps.is_empty() { notes.push(format!("{path} has code that cannot be followed ({}), so paths there may be missing.", flow.gaps.len())); }
@@ -298,7 +297,7 @@ fn meet(s: &Setting, file: u32, src: Arc<str>, flow: Arc<FileFlow>, groups: &FxH
         }
         // What is written down is not always what runs: a method that others
         // carry out or replace may be any of theirs.
-        for i in 0..v.len() { for t in kin.below(v[i].0) { if !v.iter().any(|x| x.0 == *t) { v.push((*t, false)); } } }
+        for i in 0..v.len() { for t in kin.below(v[i].0 as usize) { if !v.iter().any(|x| x.0 == t as u32) { v.push((t as u32, false)); } } }
         let all = v.len() == 1 && v[0].1;
         (v, all)
     }).collect();

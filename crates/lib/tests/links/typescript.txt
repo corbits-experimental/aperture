@@ -92,3 +92,20 @@ Decimal.set;
 left.x;
 right.y;
 util(); //> util=-
+=== packages/core/fixtures/ui/package.json
+{ "name": "@repo/ui", "main": "./copy.ts" }
+=== packages/core/fixtures/ui/copy.ts
+export function Button() {}
+export const only = 1;
+=== packages/core/fixtures/ui/own.ts
+import { only } from "@repo/ui"; //> only=packages/core/fixtures/ui/copy.ts
+=== packages/core/src/view.ts
+import { Button } from "@repo/ui"; //> Button=packages/ui/src/parts/button.tsx
+import { WIDTH, NAME } from "./sizes"; //> WIDTH=packages/core/src/sizes.ts
+export function view({ width = WIDTH, name: n = NAME }: { width?: number; name?: string }) { //> WIDTH=packages/core/src/sizes.ts NAME=packages/core/src/sizes.ts
+  const { deep = WIDTH } = { deep: width }; //> WIDTH=packages/core/src/sizes.ts
+  return Button({ label: n + deep, onPress() {} });
+}
+=== packages/core/src/sizes.ts
+export const WIDTH = 1;
+export const NAME = "n";

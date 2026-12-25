@@ -71,7 +71,7 @@ fn rust() {
     let sq = a.select("Square").unwrap();
     assert!(g.out(g.idx(sq.id).unwrap()).any(|(e, j)| e.kind == EdgeKind::Implements && g.at(j).name() == "Shape"), "the type implements the trait, not the impl block");
     let d = deps(&a, "b/src/main.rs");
-    assert!(d.iter().any(|x| x.starts_with("a/src/shapes/deep.rs use")) && d.iter().any(|x| x.starts_with("a/src/lib.rs use")), "{d:?}");
+    assert!(d.iter().any(|x| x.starts_with("a/src/shapes/deep.rs use")) && d.contains(&"a/src/shapes/mod.rs use Square".to_string()) && !d.iter().any(|x| x.starts_with("a/src/lib.rs")), "a facade that passes a name on is not what is imported: {d:?}");
     assert!(deps(&a, "a/src/lib.rs").iter().any(|x| x.starts_with("a/src/shapes/mod.rs mod")));
     assert!(deps(&a, "a/src/shapes/mod.rs").iter().any(|x| x.starts_with("cargo:serde use")));
 }
@@ -177,13 +177,21 @@ fn patterns_find_code_by_example() {
     let check = |ext: &str, code: &str, p: &str, want: &[u64]| { let got = run(ext, code, &[("pattern", p)]).map(|v| v.iter().map(|x| x.0).collect::<Vec<_>>()); if got.as_deref() != Ok(want) { wrong.borrow_mut().push(format!("{ext} {p}: {got:?}, not {want:?}")); } };
     let rs = "fn a() {\n  x.unwrap();\n  y.z().unwrap();\n  foo(1, bar(2), 3);\n  foo();\n  let v = foo(a, a);\n  if ok { return 1; }\n  // foo(9)\n  println!(\"{}\", q); w!{ let k = m![z.unwrap(), 2]; }\n}\npub async fn b(c: u8) -> u8 { c }\nimpl T { fn b(&self) {} }\nstruct S { a: u8 }\nfn g() { lock(); work(); unlock(); }\n";
     for (p, want) in [("$X.unwrap()", &[2, 3, 9][..]), ("foo($$$)", &[4, 5, 6]), ("foo($A)", &[]), ("foo($A, $A)", &[6]), ("foo($A, $B)", &[6]), ("foo($A, $$$, $B)", &[4, 6]), ("foo($$$, 3)", &[4]), ("bar($_)", &[4]), ("foo( 1,\n bar(2) , 3 )", &[4]), ("if $C { return $X; }", &[7]),
-        ("let $V = $E;", &[6, 9]), ("fn $F($$$) -> $R { $$$ }", &[]), ("pub async fn $F($$$) -> $R { $$$ }", &[11]), ("fn $F(&self) { $$$ }", &[12]), ("println!($$$)", &[9]), ("struct $N { a: $T }", &[13]), ("lock();\n$$$\nunlock();", &[14]), ("lock(); unlock();", &[]), ("work(); unlock();", &[14])] {
+        ("let $V = $E;", &[6, 9]), ("fn $F($$$) -> $R { $$$ }", &[11]), ("pub async fn $F($$$) -> $R { $$$ }", &[11]), ("fn $F(&self) { $$$ }", &[12]), ("println!($$$)", &[9]), ("struct $N { a: $T }", &[13]), ("lock();\n$$$\nunlock();", &[14]), ("lock(); unlock();", &[]), ("work(); unlock();", &[14])] {
         check("rs", rs, p, want);
     }
     let ts = "import { a } from 'b'\nasync function f(x: number) { await g(x) }\nfunction h<T>(y: T): T { return y }\nclass K { m() { this.q = this.q } }\nconst z = a && a.b\nconst w = <any>z\nfor (const i of l) { await g(i) }\nl.forEach(async i => { await g(i) })\nconst s = `t${z}`, el$ = $el\ntry { g() } catch (e) {}\ng(...l)\n";
-    for (p, want) in [("await $X", &[2, 7, 8][..]), ("function $F($$$) { $$$ }", &[2]), ("$A && $A.$B", &[5]), ("$A.$B = $A.$B", &[4]), ("try { $$$ } catch ($E) {}", &[10]), ("import { $$$ } from 'b'", &[1]), ("$O.forEach(async $P => { $$$ })", &[8]), ("m() { $$$ }", &[4]), ("$el", &[9]), ("g(...$X)", &[11]), ("<any>$X", &[6])] {
+    for (p, want) in [("await $X", &[2, 7, 8][..]), ("function $F($$$) { $$$ }", &[2, 3]), ("$A && $A.$B", &[5]), ("$A.$B = $A.$B", &[4]), ("try { $$$ } catch ($E) {}", &[10]), ("import { $$$ } from 'b'", &[1]), ("$O.forEach(async $P => { $$$ })", &[8]), ("m() { $$$ }", &[4]), ("$el", &[9]), ("g(...$X)", &[11]), ("<any>$X", &[6])] {
         check("ts", ts, p, want);
     }
+    assert!(wrong.borrow().is_empty(), "{:#?}", wrong.borrow());
+    // Bodies, macros, and types that are left out.
+    let rs2 = "impl<T> Wire for Disk {\n  fn go(&self) {} }\nfn a() {\n  matches!(x.kind(), A::B | C);\n  matches!(x, y,);\n  parse::<u8>(s);\n  match a {\n    1 => 2, _ => 3 }\n  vec![f(1); 3];\n  assert!(ok);\n  let v: Vec<u8> = g();\n}\n";
+    for (p, want) in [("matches!($A, $B)", &[4, 5][..]), ("matches!($A)", &[]), ("impl Wire for $U { $$$ }", &[1]), ("impl $T for $U { $$$ }", &[1]), ("parse($$$)", &[6]), ("match $X { $$$ }", &[7]), ("vec![$X; 3]", &[9]), ("assert!($X, $$$)", &[10]), ("let $V = g();", &[11]), ("fn $F($$$) { $$$ }", &[2, 3])] { check("rs", rs2, p, want); }
+    let ts2 = "switch (a) {\n case 1: f(); break\n default: g() }\nspeaking<string>('a')\nspeaking('b')\nconst x: number = h()\nclass K { switch(a) { return 1 } }\ninterface I { a: string; b(): void }\n";
+    for (p, want) in [("switch ($A) { $$$ }", &[1][..]), ("speaking($$$)", &[4, 5]), ("speaking<$T>($$$)", &[4]), ("const $X = h()", &[6]), ("interface $I { $$$ }", &[8]), ("class $K { $$$ }", &[7])] { check("ts", ts2, p, want); }
+    let go2 = "package p\ntype S struct {\n\ta int }\nfunc f() {\n\tswitch x {\n\tcase 1: g()\n\t}\n}\ntype I interface {\n\tM() }\n";
+    for (p, want) in [("switch $X { $$$ }", &[5][..]), ("type $S struct { $$$ }", &[2]), ("type $I interface { $$$ }", &[9])] { check("go", go2, p, want); }
     assert!(wrong.borrow().is_empty(), "{:#?}", wrong.borrow());
     let one = |p: &[(&str, &str)]| run("ts", ts, p).unwrap().iter().map(|x| x.0).collect::<Vec<_>>();
     assert_eq!(one(&[("pattern", "await $X"), ("inside", "for (const $I of $L) { $$$ }")]), [7]);

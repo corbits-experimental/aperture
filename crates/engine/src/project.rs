@@ -162,9 +162,20 @@ impl Project {
             }
         }
         for (i, imp) in x.imports.iter().enumerate() {
-            let names: Vec<&str> = imp.names.iter().map(|n| n.name.as_str()).collect();
+            let mut names: Vec<&str> = imp.names.iter().map(|n| n.name.as_str()).collect();
+            if self.sees_through(fi) {
+                // A facade that only passes a name on is not what is needed.
+                let mut from: std::collections::BTreeMap<u32, Vec<&str>> = Default::default();
+                names.retain(|n| {
+                    let found = if *n == "*" { vec![] } else { self.import_name(fi, i, n) };
+                    for t in &found { let (Found::Def(tf, _) | Found::Module(tf)) = t; let v = from.entry(*tf).or_default(); if !v.contains(n) { v.push(n); } }
+                    found.is_empty()
+                });
+                for (tf, v) in from { if tf != fi { edges.push(edge(f.id, self.files[tf as usize].id, EdgeKind::Imports, imp.span, ViewId::Syntax, Confidence::Scoped, true, format!("{}:{}", imp.mechanism.as_str(), v.join(",")))); } }
+            }
+            let through = names.is_empty() && !imp.names.is_empty();
             let detail = format!("{}:{}", imp.mechanism.as_str(), names.join(","));
-            let all = &f.targets[i];
+            let all: &[ImportTarget] = if through { &[] } else { &f.targets[i] };
             // A package of many files: name only those actually used.
             let many = all.len() > 1 && all.iter().all(|t| matches!(t, ImportTarget::File(p) if self.file_index(p).is_some_and(|i| self.has_scope(i))));
             let mut any = false;

@@ -10,15 +10,15 @@ use std::sync::Arc;
 
 /// Everything that uses `start`, directly or not: steps away and how likely
 /// the whole chain is real.
-fn users_of(g: &CodeGraph, start: &[usize], depth: u32) -> BTreeMap<usize, (u32, f64)> {
+fn users_of(u: &Uses, start: &[usize], depth: u32) -> BTreeMap<usize, (u32, f64)> {
     let mut dist: BTreeMap<usize, (u32, f64)> = start.iter().map(|i| (*i, (0, 1.0))).collect();
     let mut level = start.to_vec();
     for d in 1..=depth {
         let mut next = BTreeSet::new();
         for i in level {
             let p = dist[&i].1;
-            for (e, j) in g.inc(i).filter(|e| e.0.kind.is_use() && e.0.detail() != "import") {
-                let q = p * trust(e.confidence());
+            for (j, sure) in u.of(i) {
+                let q = p * sure;
                 match dist.get_mut(&j) { None => { dist.insert(j, (d, q)); next.insert(j); } Some(x) if x.0 == d && x.1 < q => x.1 = q, _ => {} }
             }
         }
@@ -28,8 +28,8 @@ fn users_of(g: &CodeGraph, start: &[usize], depth: u32) -> BTreeMap<usize, (u32,
 }
 pub(crate) const DEPTH: Limit = Limit::new("dependent_steps", 6, "Steps from use to use through which code counts as depending on a change, or as reached by a test.").within(1, 1_000);
 /// For each symbol, how many others very likely depend on it.
-fn dependents(g: &CodeGraph, of: &[Option<usize>], depth: usize) -> Vec<usize> {
-    of.par_iter().map_init(|| vec![0.0f64; g.len()], |best, s| {
+fn dependents(u: &Uses, of: &[Option<usize>], depth: usize) -> Vec<usize> {
+    of.par_iter().map_init(|| vec![0.0f64; u.graph.len()], |best, s| {
         let Some(s) = *s else { return 0 };
         best[s] = 1.0;
         let (mut seen, mut level) = (vec![s], vec![s]);
@@ -37,8 +37,8 @@ fn dependents(g: &CodeGraph, of: &[Option<usize>], depth: usize) -> Vec<usize> {
             let mut next = vec![];
             for i in level {
                 let p = best[i];
-                for (e, j) in g.inc(i).filter(|e| e.0.kind.is_use() && e.0.detail() != "import") {
-                    let q = p * trust(e.confidence());
+                for (j, sure) in u.of(i) {
+                    let q = p * sure;
                     if q >= 0.5 && best[j] == 0.0 { best[j] = q; seen.push(j); next.push(j); }
                 }
             }
@@ -49,10 +49,11 @@ fn dependents(g: &CodeGraph, of: &[Option<usize>], depth: usize) -> Vec<usize> {
     }).collect()
 }
 /// Everything that tests use, directly or in a few steps.
-fn tested(t: &Tests, g: &CodeGraph, depth: usize) -> Vec<bool> {
+fn tested(t: &Tests, u: &Uses, depth: usize) -> Vec<bool> {
+    let g = &u.graph;
     let mut seen: Vec<bool> = g.nodes().map(|n| n.1).map(|n| matches!(n.kind, NodeKind::Symbol | NodeKind::File) && t.symbol(&n)).collect();
     let mut level: Vec<usize> = (0..seen.len()).filter(|i| seen[*i]).collect();
-    for _ in 0..depth { let mut next = vec![]; for i in level { for (e, j) in g.out(i) { if e.kind.is_use() && e.detail() != "import" && !seen[j] { seen[j] = true; next.push(j); } } } level = next; }
+    for _ in 0..depth { let mut next = vec![]; for i in level { for (j, _) in u.by(i) { if !seen[j] { seen[j] = true; next.push(j); } } } level = next; }
     seen
 }
 
@@ -63,7 +64,7 @@ fn reach(cx: &AnalysisContext) -> Result<Arc<Reach>> {
         let (g, c) = (cx.graph()?, cx.change()?);
         // Moving code changes no behaviour, though it may break imports.
         let start: Vec<usize> = c.all.symbols.iter().filter(|s| s.change != "moved").filter_map(|s| g.idx(s.id?)).collect();
-        Ok(Reach { users: users_of(&g, &start, cx.limit(&DEPTH) as u32), paths: c.all.files.iter().flat_map(|f| [Some(f.path.clone()), f.old_path.clone()]).flatten().collect(), g, c })
+        Ok(Reach { users: users_of(&cx.uses()?, &start, cx.limit(&DEPTH) as u32), paths: c.all.files.iter().flat_map(|f| [Some(f.path.clone()), f.old_path.clone()]).flatten().collect(), g, c })
     })
 }
 
@@ -73,7 +74,7 @@ impl Analysis for ChangedSymbols {
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (c, g, limit) = (cx.change()?, cx.graph()?, cx.params.usize("limit"));
         let at: Vec<Option<usize>> = c.all.symbols.iter().map(|s| s.id.and_then(|i| g.idx(i))).collect();
-        let mut sym: Vec<(usize, Vec<Value>)> = c.all.symbols.iter().zip(dependents(&g, &at, cx.limit(&DEPTH))).map(|(s, all)| {
+        let mut sym: Vec<(usize, Vec<Value>)> = c.all.symbols.iter().zip(dependents(&cx.uses()?, &at, cx.limit(&DEPTH))).map(|(s, all)| {
             let x = if s.complexity.0 == s.complexity.1 { json!(s.complexity.1) } else { json!(format!("{} → {}", s.complexity.0, s.complexity.1)) };
             (all, vec![json!(s.change), json!(s.kind), json!(s.name), json!(match s.line { Some(l) => format!("{}:{l}", s.path), None => s.path.clone() }), json!(s.references), json!(all), x])
         }).collect();
@@ -138,13 +139,13 @@ impl Analysis for UntestedChanges {
         let title = "Changed without a test";
         // Without any visible test the list would be everything.
         if !g.nodes().map(|n| n.1).any(|n| n.kind == NodeKind::Symbol && cx.tests.symbol(&n)) { return Ok(titled(cx, &c, Report::findings(title, vec![], limit).note("This project has no visible tests."))); }
-        let seen = tested(cx.tests, &g, cx.limit(&DEPTH));
+        let seen = tested(cx.tests, &cx.uses()?, cx.limit(&DEPTH));
         let items = c.all.symbols.iter().filter(|s| matches!(s.change.as_str(), "added" | "modified" | "signature") && SymbolKind::parse(&s.kind).is_some_and(|k| k.is_callable())).filter_map(|s| {
             let i = g.idx(s.id?)?;
             let n = &g.at(i);
             (!seen[i] && !cx.tests.symbol(n)).then(|| Finding::new("untested-change", Severity::Note, location(n), format!("{} was {} and no test is seen to reach it", s.name, if s.change == "added" { "added" } else { "changed" }), format!("untested:{}", n.id)))
         });
-        Ok(titled(cx, &c, Report::findings(title, items, limit).note("Reached means through calls the index can see, up to 6 steps; calls through interfaces, macros or HTTP are not seen.")))
+        Ok(titled(cx, &c, Report::findings(title, items, limit).note("Reached means through calls the index can see, up to 6 steps; calls through interfaces count for every implementation; calls through macros or HTTP are not seen.")))
     }
 }
 
@@ -156,7 +157,8 @@ impl Analysis for Untested {
         let mut seen: Vec<bool> = g.nodes().map(|n| n.1).map(|n| matches!(n.kind, NodeKind::Symbol | NodeKind::File) && cx.tests.symbol(&n)).collect();
         if !seen.contains(&true) { return Err(Error::not_found("tests in this project")); }
         let mut work: Vec<usize> = (0..seen.len()).filter(|i| seen[*i]).collect();
-        while let Some(i) = work.pop() { for (e, j) in g.out(i) { if e.kind.is_use() && e.detail() != "import" && !seen[j] { seen[j] = true; work.push(j); } } }
+        let u = cx.uses()?;
+        while let Some(i) = work.pop() { for (j, _) in u.by(i) { if !seen[j] { seen[j] = true; work.push(j); } } }
         let (mut all, mut items) = (0usize, vec![]);
         for (i, n) in g.symbols().filter(|(_, n)| ok(n) && !cx.tests.symbol(n) && SymbolKind::parse(n.sub()).is_some_and(|k| k.is_callable())) {
             all += 1;
@@ -166,6 +168,6 @@ impl Analysis for Untested {
             items.push(rank(&n, (x * (2.0 + users as f64).log2() * 10.0).round() / 10.0, [("complexity", json!(x)), ("users", json!(users))]));
         }
         let missed = items.len();
-        Ok(Report::ranking("Functions no test reaches", "score", items, cx.params.usize("limit")).note(format!("{} of {all} functions are reached by a test through visible calls. score = complexity × log2(2 + users).", all - missed)))
+        Ok(Report::ranking("Functions no test reaches", "score", items, cx.params.usize("limit")).note(format!("{} of {all} functions are reached by a test through visible calls, dynamic dispatch included. score = complexity × log2(2 + users).", all - missed)))
     }
 }

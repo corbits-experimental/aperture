@@ -104,8 +104,8 @@ impl Supplier for History {
                 let x = by.get(&i);
                 // What is new had no value then.
                 if x.is_some_and(|x| x.change == "added") { continue; }
-                let complexity = match x { Some(x) => Some(x.complexity.0 as i64).filter(|c| *c > 0), None => metric(&n, "complexity").map(|c| c as i64) };
-                if let Some(c) = complexity { out.push((vec![id(i), Val::text("complexity"), Val::Int(c)], true)); }
+                let known: Vec<(String, f64)> = match x { Some(x) => x.measured.clone(), None => serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(n.attrs()).unwrap_or_default().into_iter().filter_map(|(k, v)| Some((k, v.as_f64()?))).collect() };
+                for (k, v) in known { if MEASURED.contains(&k.as_str()) { out.push((vec![id(i), Val::text(&k), Val::Int(v.round() as i64)], true)); } }
                 out.push((vec![id(i), Val::text("exported"), yes(x.map_or(n.exported, |x| x.was_exported))], true));
                 let sign = match x { Some(x) if !x.before.is_empty() => &x.before, _ => n.signature() };
                 if !sign.is_empty() { out.push((vec![id(i), Val::text("signature"), Val::text(sign)], true)); }
@@ -114,6 +114,8 @@ impl Supplier for History {
         }));
     }
 }
+/// What is known of older versions too.
+const MEASURED: [&str; 5] = ["complexity", "cognitive", "nesting", "parameters", "lines"];
 const ALL_DEFINED: &[Type] = &["function", "type", "symbol", "file", "directory"];
 
 /// The revision that a query means by `rev`: a name, or the last commit

@@ -43,6 +43,8 @@ static VOCAB: Vocabulary = Vocabulary {
     parameters: &["identifier", "typed_parameter", "default_parameter", "typed_default_parameter", "list_splat_pattern", "dictionary_splat_pattern"],
     flow: &flow::FLOW,
     models: include_str!("models.txt"),
+    implicit: &["__*__"],
+    inert: &["object", "ABC", "Generic", "Protocol", "NamedTuple", "TypedDict"],
 };
 fn at_module_level<'t>(at: Path<'_, 't>, n: Node<'t>) -> bool { ancestor(at, n, &["function_definition", "class_definition", "lambda"]).is_none() }
 

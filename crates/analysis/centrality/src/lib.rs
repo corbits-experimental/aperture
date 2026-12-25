@@ -130,14 +130,17 @@ impl Analysis for CallCount {
             .param("direction", "in (called by) or out (calls)", "in").param("view", "ranking or histogram", "ranking").param("path", "directory or glob", "").param("limit", "rows", 30u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
-        let (g, ok) = (cx.graph()?, cx.scope()?);
+        let (g, ok, u) = (cx.graph()?, cx.scope()?, cx.uses()?);
         let inn = match cx.params.str("direction") { "in" => true, "out" => false, d => return Err(Error::invalid(format!("direction `{d}`; use in or out"))) };
         let items: Vec<RankItem> = g.symbols().filter(|(_, n)| ok(n) && SymbolKind::parse(n.sub()).is_some_and(|k| k.is_callable())).map(|(i, n)| {
             let es: Vec<(Edge<'_>, usize)> = if inn { g.inc(i).collect() } else { g.out(i).collect() };
-            let es: Vec<_> = es.into_iter().filter(|e| e.0.kind == EdgeKind::Calls).collect();
+            let mut es: Vec<_> = es.into_iter().filter(|e| e.0.kind == EdgeKind::Calls).collect();
+            // Calls of a supertype's method may run this one.
+            let near = es.len();
+            if inn { es.extend(u.dispatched(i)); }
             let sites: FxHashSet<(&str, u32)> = es.iter().map(|e| (e.0.path(), e.0.start)).collect();
             let others: FxHashSet<usize> = es.iter().map(|e| e.1).collect();
-            let sure = es.iter().filter(|e| e.0.confidence() > Confidence::Heuristic).map(|e| (e.0.path(), e.0.start)).collect::<FxHashSet<_>>().len();
+            let sure = es[..near].iter().filter(|e| e.0.confidence() > Confidence::Heuristic).map(|e| (e.0.path(), e.0.start)).collect::<FxHashSet<_>>().len();
             rank(&n, sites.len() as f64, [(if inn { "callers" } else { "callees" }, others.len().into()), ("guessed", (sites.len() - sure).into())])
         }).collect();
         match cx.params.str("view") {
@@ -155,6 +158,7 @@ impl Analysis for Impact {
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let g = cx.graph()?;
+        let u = cx.uses()?;
         let t = cx.params.str("target");
         let start: Vec<usize> = match NodeId::from_hex(t).and_then(|i| g.idx(i)) { Some(i) => vec![i], None => g.nodes().filter(|(_, n)| n.path() == t && matches!(n.kind, NodeKind::File | NodeKind::Symbol)).map(|x| x.0).collect() };
         if start.is_empty() { return Err(Error::not_found(format!("impact target `{t}`"))); }
@@ -164,8 +168,8 @@ impl Analysis for Impact {
             let mut next = vec![];
             for i in level {
                 let p = dist[&i].1;
-                for (e, j) in g.inc(i).filter(|e| e.0.kind.is_use() && e.0.detail() != "import") {
-                    let q = p * trust(e.confidence());
+                for (j, sure) in u.of(i) {
+                    let q = p * sure;
                     match dist.get_mut(&j) { None => { dist.insert(j, (d, q)); next.push(j) } Some(x) if x.0 == d && x.1 < q => x.1 = q, _ => {} }
                 }
             }

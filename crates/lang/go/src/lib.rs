@@ -44,6 +44,8 @@ static VOCAB: Vocabulary = Vocabulary {
     parameters: &["parameter_declaration", "variadic_parameter_declaration"],
     flow: &flow::FLOW,
     models: include_str!("models.txt"),
+    implicit: &["String", "Error", "Unwrap", "Is", "As", "ServeHTTP", "MarshalJSON", "UnmarshalJSON", "MarshalText", "UnmarshalText", "MarshalYAML", "UnmarshalYAML", "Read", "Write", "Close", "Seek", "ReadFrom", "WriteTo", "ReadAt", "WriteAt", "Len", "Less", "Swap", "Push", "Pop", "Scan", "Value", "Format", "GoString", "RoundTrip", "Lock", "Unlock", "Deadline", "Done", "Err"],
+    inert: &[],
 };
 fn upper(n: Node, src: &str) -> bool { kit::text(n, src).starts_with(char::is_uppercase) }
 

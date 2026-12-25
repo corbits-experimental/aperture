@@ -2,6 +2,7 @@
 
 pub mod annotation;
 pub mod code_graph;
+pub mod dispatch;
 pub mod facts;
 pub mod graph;
 pub mod id;
@@ -12,6 +13,7 @@ pub mod sheet;
 
 pub use annotation::*;
 pub use code_graph::{CodeGraph, Edge, Node};
+pub use dispatch::Dispatch;
 pub use facts::*;
 pub use graph::*;
 pub use id::*;

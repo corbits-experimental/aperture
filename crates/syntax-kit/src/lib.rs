@@ -305,8 +305,9 @@ pub fn tokens(rules: &dyn Rules, src: &str, tree: &Tree) -> Vec<(Span, u64)> {
 /// Whether an attribute or decorator hands this definition to something that
 /// calls it by other means than its name: a test runner, a web framework, C.
 fn run_elsewhere(before: &str) -> bool {
-    const INERT: [&str; 26] = ["derive", "allow", "expect", "warn", "deny", "forbid", "doc", "cfg", "cfg_attr", "inline", "must_use", "deprecated", "repr", "cold", "track_caller", "non_exhaustive", "automatically_derived", "rustfmt", "target_feature",
-        "staticmethod", "classmethod", "property", "dataclass", "dataclasses", "functools", "overload"];
+    const INERT: [&str; 37] = ["derive", "allow", "expect", "warn", "deny", "forbid", "doc", "cfg", "cfg_attr", "inline", "must_use", "deprecated", "repr", "cold", "track_caller", "non_exhaustive", "automatically_derived", "rustfmt", "target_feature",
+        "staticmethod", "classmethod", "property", "dataclass", "dataclasses", "functools", "overload",
+        "abstractmethod", "abc", "override", "final", "typing", "contextlib", "contextmanager", "asynccontextmanager", "cached_property", "lru_cache", "wraps"];
     before.lines().map(str::trim_start).filter_map(|l| l.strip_prefix("#[").or_else(|| l.strip_prefix('@'))).any(|a| {
         let end = a.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(a.len());
         !a[..end].is_empty() && !INERT.contains(&&a[..end])

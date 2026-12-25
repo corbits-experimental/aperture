@@ -40,7 +40,7 @@ impl Supplier for Symbols {
                 old(prop("exported|public|is_exported", &["function", "type", "symbol"], Sort::YesNo, "things", 7), "exported"), prop("is_test|test", &["function", "type", "symbol", "file", "comment"], Sort::YesNo, "things", 9),
                 prop("lines", CODE, Sort::Number, "things", 11), prop("text", &["comment"], Sort::Text, "texts", 1), prop("shape", &["function"], Sort::Number, "shapes", 1),
                 old(prop("signature", &["function", "type", "symbol"], Sort::Text, "signatures", 1), "signature"),
-                measure("complexity", "complexity", true), measure("cognitive", "cognitive", false), measure("nesting", "nesting", false), measure("parameters", "parameters", false),
+                measure("complexity", "complexity", true), measure("cognitive", "cognitive", true), measure("nesting", "nesting", true), measure("parameters", "parameters", true),
             ],
             was: vec![
                 ("members", Was::Inner("symbols")), ("symbols", Was::Inner("symbols")), ("file", Was::Outer("files")), ("files", Was::Inner("files")), ("function|functions|methods", Was::Inner("functions")), ("type|types", Was::Inner("types")), ("comments", Was::Inner("comments")),
@@ -211,15 +211,33 @@ impl Supplier for Links {
             let out: Vec<_> = d.out.iter().flat_map(|(h, t)| of(*t).map(|c| (*h, c))).collect();
             if only { (d.links, d.out) = (links, out); } else { d.links.extend(links); d.out.extend(out); }
         };
-        let who_calls = move || { let mut made = who_makes(); built(&mut made, true); let mut d = or_lost(calls(callable, true), callable, &[RefKind::Call, RefKind::Read]); d.join(made); d };
-        let who_uses = move || {
+        // What may run without being named: by dynamic dispatch, as part of a
+        // value that is handed on, or from outside of the project.
+        let unnamed = move |d: &mut Draft, by: &(dyn Fn(usize) -> Option<u32> + Sync)| -> Result<()> {
+            let v = s.cx.dispatch()?;
+            let mut runs = Draft::default();
+            for m in v.tops() {
+                let from: Vec<u32> = g.inc(m).filter(|(e, _)| e.kind == EdgeKind::Calls).filter_map(|(_, j)| by(j)).collect();
+                if from.is_empty() { continue; }
+                runs.into.extend(from.into_iter().map(|a| (a, runs.hubs)));
+                runs.out.extend(v.below(m).map(|o| (runs.hubs, o as u32)));
+                runs.hubs += 1;
+            }
+            runs.links.extend(v.values().filter_map(|(f, h)| Some((by(h)?, f as u32, false))));
+            runs.links.extend(s.lost().open(s).into_iter().map(|(t, m)| (t, m, false)));
+            d.join(runs);
+            Ok(())
+        };
+        let who_calls = move || -> Result<Draft> { let mut made = who_makes(); built(&mut made, true); let mut d = or_lost(calls(callable, true), callable, &[RefKind::Call, RefKind::Read]); d.join(made); unnamed(&mut d, &who)?; Ok(d) };
+        let who_uses = move || -> Result<Draft> {
             let mut d = or_lost(Draft::guessed((0..g.len()).into_par_iter().filter(|i| g.is(*i) && g.at(*i).kind == NodeKind::Symbol).flat_map_iter(|i| g.inc(i).filter(|(e, _)| e.kind.is_use() && e.detail() != "import").filter_map(move |(e, j)| {
                 Some((if g.at(j).kind == NodeKind::Symbol { j as u32 } else { who(j)? }, i as u32, e.confidence() > Confidence::Heuristic))
             })).collect::<Vec<_>>()), |n| n.kind == NodeKind::Symbol, &[]);
             built(&mut d, false);
+            unnamed(&mut d, &|j| if g.at(j).kind == NodeKind::Symbol { Some(j as u32) } else { who(j) })?;
             // What only names itself is not used.
             d.apart = true;
-            d
+            Ok(d)
         };
         // What another file offers on; that alone does not use it.
         db.add(Told::new("reexported", &["symbol", "yes"], g.len(), move |i, _, take| {
@@ -227,9 +245,9 @@ impl Supplier for Links {
             take(&[Val::Id(i), yes(g.inc(i as usize).any(|(e, _)| e.detail() == "import" && s.around.file(e.path()).is_some_and(|f| s.lost().passes_on(f, &e))))]);
             Some(())
         }));
-        db.add(Linked::new("calls", ["caller", "function"], move || Ok(who_calls())));
+        db.add(Linked::new("calls", ["caller", "function"], who_calls));
         db.add(Linked::new("makes", ["caller", "type"], move || Ok(who_makes())));
-        db.add(Linked::new("uses", ["user", "used"], move || Ok(who_uses())));
+        db.add(Linked::new("uses", ["user", "used"], who_uses));
         // The same for all code in a file.
         let by_file = move |mut d: Draft| -> Draft {
             let file = |i: u32| s.around.file(g.at(i as usize).path());
@@ -254,9 +272,9 @@ impl Supplier for Links {
             d.into = d.into.into_iter().filter_map(|(a, h)| Some((file(a)?, h))).collect();
             d
         };
-        db.add(Linked::new("filecalls", ["file", "function"], move || Ok(by_file(who_calls()))));
+        db.add(Linked::new("filecalls", ["file", "function"], move || Ok(by_file(who_calls()?))));
         db.add(Linked::new("filemakes", ["file", "type"], move || Ok(by_file(who_makes()))));
-        db.add(Linked::new("fileuses", ["file", "used"], move || Ok(by_file(who_uses()))));
+        db.add(Linked::new("fileuses", ["file", "used"], move || Ok(by_file(who_uses()?))));
         // Functions of a type.
         let around = &s.around;
         db.add(Linked::new("holder", ["function", "type"], move || Ok(Draft::guessed((0..g.len()).into_par_iter().filter(|i| g.is(*i) && callable(&g.at(*i))).flat_map_iter(|i| {

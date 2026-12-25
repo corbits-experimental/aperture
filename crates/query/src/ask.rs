@@ -4,7 +4,7 @@
 use crate::answer::{Sure, Table, World, answer, keys, named};
 use crate::check::{Checked, check};
 use crate::syntax::{Problem, parse, understand};
-use crate::vocabulary::{Setting, Shown, Supplier, history::version, suppliers, words};
+use crate::vocabulary::{Renames, Setting, Shown, Supplier, history::version, suppliers, words};
 use crate::words::Words;
 use aperture_model::*;
 use aperture_module_api::*;
@@ -42,12 +42,12 @@ fn now() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EP
 
 impl Ask {
     /// Do something with the facts of `rev`, or of now.
-    fn at<T: Send + 'static>(&self, cx: &AnalysisContext, rev: Option<&str>, commits: usize, now: i64, f: impl FnOnce(&dyn World) -> Result<T> + Send + 'static) -> Result<T> {
+    fn at<T: Send + 'static>(&self, cx: &AnalysisContext, rev: Option<&str>, renamed: Option<Arc<Renames>>, commits: usize, now: i64, f: impl FnOnce(&dyn World) -> Result<T> + Send + 'static) -> Result<T> {
         let all = self.suppliers.clone();
         let there = move |cx: &AnalysisContext, history: bool| -> Result<T> {
             let s = Setting::new(cx, commits, now, history)?;
             let db = s.database(&all);
-            f(&Shown { setting: &s, db })
+            f(&Shown { setting: &s, db, renamed })
         };
         let Some(rev) = rev else { return there(cx, true) };
         let (Some(open), Some(vcs)) = (&self.elsewhere, cx.vcs) else { return Err(Error::invalid("older versions cannot be opened here")) };
@@ -82,11 +82,11 @@ impl Ask {
         } };
         let (a, b) = (q.clone(), q.clone());
         if let Some(rev) = &q.gone {
-            let then = self.at(cx, None, commits, now, move |w| keys(&a, w))?;
-            return self.at(cx, Some(rev), commits, now, move |w| { known(w)?; answer(&b, w, Some(&then), limit, places) });
+            let then = self.at(cx, None, None, commits, now, move |w| keys(&a, w))?;
+            return self.at(cx, Some(rev), Some(Arc::new(Renames::since(cx, &version(&Setting::new(cx, commits, now, true)?, rev, false)?)?)), commits, now, move |w| { known(w)?; answer(&b, w, Some(&then), limit, places) });
         }
-        let then = match &q.new { Some(rev) => Some(self.at(cx, Some(rev), commits, now, move |w| keys(&a, w))?), None => None };
-        self.at(cx, q.at.as_deref(), commits, now, move |w| { known(w)?; answer(&b, w, then.as_ref(), limit, places) })
+        let then = match &q.new { Some(rev) => Some(self.at(cx, Some(rev), if q.at.is_none() { Some(Arc::new(Renames::since(cx, &version(&Setting::new(cx, commits, now, true)?, rev, false)?)?)) } else { None }, commits, now, move |w| keys(&a, w))?), None => None };
+        self.at(cx, q.at.as_deref(), None, commits, now, move |w| { known(w)?; answer(&b, w, then.as_ref(), limit, places) })
     }
 }
 /// Stack for one level of a query, more than a build without optimization takes.

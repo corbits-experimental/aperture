@@ -179,8 +179,8 @@ impl<'a> Walk<'a> {
         // A constructor is called by the name of its class.
         let class = (SymbolKind::parse(g.at(node as usize).sub()) == Some(SymbolKind::Constructor)).then(|| g.inc(node as usize).filter(|(e, _)| e.kind == EdgeKind::Contains).find_map(|(e, _)| g.idx(e.src()))).flatten();
         // One that runs in place of another is called by the name of that.
-        let others = self.files.kin(self.s).above(node);
-        for (e, _) in g.inc(node as usize).chain(class.into_iter().flat_map(|c| g.inc(c))).chain(others.iter().flat_map(|o| g.inc(*o as usize))) {
+        let others: Vec<usize> = self.s.cx.dispatch().map_or(vec![], |v| v.above(node as usize).collect());
+        for (e, _) in g.inc(node as usize).chain(class.into_iter().flat_map(|c| g.inc(c))).chain(others.iter().flat_map(|o| g.inc(*o))) {
             if e.kind != EdgeKind::Calls { continue; }
             let Some(file) = self.s.around.file(e.path()) else { continue };
             if let Some(f) = self.file(file) && let Some(c) = f.called_at.get(&e.end).copied() && f.targets[c as usize].0.iter().any(|t| t.0 == node) && !out.iter().any(|o| o.0 == file && o.2 == c) {

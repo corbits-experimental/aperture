@@ -298,26 +298,31 @@ impl Engine {
     /// Callers (`In`) or callees (`Out`) as a tree of at most `depth` levels.
     pub fn calls(&self, target: &str, dir: Direction, depth: u32, limit: usize) -> Result<(TreeNode, bool)> {
         let n = self.select(target)?;
-        let g = self.graph_near(n.id, &[dir], &[EdgeKind::Calls], depth.min(32))?;
+        let g = self.code_graph()?;
+        let v = self.kept(&g).index.get("dispatch", || Ok(Dispatch::new(&g)))?;
         let label = |r: &Node<'_>| if r.qname().is_empty() { r.name() } else { r.qname() }.to_string();
         let mut left = limit;
-        struct Cx<'a> { g: &'a CodeGraph, dir: Direction, path: Vec<usize>, seen: FxHashSet<usize> }
+        struct Cx<'a> { g: &'a CodeGraph, v: &'a Dispatch, dir: Direction, path: Vec<usize>, seen: FxHashSet<usize> }
         fn go(cx: &mut Cx, i: usize, depth: u32, left: &mut usize, label: &dyn Fn(&Node<'_>) -> String) -> TreeNode {
             let r = &cx.g.at(i);
             let mut t = TreeNode { label: label(r), size: 1.0, color: 0.0, at: Some(Location { id: Some(r.id), path: r.path().to_string(), line: r.line }), children: vec![] };
             if cx.path.contains(&i) { t.label.push_str(" (recursive)"); return t; }
             if !cx.seen.insert(i) { t.label.push_str(" (shown above)"); return t; }
             if depth == 0 { return t; }
-            let mut next: Vec<usize> = match cx.dir { Direction::In => cx.g.inc(i).filter(|e| e.0.kind == EdgeKind::Calls).map(|e| e.1).collect(), Direction::Out => cx.g.out(i).filter(|e| e.0.kind == EdgeKind::Calls).map(|e| e.1).collect() };
-            next.sort_by_key(|j| (cx.g.at(*j).path().to_string(), cx.g.at(*j).start));
-            next.dedup();
+            let callers = |i: usize| cx.g.inc(i).filter(|e| e.0.kind == EdgeKind::Calls).map(|e| e.1);
+            let mut next: Vec<(usize, bool)> = match cx.dir {
+                Direction::In => callers(i).map(|j| (j, false)).chain(cx.v.above(i).flat_map(callers).map(|j| (j, true))).collect(),
+                Direction::Out => cx.g.out(i).filter(|e| e.0.kind == EdgeKind::Calls).flat_map(|e| std::iter::once((e.1, false)).chain(cx.v.below(e.1).map(|o| (o, true)))).collect(),
+            };
+            next.sort_by_key(|(j, may)| (cx.g.at(*j).path().to_string(), cx.g.at(*j).start, *j, *may));
+            next.dedup_by_key(|x| x.0);
             cx.path.push(i);
-            for j in next { if *left == 0 { break; } *left -= 1; let c = go(cx, j, depth - 1, left, label); t.children.push(c); }
+            for (j, may) in next { if *left == 0 { break; } *left -= 1; let mut c = go(cx, j, depth - 1, left, label); if may { c.label.push_str(" (dynamic dispatch)"); } t.children.push(c); }
             cx.path.pop();
             t
         }
         let i = g.idx(n.id).ok_or_else(|| Error::not_found("symbol in graph"))?;
-        let t = go(&mut Cx { g: &g, dir, path: vec![], seen: Default::default() }, i, depth.min(32), &mut left, &label);
+        let t = go(&mut Cx { g: &g, v: &v, dir, path: vec![], seen: Default::default() }, i, depth.min(32), &mut left, &label);
         Ok((t, left == 0))
     }
 

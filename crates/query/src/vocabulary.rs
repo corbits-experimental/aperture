@@ -39,6 +39,29 @@ pub struct Made { pub sort: Type, pub label: String, pub key: String,
 struct Book { all: Vec<Made>, /// Those whose label is worked out when somebody asks for it.
     later: FxHashMap<u32, (u32, Span, Arc<str>)>, by: FxHashMap<(Type, String), u32>, in_file: FxHashMap<u32, Vec<u32>> }
 
+/// Where code of an older version is now, by path and name.
+#[derive(Default)]
+pub struct Renames { pub symbols: FxHashMap<(String, String), (String, String, String)>, pub files: FxHashMap<String, (String, String)> }
+impl Renames {
+    /// From `rev` to the project as it is.
+    pub fn since(cx: &AnalysisContext, rev: &str) -> Result<Renames> {
+        let (g, c) = (cx.graph()?, (cx.changes)(rev, None)?);
+        let mut out = Renames::default();
+        for f in &c.files {
+            let Some(old) = &f.old_path else { continue };
+            for (_, n) in g.in_file(&f.path) {
+                if n.kind == NodeKind::File { out.files.insert(old.clone(), (f.path.clone(), n.id.to_string())); }
+                if n.kind == NodeKind::Symbol { out.symbols.insert((old.clone(), n.qname().into()), (f.path.clone(), n.qname().into(), n.id.to_string())); }
+            }
+        }
+        for s in &c.symbols {
+            if s.old_path.is_none() && s.old_name.is_none() { continue; }
+            if let Some(id) = s.id { out.symbols.insert((s.old_path.clone().unwrap_or_else(|| s.path.clone()), s.old_name.clone().unwrap_or_else(|| s.name.clone())), (s.path.clone(), s.name.clone(), id.to_string())); }
+        }
+        Ok(out)
+    }
+}
+
 /// One version of a project, and what suppliers share while they describe
 /// it. Things are numbers: positions in the graph, then whatever was made.
 pub struct Setting<'a> { pub cx: &'a AnalysisContext<'a>, pub graph: Arc<CodeGraph>, pub around: Around, pub commits: usize, pub now: i64,
@@ -111,7 +134,8 @@ pub fn made(&self, i: u32) -> Option<Made> {
     pub fn source(&self, file: u32) -> Option<Arc<str>> { let n = self.node(file)?; self.texts.lock().unwrap().entry(file).or_insert_with(|| self.cx.files.source(&n.path()).map(Into::into)).clone() }
 }
 /// A database, and names for what is in it.
-pub struct Shown<'a> { pub setting: &'a Setting<'a>, pub db: Database<'a> }
+pub struct Shown<'a> { pub setting: &'a Setting<'a>, pub db: Database<'a>, /// For an older version: what its code is now.
+    pub renamed: Option<Arc<Renames>> }
 impl World for Shown<'_> {
     fn db(&self) -> &Database<'_> { &self.db }
     fn notes(&self) -> Vec<String> { self.setting.notes.lock().unwrap().iter().cloned().collect() }
@@ -119,14 +143,16 @@ impl World for Shown<'_> {
         let s = self.setting;
         if let Some(n) = s.node(i) {
             let label = if n.kind == NodeKind::File { n.path().to_string() } else if n.kind == NodeKind::Comment { n.text().lines().next().unwrap_or("").trim().chars().take(100).collect() } else if n.qname().is_empty() { n.name().to_string() } else { n.qname().to_string() };
-            return Thing { label, place: if n.kind == NodeKind::File || n.path().is_empty() { n.path().to_string() } else { format!("{}:{}", n.path(), n.line) }, key: n.id.to_string() };
+            return Thing { label, place: if n.kind == NodeKind::File || n.path().is_empty() { n.path().to_string() } else { format!("{}:{}", n.path(), n.line) }, key: self.renamed.as_ref().and_then(|r| if n.kind == NodeKind::File { r.files.get(n.path()).map(|x| x.1.clone()) } else { r.symbols.get(&(n.path().to_string(), n.qname().to_string())).map(|x| x.2.clone()) }).unwrap_or_else(|| n.id.to_string()) };
         }
         let Some(m) = s.made(i) else { return Thing::default() };
         let Some((f, span, line)) = m.at else { return Thing { label: m.label, place: String::new(), key: format!("{} {}", m.sort, m.key) } };
         let path = &s.graph.at(f as usize).path();
         // A line number would make every place below an edit look new.
         let near = s.around.of(path, span).map_or(String::new(), |o| s.graph.at(o as usize).qname().to_string());
-        Thing { place: format!("{path}:{line}"), key: format!("{} {path} {near} {}", m.sort, m.label), label: m.label }
+        let (mut there, mut near) = (path.to_string(), near);
+        if let Some(r) = &self.renamed { if let Some(x) = r.symbols.get(&(there.clone(), near.clone())) { (there, near) = (x.0.clone(), x.1.clone()); } else if let Some(x) = r.files.get(&there) { there = x.0.clone(); } }
+        Thing { place: format!("{path}:{line}"), key: format!("{} {there} {near} {}", m.sort, m.label), label: m.label }
     }
 }
 

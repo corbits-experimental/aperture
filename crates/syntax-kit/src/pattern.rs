@@ -3,8 +3,10 @@
 //! `$X` stands for one node, `$$$X` for any number of them, `$_` and `$$$`
 //! for the same without a name. A name used twice must stand for the same
 //! code. `$X = f()` also finds declarations that begin with it, such as
-//! `const x = f()`. Layout, comments, commas and semicolons do not matter. Keywords the
-//! pattern leaves out (`async`) are allowed; every other extra part is not.
+//! `const x = f()`. Layout, comments, commas and semicolons do not matter.
+//! Keywords and types that the pattern leaves out (`async`, `f<T>()`, `: T`)
+//! are allowed; every other extra part is not. In the arguments of a macro,
+//! which have no syntax of their own, `$X` is all up to the next comma.
 
 use crate::{span, text};
 use aperture_module_api::NESTING;
@@ -20,6 +22,8 @@ pub(crate) const STEPS: Limit = Limit::new("pattern_steps", 200_000, "Ways to fi
 enum P {
     One(String),
     Many(String),
+    /// In a macro: one or more tokens, none of which is a comma.
+    Some(String),
     /// Kind, whether it is named, and the text of leaves and literals.
     Leaf(String, bool, String),
     Tree(String, Vec<P>),
@@ -27,7 +31,9 @@ enum P {
 /// A compiled pattern: one node, or neighbours in one block.
 #[derive(Debug)]
 pub struct Pattern { parts: Vec<P>, /// Words every matching file contains.
-    pub words: Vec<String> }
+    pub words: Vec<String>,
+    /// What the grammar takes it for, such as `call_expression`.
+    pub kind: String }
 
 pub type Bindings = Vec<(String, Span)>;
 #[derive(Clone, Debug)]
@@ -61,21 +67,45 @@ fn hole(t: &str) -> Option<P> {
     let n = if n == "_" { String::new() } else { n.to_string() };
     Some(if many { P::Many(n) } else { P::One(n) })
 }
+/// What can stand for `$$$` where a body must hold more than a name: a case,
+/// a field, a method, an arm.
+const FILLERS: [(&str, &str); 7] = [("case ", ":"), ("", "() {}"), ("fn ", "() {}"), ("", " => {}"), ("", ": 0,"), ("", ": _T,"), ("func ", "() {}")];
+/// The text with one of them for every `$$$` alone in its body or line.
+fn filled(p: &str, (a, b): (&str, &str)) -> Option<String> {
+    let (mut out, mut at, mut any) = (String::new(), 0, false);
+    while let Some(i) = p[at..].find(MANY).map(|i| i + at) {
+        let end = i + MANY.len() + p[i + MANY.len()..].bytes().take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || *b == b'_').count();
+        let line = |c: &char| *c == '\n' || !c.is_whitespace();
+        let alone = p[..i].chars().rev().find(line).is_none_or(|c| matches!(c, '{' | '\n')) && p[end..].chars().find(line).is_none_or(|c| matches!(c, '}' | '\n'));
+        out.push_str(&p[at..i]);
+        if alone { any = true; out.push_str(a); }
+        out.push_str(&p[i..end]);
+        if alone { out.push_str(b); }
+        at = end;
+    }
+    any.then(|| out + &p[at..])
+}
+fn filler(t: &str) -> Option<P> {
+    let i = t.find(MANY)?;
+    let name: String = t[i + MANY.len()..].chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_').collect();
+    let t = t.trim_end_matches([',', ';']);
+    FILLERS.iter().any(|(a, b)| t.strip_prefix(a).and_then(|t| t.strip_prefix(MANY)).and_then(|t| t.strip_prefix(name.as_str())) == Some(b.trim_end_matches(','))).then(|| P::Many(if name == "_" { String::new() } else { name }))
+}
 fn separator(n: Node) -> bool { !n.is_named() && matches!(n.kind(), "," | ";" | "\n") }
 fn comment(n: Node) -> bool { n.is_extra() || n.kind().ends_with("comment") }
 fn whole(n: Node) -> bool { n.child_count() == 0 || n.kind().contains("string") && !n.kind().contains("template") || n.kind().contains("char_literal") || n.kind() == "regex" }
 fn kids(n: Node) -> Vec<Node> {
     let mut c = n.walk();
-    n.children(&mut c).filter(|k| !comment(*k) && !separator(*k) && (k.start_byte() != k.end_byte())).collect()
+    n.children(&mut c).filter(|k| !comment(*k) && (!separator(*k) || n.kind() == "token_tree") && (k.start_byte() != k.end_byte())).collect()
 }
 fn build(n: Node, src: &str, words: &mut Vec<String>) -> P {
     let t = text(n, src);
-    if let Some(h) = hole(t) { return h; }
+    if let Some(h) = hole(t).or_else(|| filler(t)) { return h; }
     if whole(n) {
         if t.len() > 1 && t.chars().all(|c| c.is_alphanumeric() || c == '_') && !words.iter().any(|w| w == t) { words.push(t.into()); }
         return P::Leaf(n.kind().into(), n.is_named(), t.into());
     }
-    P::Tree(n.kind().into(), kids(n).into_iter().map(|k| build(k, src, words)).collect())
+    P::Tree(n.kind().into(), kids(n).into_iter().map(|k| match build(k, src, words) { P::One(x) if n.kind() == "token_tree" => P::Some(x), p => p }).collect())
 }
 
 impl Pattern {
@@ -85,8 +115,11 @@ impl Pattern {
         if plain.is_empty() { return Err(Error::invalid("the pattern is empty")); }
         // A hole alone on its line may stand where a statement must end.
         let ended: String = plain.lines().map(|l| if hole(l.trim()).is_some() && !l.trim_end().ends_with(';') { format!("{l};\n") } else { format!("{l}\n") }).collect();
-        for body in [plain.as_str(), ended.trim_end()] {
-            for (a, b) in frames {
+        // Where it can stand alone it is read so, whatever else it might be:
+        // `switch (x) { }` in a class would be a method.
+        let bodies: Vec<String> = [plain.clone(), ended.trim_end().to_string()].into_iter().chain(FILLERS.iter().filter_map(|f| filled(&plain, *f))).collect();
+        for (a, b) in frames {
+            for body in &bodies {
                 let src = format!("{a}{body}{b}");
                 let Some(t) = parse(&src).filter(|t| !t.root_node().has_error()) else { continue };
                 let (from, to) = (a.len(), a.len() + body.len());
@@ -103,9 +136,10 @@ impl Pattern {
                 };
                 if parts.len() > 1 { parts.retain(|x| x.is_named()); }
                 let mut words = vec![];
+                let kind = parts.first().map_or("", |n| n.kind()).to_string();
                 let parts: Vec<P> = parts.into_iter().map(|n| build(n, &src, &mut words)).collect();
                 if parts.iter().all(|p| matches!(p, P::One(_) | P::Many(_))) { return Err(Error::invalid("this pattern matches everything")); }
-                return Ok(Pattern { parts, words });
+                return Ok(Pattern { parts, words, kind });
             }
         }
         Err(Error::invalid(format!("`{p}` is not valid code in this language, even as a fragment; write a complete expression, statement or definition, with $X for one part and $$$ for several")))
@@ -116,6 +150,22 @@ impl Pattern {
         // Neighbours: `n` is the block that holds them.
         let k = kids(n);
         (0..k.len()).find_map(|i| { m.b.clone_from(b); let e = m.run(&self.parts, &k[i..], true)?; (e > 0).then(|| (Span::new(k[i].start_byte(), k[i + e - 1].end_byte()), std::mem::take(&mut m.b))) })
+    }
+}
+
+/// Types say nothing of what code does, so a pattern may leave them out.
+fn omissible(n: Node) -> bool {
+    matches!(n.kind(), "type_arguments" | "type_parameters" | "type_parameter_list" | "type_annotation" | "type_predicate_annotation" | "asserts_annotation" | "accessibility_modifier" | "visibility_modifier" | "function_modifiers" | "where_clause")
+        || n.parent().is_some_and(|p| ["return_type", "result"].iter().chain(matches!(p.kind(), "let_declaration" | "var_spec" | "assignment" | "const_item" | "static_item").then_some(&"type")).any(|f| p.child_by_field_name(f).is_some_and(|x| x.id() == n.id())))
+}
+/// Why a pattern that makes sense found nothing: `files` have all of its
+/// words, and `example` is a place in one of them.
+pub fn nothing(p: &Pattern, files: usize, example: Option<&str>) -> String {
+    let words = p.words.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(", ");
+    match example {
+        _ if p.words.is_empty() => format!("The pattern is valid and was read as a {}; no code has that shape.", p.kind),
+        None => format!("The pattern is valid, but no file that was searched contains {}{words}.", if p.words.len() > 1 { "all of " } else { "" }),
+        Some(e) => format!("The pattern is valid and was read as a {}. {files} file{} {words}, such as {e}, but no code there has this shape: write `$X` or `$$$` for parts that may differ.", p.kind, if files == 1 { " contains" } else { "s contain" }),
     }
 }
 
@@ -134,7 +184,9 @@ impl Matcher<'_> {
         if self.left == 0 { return false; }
         match p {
             P::One(x) => n.is_named() && self.bind(x, span(n)),
-            P::Many(_) => false,
+            P::Many(_) | P::Some(_) => false,
+            // `f::<T>()` for `f()`.
+            P::Leaf(k, ..) | P::Tree(k, _) if n.kind() == "generic_function" && k != "generic_function" => n.child_by_field_name("function").is_some_and(|f| self.node(p, f)),
             P::Leaf(k, named, t) => n.is_named() == *named && n.kind() == k && text(n, self.src) == t,
             P::Tree(k, ps) => n.kind() == k && !whole(n) && self.run(ps, &kids(n), false).is_some() || self.declares(k, ps, n),
         }
@@ -153,8 +205,24 @@ impl Matcher<'_> {
     /// Match all of `ps` from the start of `ns`; how many nodes that took.
     /// Unless `open`, nothing but unnamed nodes may be left over.
     fn run(&mut self, ps: &[P], ns: &[Node], open: bool) -> Option<usize> {
-        let Some((p, rest)) = ps.split_first() else { return (open || ns.iter().all(|n| !n.is_named())).then_some(0) };
+        let Some((p, rest)) = ps.split_first() else { return (open || ns.iter().all(|n| !n.is_named() || omissible(*n))).then_some(0) };
         let mark = self.b.len();
+        if let P::Some(x) = p {
+            let most = ns.iter().take_while(|n| !separator(**n)).count();
+            for i in 1..=most {
+                self.left = self.left.saturating_sub(1);
+                if self.left == 0 { return None; }
+                if self.bind(x, Span::new(ns[0].start_byte(), ns[i - 1].end_byte())) && let Some(e) = self.run(rest, &ns[i..], open) { return Some(i + e); }
+                self.b.truncate(mark);
+            }
+            return None;
+        }
+        // `f!(a, $$$)` finds `f!(a)` as well.
+        if let (P::Leaf(_, false, t), Some(P::Many(x))) = (p, rest.first()) && t == "," && ns.first().is_some_and(|n| !separator(*n)) {
+            let at = ns[0].start_byte();
+            if self.bind(x, Span::new(at, at)) && let Some(e) = self.run(&rest[1..], ns, open) { return Some(e); }
+            self.b.truncate(mark);
+        }
         if let P::Many(x) = p {
             // As few as possible, except that a last one takes everything.
             for i in if rest.is_empty() { ns.len()..=ns.len() } else { 0..=ns.len() } {
@@ -174,7 +242,7 @@ impl Matcher<'_> {
             if self.node(p, *n) && let Some(e) = self.run(rest, &ns[i + 1..], open) { return Some(i + 1 + e); }
             self.b.truncate(mark);
             // Only words the pattern did not mention may be passed over.
-            if n.is_named() || open { return None; }
+            if n.is_named() && !omissible(*n) || open { return None; }
         }
         None
     }

@@ -137,7 +137,7 @@ impl Engine {
         let (of, nf) = (load(&olds)?, load(&news)?);
         #[derive(Clone)] struct D { path: String, q: String, d: DefFact }
         let (mut gone, mut fresh, mut out): (Vec<D>, Vec<D>, Vec<SymbolChange>) = Default::default();
-        let mk = |change: &str, a: Option<&D>, b: Option<&D>| { let x = b.or(a).unwrap(); SymbolChange { change: change.into(), kind: x.d.kind.as_str().into(), name: x.q.clone(), path: x.path.clone(), old_path: a.zip(b).filter(|(a, b)| a.path != b.path).map(|(a, _)| a.path.clone()), old_name: a.zip(b).filter(|(a, b)| a.q != b.q).map(|(a, _)| a.q.clone()), before: a.map(|a| a.d.signature.clone()).unwrap_or_default(), after: b.map(|b| b.d.signature.clone()).unwrap_or_default(), exported: x.d.exported, was_exported: a.is_some_and(|a| a.d.exported), references: 0, id: None, line: None, complexity: (a.map_or(0, |a| metric(&a.d, "complexity") as u32), b.map_or(0, |b| metric(&b.d, "complexity") as u32)) } };
+        let mk = |change: &str, a: Option<&D>, b: Option<&D>| { let x = b.or(a).unwrap(); SymbolChange { change: change.into(), kind: x.d.kind.as_str().into(), name: x.q.clone(), path: x.path.clone(), old_path: a.zip(b).filter(|(a, b)| a.path != b.path).map(|(a, _)| a.path.clone()), old_name: a.zip(b).filter(|(a, b)| a.q != b.q).map(|(a, _)| a.q.clone()), before: a.map(|a| a.d.signature.clone()).unwrap_or_default(), after: b.map(|b| b.d.signature.clone()).unwrap_or_default(), exported: x.d.exported, was_exported: a.is_some_and(|a| a.d.exported), references: 0, id: None, line: None, complexity: (a.map_or(0, |a| metric(&a.d, "complexity") as u32), b.map_or(0, |b| metric(&b.d, "complexity") as u32)), measured: a.map(|a| a.d.metrics.clone()).unwrap_or_default() } };
         for i in 0..files.len() {
             let list = |f: &Option<Ff>, p: &Option<(String, BlobId)>| -> Vec<D> { match (f, p) { (Some(f), Some(p)) => f.defs.iter().enumerate().filter(|(_, d)| d.kind != SymbolKind::Impl).map(|(i, d)| D { path: p.0.clone(), q: f.qualified_name(i), d: d.clone() }).collect(), _ => vec![] } };
             let (a, mut b) = (list(&of[i], &olds[i]), list(&nf[i], &news[i]));
@@ -152,15 +152,42 @@ impl Engine {
             }
             fresh.extend(b);
         }
-        // Same body elsewhere: moved or renamed.
+        // The same body elsewhere was moved or renamed. A small one is told by
+        // its name as well; one that was edited on the way by its name and
+        // what is left of its text, if no other could be meant.
         let mut by: FxHashMap<(u64, SymbolKind), Vec<usize>> = FxHashMap::default();
-        for (i, f) in fresh.iter().enumerate() { if f.d.nodes >= 8 { by.entry((f.d.ast_hash, f.d.kind)).or_default().push(i); } }
-        let mut used = FxHashSet::default();
-        for g in &gone {
-            let hit = by.get(&(g.d.ast_hash, g.d.kind)).and_then(|v| { let free: Vec<usize> = v.iter().copied().filter(|i| !used.contains(i)).collect(); free.iter().copied().find(|i| fresh[*i].q == g.q).or(free.first().copied()) });
-            match hit { Some(i) => { used.insert(i); out.push(mk(if fresh[i].path != g.path { "moved" } else { "renamed" }, Some(g), Some(&fresh[i]))) } None => out.push(mk("removed", Some(g), None)) }
+        let mut called: FxHashMap<(&str, SymbolKind), (Vec<usize>, usize)> = FxHashMap::default();
+        for (i, f) in fresh.iter().enumerate() {
+            by.entry((f.d.ast_hash, f.d.kind)).or_default().push(i);
+            called.entry((&f.q, f.d.kind)).or_default().0.push(i);
         }
-        for (i, f) in fresh.iter().enumerate().filter(|(i, _)| !used.contains(i)) { let _ = i; out.push(mk("added", None, Some(f))); }
+        for g in &gone { called.entry((&g.q, g.d.kind)).or_default().1 += 1; }
+        let alike = |a: &DefFact, b: &DefFact| {
+            if a.fingerprint.is_empty() || a.fingerprint.len() != b.fingerprint.len() { return a.signature == b.signature; }
+            a.fingerprint.iter().zip(&b.fingerprint).filter(|(x, y)| x == y).count() * 10 >= a.fingerprint.len() * 3
+        };
+        let mut used = FxHashSet::default();
+        let mut hits: Vec<Option<(usize, bool)>> = vec![None; gone.len()];
+        for exact in [true, false] {
+            for (n, g) in gone.iter().enumerate() {
+                if hits[n].is_some() { continue; }
+                let free = |v: &[usize]| v.iter().copied().filter(|i| !used.contains(i)).collect::<Vec<_>>();
+                hits[n] = if exact {
+                    let v = by.get(&(g.d.ast_hash, g.d.kind)).map(|v| free(v)).unwrap_or_default();
+                    v.iter().copied().find(|i| fresh[*i].q == g.q).or(if g.d.nodes >= 8 { v.first().copied() } else { None }).map(|i| (i, true))
+                } else {
+                    match called.get(&(g.q.as_str(), g.d.kind)) { Some((v, 1)) if v.len() == 1 => free(v).first().copied().filter(|i| alike(&g.d, &fresh[*i].d)).map(|i| (i, false)), _ => None }
+                };
+                if let Some((i, _)) = hits[n] { used.insert(i); }
+            }
+        }
+        for (g, hit) in gone.iter().zip(&hits) {
+            let Some((i, same)) = hit else { out.push(mk("removed", Some(g), None)); continue };
+            let f = &fresh[*i];
+            // With an old path, `modified` and `signature` mean both.
+            out.push(mk(if g.d.signature != f.d.signature && !same { "signature" } else if !same { "modified" } else if f.path != g.path { "moved" } else { "renamed" }, Some(g), Some(f)));
+        }
+        for (_, f) in fresh.iter().enumerate().filter(|(i, _)| !used.contains(i)) { out.push(mk("added", None, Some(f))); }
         // Only the changed files matter, so the whole graph is not needed.
         let mut uses: FxHashMap<(String, String), usize> = FxHashMap::default();
         let paths: std::collections::BTreeSet<String> = out.iter().map(|c| c.path.clone()).collect();

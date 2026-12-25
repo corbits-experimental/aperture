@@ -7,7 +7,6 @@
 mod data;
 mod execution;
 mod files;
-mod kin;
 mod models;
 mod given;
 mod stored;
