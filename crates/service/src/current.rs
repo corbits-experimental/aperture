@@ -4,8 +4,10 @@
 use crate::{Reply, Request, Service, trust};
 use aperture_lib::model::*;
 use aperture_lib::{Aperture, Options};
+use crate::owner::lock;
+use std::fs::File;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime};
 
 /// How long background work may take to let go of the index.
@@ -23,30 +25,41 @@ pub(crate) struct Current {
     pub stays: bool,
     /// Held for reading by every request, so that none loses its index.
     open: RwLock<(Option<Basis>, Option<Arc<Service>>)>,
+    /// The index itself, too, has one owner: the common lock is in a place
+    /// that some systems clean up.
+    index: Mutex<Option<File>>,
 }
 impl Current {
-    pub fn new(root: PathBuf, trust: bool, ephemeral: bool, stays: bool) -> Result<Self> {
-        let c = Current { root, trust, ephemeral, stays, open: Default::default() };
-        c.renew(c.basis())?;
-        Ok(c)
+    pub fn new(root: PathBuf, trust: bool, ephemeral: bool, stays: bool) -> Result<Option<Self>> {
+        let c = Current { root, trust, ephemeral, stays, open: Default::default(), index: Default::default() };
+        Ok(if c.renew(c.basis())? { Some(c) } else { None })
     }
     fn basis(&self) -> Basis { Basis { config: aperture_lib::config_text(&self.root), trust: trust::changed() } }
     pub fn call(&self, r: &Request, watch: &Progress) -> Result<Reply> {
         loop {
             let now = self.basis();
             if let (Some(was), Some(s)) = &*self.open.read().unwrap() && *was == now { return s.call_with(r, watch); }
-            self.renew(now)?;
+            if !self.renew(now)? { return Err(Error::invalid("another process uses the index that aperture.toml now names")); }
         }
     }
     /// The databases can be open only once: let go of them, then open again.
-    fn renew(&self, now: Basis) -> Result<()> {
+    /// False if someone else has them.
+    fn renew(&self, now: Basis) -> Result<bool> {
         // While the file is wrong the old service waits for a better one.
-        aperture_lib::read_config(&self.root)?;
+        let config = aperture_lib::read_config(&self.root)?;
         // An indexer may run for minutes; what it would say is out of date.
         if let Some(s) = &self.open.read().unwrap().1 { s.precise.stop(); }
         let mut g = self.open.write().unwrap();
-        if g.0.as_ref() == Some(&now) { return Ok(()); }
+        if g.0.as_ref() == Some(&now) { return Ok(true); }
         if let Some(s) = g.1.take() { g.0 = None; close(s)?; }
+        if !self.ephemeral {
+            let mut held = self.index.lock().unwrap();
+            *held = None;
+            let dir = aperture_lib::index_dir(&self.root, &config)?;
+            std::fs::create_dir_all(&dir)?;
+            *held = lock(&dir.join("lock"))?;
+            if held.is_none() { return Ok(false); }
+        }
         let a = Aperture::open(&self.root, Options { ephemeral: self.ephemeral, trust_project: self.trust || trust::is_trusted(&self.root), config: None })?;
         // Without events every request walks the project, as one-shot commands do.
         if self.stays && let Err(e) = a.watch_files() { eprintln!("aperture: not watching files: {e}"); }
@@ -54,7 +67,7 @@ impl Current {
         let s = Arc::new(Service::new(a));
         if self.stays { s.keep_warm(); s.keep_precise(); }
         *g = (Some(now), Some(s));
-        Ok(())
+        Ok(true)
     }
     /// The longest request that others may send.
     pub fn limits(&self) -> Limits { self.open.read().unwrap().1.as_ref().map(|s| s.aperture.config().limits.clone()).unwrap_or_default() }

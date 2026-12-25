@@ -6,7 +6,6 @@
 
 use crate::Service;
 use aperture_lib::fronts;
-use aperture_lib::index_dir;
 use aperture_lib::model::*;
 use aperture_lib::module_api::Indexer;
 use aperture_lib::sidecar;
@@ -61,9 +60,9 @@ impl Precise {
 
 impl Service {
     fn applicable(&self) -> Vec<Arc<dyn Indexer>> { self.aperture.modules().indexers.iter().filter(|i| i.applies(self.aperture.root())).cloned().collect() }
-    fn done_file(&self) -> PathBuf { index_dir(self.aperture.root()).join("precise.json") }
+    fn done_file(&self) -> Result<PathBuf> { Ok(self.aperture.index_dir()?.join("precise.json")) }
     /// What each indexer last described, across restarts.
-    fn done(&self) -> BTreeMap<String, String> { std::fs::read(self.done_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
+    fn done(&self) -> BTreeMap<String, String> { self.done_file().ok().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
     /// Identifies the exact files an indexer would read now.
     fn state_of(&self, i: &dyn Indexer) -> Option<String> {
         let mut v: Vec<(String, BlobId)> = self.aperture.versions().into_iter().filter(|(p, _)| i.covers(p)).collect();
@@ -124,7 +123,7 @@ impl Service {
         let Some(state) = self.state_of(i) else { return Ok(()) };
         let versions = self.aperture.versions();
         let root = self.aperture.root();
-        let work = index_dir(root).join("precise");
+        let work = self.aperture.index_dir()?.join("precise");
         std::fs::create_dir_all(&work)?;
         let output = work.join(format!("{:016x}.scip", stable_hash(i.id().as_bytes())));
         let _ = std::fs::remove_file(&output);
@@ -144,7 +143,7 @@ impl Service {
         if matches!(got, Ok(Some(_))) {
             let mut d = self.done();
             d.insert(i.id().into(), state.clone());
-            std::fs::write(self.done_file(), serde_json::to_vec(&d).unwrap_or_default())?;
+            std::fs::write(self.done_file()?, serde_json::to_vec(&d).unwrap_or_default())?;
         }
         set(&mut |j| {
             j.status = match &got {

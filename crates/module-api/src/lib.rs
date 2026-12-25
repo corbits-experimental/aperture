@@ -830,6 +830,10 @@ pub mod toml_value {
     #[derive(Clone, Debug, Default, Serialize, Deserialize)]
     #[serde(default, deny_unknown_fields)]
     pub struct Store {
+        /// Where the index is kept: `project` (the default), in
+        /// `.aperture/index`, or `cache`, in the user's own cache directory. A
+        /// word and never a path: what is cloned must not choose where to write.
+        pub index: String,
         pub graph: String,
         pub text: String,
         pub metrics: String,

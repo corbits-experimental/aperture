@@ -5,7 +5,7 @@
 use crate::{Answer, Reply, Request, current::Current};
 use aperture_lib::engine::new_annotation_id;
 use aperture_lib::model::{progress::Step, *};
-use aperture_lib::{fronts, index_dir};
+use aperture_lib::fronts;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
@@ -18,19 +18,21 @@ use std::time::{Duration, Instant};
 
 
 /// A short path outside the project: socket paths are limited to about 100
-/// bytes. The directory must belong to this user and be closed to others.
-fn socket(root: &Path) -> Result<PathBuf> {
+/// bytes. The directory must belong to this user and be closed to others. It
+/// follows from the project alone and not from its settings, so that all who
+/// use one project meet here, wherever its index is.
+fn place(root: &Path, what: &str) -> Result<PathBuf> {
     let uid = unsafe { libc::getuid() };
     let dir = PathBuf::from(format!("/tmp/aperture-{uid}"));
     let _ = std::fs::DirBuilder::new().mode(0o700).create(&dir);
     let m = std::fs::symlink_metadata(&dir)?;
     if !m.is_dir() || m.uid() != uid || m.mode() & 0o077 != 0 { return Err(Error::invalid(format!("{} is not a private directory of this user", dir.display()))); }
-    Ok(dir.join(format!("{:016x}.sock", stable_hash(root.as_os_str().as_encoded_bytes()))))
+    Ok(dir.join(format!("{:016x}.{what}", stable_hash(root.as_os_str().as_encoded_bytes()))))
 }
-fn lock(root: &Path) -> Result<Option<File>> {
-    let d = index_dir(root);
-    std::fs::create_dir_all(&d)?;
-    let f = OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(d.join("lock"))?;
+fn socket(root: &Path) -> Result<PathBuf> { place(root, "sock") }
+/// Takes a lock, unless someone else has it.
+pub(crate) fn lock(file: &Path) -> Result<Option<File>> {
+    let f = OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(file)?;
     match f.try_lock() {
         // Who holds it now, so that those who wait can see the queue move.
         Ok(()) => { let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()); f.set_len(0)?; (&f).write_all(format!("{} {now}", std::process::id()).as_bytes())?; Ok(Some(f)) }
@@ -54,7 +56,7 @@ impl Client {
     }
     pub fn ephemeral(root: &Path, trust: bool) -> Result<Self> {
         let c = Client::new(root, false, trust)?;
-        *c.mode.lock().unwrap() = Some(Mode::Owner { service: Arc::new(Current::new(c.root.clone(), trust, true, false)?), _lock: None, _server: None });
+        *c.mode.lock().unwrap() = Some(Mode::Owner { service: Arc::new(Current::new(c.root.clone(), trust, true, false)?.expect("it has no index to share")), _lock: None, _server: None });
         Ok(c)
     }
     pub fn root(&self) -> &Path { &self.root }
@@ -64,14 +66,14 @@ impl Client {
         let wait = Duration::from_secs(self.limits.of(&fronts::WAIT));
         let (mut end, mut holder) = (Instant::now() + wait, String::new());
         loop {
-            if let Some(l) = lock(&self.root)? {
-                let service = Arc::new(Current::new(self.root.clone(), self.trust, false, self.share)?);
+            if let Some(l) = lock(&place(&self.root, "lock")?)? && let Some(c) = Current::new(self.root.clone(), self.trust, false, self.share)? {
+                let service = Arc::new(c);
                 let server = if self.share { Some(Server::start(&self.root, service.clone())?) } else { None };
                 return Ok(Mode::Owner { service, _lock: Some(l), _server: server });
             }
             if let Ok(s) = UnixStream::connect(socket(&self.root)?) { return Ok(Mode::Remote(vec![BufReader::new(s)], self.owners.fetch_add(1, Relaxed))); }
             // A one-shot command holds the lock, or an owner is starting.
-            let now = std::fs::read_to_string(index_dir(&self.root).join("lock")).unwrap_or_default();
+            let now = std::fs::read_to_string(place(&self.root, "lock")?).unwrap_or_default();
             if now != holder { (end, holder) = (Instant::now() + wait, now); }
             if Instant::now() > end { return Err(Error::invalid(format!("another process is using this index and did not finish within {} seconds; with `aperture serve` running, many can share it", wait.as_secs()))); }
             std::thread::sleep(Duration::from_millis(15));

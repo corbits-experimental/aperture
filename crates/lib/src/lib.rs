@@ -71,7 +71,20 @@ pub fn find_root(from: &Path) -> PathBuf {
     let from = from.canonicalize().unwrap_or_else(|_| from.into());
     from.ancestors().find(|d| d.join("aperture.toml").exists() || d.join(".aperture").is_dir() || d.join(".git").exists()).unwrap_or(&from).to_path_buf()
 }
-pub fn index_dir(root: &Path) -> PathBuf { root.join(".aperture/index") }
+/// Where the index of a project is; see [`toml_value::Store::index`](module_api::toml_value::Store).
+pub fn index_dir(root: &Path, c: &Config) -> Result<PathBuf> {
+    match c.store.index.as_str() {
+        "" | "project" => Ok(root.join(".aperture/index")),
+        "cache" => {
+            let home = |p: &str| Some(PathBuf::from(std::env::var_os("HOME").filter(|h| !h.is_empty())?).join(p));
+            let base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| home(if cfg!(target_os = "macos") { "Library/Caches" } else { ".cache" })).ok_or_else(|| Error::invalid("neither HOME nor XDG_CACHE_HOME is set, so there is no cache directory for the index"))?;
+            // The name is for people who look into the directory.
+            let name: String = root.file_name().map(|n| n.to_string_lossy().chars().filter(|c| c.is_alphanumeric() || "-_.".contains(*c)).take(40).collect()).unwrap_or_default();
+            Ok(base.join(format!("aperture/{name}-{:016x}", stable_hash(root.as_os_str().as_encoded_bytes()))))
+        }
+        x => Err(Error::invalid(format!("[store] index = \"{x}\": use `project` or `cache`; it is a word and not a path, so that a cloned project cannot choose where to write"))),
+    }
+}
 
 /// The query language on one page.
 pub fn query_page() -> String { aperture_query::ask::page(&aperture_query::vocabulary::words(&query_words())) }
@@ -170,7 +183,7 @@ pub fn memory_stores(root: &Path) -> Stores {
 }
 /// The stores the configuration asks for.
 pub fn stores(root: &Path, c: &Config) -> Result<Stores> {
-    let dir = index_dir(root);
+    let dir = index_dir(root, c)?;
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join(".gitignore"), "*\n")?;
     let mut s = memory_stores(root);
@@ -245,8 +258,8 @@ fn remote_name(dir: &Path) -> Result<String> {
 
 /// Remove what can be rebuilt, keeping the lock this process may hold and
 /// the name under which a server knows this index.
-fn clear_index(root: &Path) -> Result<()> {
-    for f in std::fs::read_dir(index_dir(root))? {
+fn clear_index(dir: &Path) -> Result<()> {
+    for f in std::fs::read_dir(dir)? {
         let f = f?;
         if f.file_name() == "lock" || f.file_name() == "remote-name" { continue; }
         if f.file_type()?.is_dir() { std::fs::remove_dir_all(f.path())?; } else { std::fs::remove_file(f.path())?; }
@@ -282,7 +295,7 @@ impl Aperture {
             match stores(&root, &config) {
                 // Everything here can be computed again; notes live elsewhere.
                 Err(e @ Error::Backend { .. }) => {
-                    clear_index(&root)?;
+                    clear_index(&index_dir(&root, &config)?)?;
                     let s = stores(&root, &config)?;
                     warnings.push(format!("the index cannot be used as it is and is being rebuilt; import precise indexes and run `backfill` again if you used them ({e})"));
                     s
@@ -292,10 +305,14 @@ impl Aperture {
         };
         Ok(Aperture { engine: Engine::new(root, config, m, s)?, warnings })
     }
+    /// See [`index_dir`].
+    pub fn index_dir(&self) -> Result<PathBuf> { index_dir(self.root(), self.config()) }
     /// Follow file events from now on. Optional: without it every refresh
     /// walks the project.
     pub fn watch_files(&self) -> Result<()> {
-        let d = index_dir(self.root());
+        // Markers have to be among the files that are watched.
+        let (dir, git) = (self.index_dir()?, self.root().join(".git"));
+        let d = if dir.starts_with(self.root()) { dir } else if git.is_dir() { git.join("aperture") } else { return Err(Error::invalid("the index is outside the project, and there is no .git directory for the markers that watching needs")) };
         std::fs::create_dir_all(&d)?;
         self.engine.watch(Arc::new(aperture_watch::FileWatcher::start(self.root(), &d, &self.config().limits)?));
         Ok(())

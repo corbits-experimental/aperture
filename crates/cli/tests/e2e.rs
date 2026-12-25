@@ -690,6 +690,35 @@ fn typescript_answers_about_types() {
     assert_ne!(p.raw(&["lang", "typescript", "any", "path=a.ts"]).0, 0, "ran an untrusted compiler");
 }
 
+/// The index may live outside the project, which then stays as it was. The
+/// setting can change under a running server, and there is still one owner.
+#[test]
+fn the_index_may_be_kept_in_the_cache() {
+    let p = P::new(&[("a.ts", "export function a() {}\n"), ("aperture.toml", "[store]\nindex = 'cache'\n")]);
+    let cache = tempfile::tempdir().unwrap();
+    let cmd = |args: &[&str]| { let mut c = Command::new(env!("CARGO_BIN_EXE_aperture")); c.arg("-C").arg(p.root()).args(args).env("XDG_CACHE_HOME", cache.path()).env("XDG_CONFIG_HOME", cache.path()).stdin(Stdio::null()); c };
+    let run = |args: &[&str]| { let o = cmd(args).output().unwrap(); (o.status.success(), String::from_utf8(o.stdout).unwrap(), String::from_utf8_lossy(&o.stderr).to_string()) };
+    let names = || run(&["ask", "find functions f"]).1;
+    assert!(names().contains("a.ts"));
+    assert!(!p.root().join(".aperture").exists(), "nothing is written into the project");
+    let status: Value = serde_json::from_str(&run(&["--bare", "status"]).1).unwrap();
+    let dir = std::path::PathBuf::from(status["index"].as_str().unwrap());
+    assert!(dir.starts_with(cache.path().canonicalize().unwrap()) || dir.starts_with(cache.path()), "{status}");
+    assert!(dir.join("lock").exists(), "{status}");
+    // A server follows edits and the setting itself.
+    let mut server = cmd(&["serve"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    for (toml, inside) in [("[store]\nindex = 'cache'\n", false), ("", true), ("[store]\nindex = 'cache'\n", false)] {
+        p.write(&[("aperture.toml", toml), ("b.ts", &format!("export function b{}() {{}}\n", toml.len()))]);
+        std::thread::scope(|s| for _ in 0..4 { s.spawn(|| { let n = names(); assert!(n.contains(&format!("b{} b.ts", toml.len())), "{n}"); }); });
+        let status: Value = serde_json::from_str(&run(&["--bare", "status"]).1).unwrap();
+        assert_eq!(status["index"].as_str().unwrap().contains(".aperture/index"), inside, "{status}");
+    }
+    let _ = (server.kill(), server.wait());
+    p.write(&[("aperture.toml", "[store]\nindex = '/tmp/x'\n")]);
+    let (ok, _, e) = run(&["status"]);
+    assert!(!ok && e.contains("`project` or `cache`"), "{e}");
+}
+
 /// A plugin that takes long stands for all long work: it ends when nobody
 /// waits for it any more, and later requests are answered as ever.
 #[test]

@@ -170,7 +170,10 @@ Choose backends in `aperture.toml`:
 graph = "mapped"      # or ladybug, arcadedb, memory
 text = "tantivy"      # or arcadedb, memory
 metrics = "tsink"     # or duckdb, memory
+index = "project"     # in .aperture/index; or cache, in the user's own cache directory
 ```
+
+**Where the index is.** `index = "cache"` keeps it out of the project: in `~/Library/Caches/aperture` on macOS, else in `$XDG_CACHE_HOME` or `~/.cache`. `aperture status` says where. It takes a word and never a path, since a cloned project must not choose where to write. Notes stay in `.aperture/annotations`, as they belong to the project. A resident process still puts its markers for file events into `.git/aperture`, or walks the project for each question if there is no such directory. Which process owns a project is settled by a lock outside of both places, so changing this setting never makes two owners; an index left behind in the other place can be deleted.
 
 **Durability.** Every store but the annotation log can be rebuilt. An update sets a `dirty` mark first and clears it last, with a full drive flush; a crash in between leads to a rebuild. Because that last flush covers everything before it, the search index uses plain `fsync`, which made a one-file edit about three times as fast on macOS. A damaged or incomplete index is rebuilt when opened, not answered from **[tested]**.
 
@@ -204,7 +207,7 @@ It does **[tested]**. Neither the ports nor the engine had to change, and every 
 
 ### Processes
 
-The first process to open an index takes a lock and becomes its owner. A CLI call that finds an owner sends its request over a Unix socket (named pipe on Windows); otherwise it opens the index directly. `aperture serve` and `aperture mcp` stay resident and keep the graph open. One-shot commands queue for the lock; one gives up only if the same holder keeps it for two minutes.
+The first process to open an index takes a lock, next to its socket in a private directory of the user, and becomes its owner. A CLI call that finds an owner sends its request over a Unix socket (named pipe on Windows); otherwise it opens the index directly. `aperture serve` and `aperture mcp` stay resident and keep the graph open. One-shot commands queue for the lock; one gives up only if the same holder keeps it for two minutes.
 
 **File watching.** A one-shot command walks the directory first, so its answer is never stale. A resident process listens to file events instead. Events arrive late, so before each answer it writes marker files and waits until it sees its own events. One marker was not enough: about 1 in 4,000 answers missed an edit. With two, none in 259,216 did **[tested, macOS]**. If a marker does not come back in time, it walks the directory.
 

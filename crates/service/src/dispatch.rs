@@ -150,7 +150,7 @@ impl Service {
             "status" => {
                 a.done()?;
                 let lang: Vec<_> = e.modules().languages.iter().map(|l| l.id()).collect();
-                Ok(Out::One(json!({ "root": e.root(), "snapshot": e.generation(), "views": e.coverage(), "indexers": self.precise_status(), "languages": lang, "formats": e.modules().renderers.iter().map(|r| r.id()).collect::<Vec<_>>(), "history": e.stores().vcs.as_ref().and_then(|v| v.head().ok().flatten()) })))
+                Ok(Out::One(json!({ "root": e.root(), "index": e.index_dir()?, "snapshot": e.generation(), "views": e.coverage(), "indexers": self.precise_status(), "languages": lang, "formats": e.modules().renderers.iter().map(|r| r.id()).collect::<Vec<_>>(), "history": e.stores().vcs.as_ref().and_then(|v| v.head().ok().flatten()) })))
             }
             "refresh" => { a.done()?; Ok(Out::One(js(&*self.stats.lock().unwrap())?)) }
             "rebuild" => { a.done()?; Ok(Out::One(js(e.rebuild()?)?)) }
