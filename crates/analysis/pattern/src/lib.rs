@@ -18,6 +18,7 @@ struct Hit { path: String, line: u32, end_line: u32, text: String, bindings: Vec
 
 /// Matches in every file of the language that `ok` accepts, in reading order.
 fn search(cx: &AnalysisContext, language: &str, t: &Texts, ok: &(dyn Fn(&str) -> bool + Sync)) -> Result<Vec<Hit>> {
+    if language.is_empty() { return in_scope(cx, t, ok).map(|x| x.1); }
     let own = format!("x.{}", cx.files.extension(language)?);
     // Checks the pattern even when no file matches the scope.
     compile(cx, &own, t)?;
@@ -46,6 +47,27 @@ fn search(cx: &AnalysisContext, language: &str, t: &Texts, ok: &(dyn Fn(&str) ->
     out.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
     Ok(out)
 }
+/// The languages of the files that `ok` accepts, the most common first.
+fn spoken(cx: &AnalysisContext, ok: &(dyn Fn(&str) -> bool + Sync)) -> Vec<&'static str> {
+    let mut n: BTreeMap<&str, usize> = BTreeMap::new();
+    for p in cx.files.paths().iter().filter(|p| ok(p)) { if let Some(l) = cx.files.language(p) { *n.entry(l).or_default() += 1; } }
+    let mut v: Vec<_> = n.into_iter().collect();
+    v.sort_by_key(|x| std::cmp::Reverse(x.1));
+    v.into_iter().map(|x| x.0).collect()
+}
+/// Matches in every language of the scope in which this is code, and those
+/// languages.
+fn in_scope(cx: &AnalysisContext, t: &Texts, ok: &(dyn Fn(&str) -> bool + Sync)) -> Result<(Vec<&'static str>, Vec<Hit>)> {
+    let (mut read, mut hits, mut why) = (vec![], vec![], None);
+    for l in spoken(cx, ok) {
+        // A language without a name of its own to ask for has no patterns.
+        if cx.files.extension(l).is_err() { continue; }
+        match search(cx, l, t, ok) { Ok(h) => { read.push(l); hits.extend(h); } Err(e) => why = why.or(Some(e)) }
+    }
+    if read.is_empty() { return Err(why.unwrap_or_else(|| Error::not_found("code in this place"))); }
+    hits.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
+    Ok((read, hits))
+}
 /// Why nothing was found, for whoever wonders if the pattern was understood.
 fn nothing(cx: &AnalysisContext, language: &str, p: &str, ok: &dyn Fn(&str) -> bool) -> Result<String> {
     let own = format!("x.{}", cx.files.extension(language)?);
@@ -66,7 +88,7 @@ pub struct Find;
 impl Analysis for Find {
     fn manifest(&self) -> Manifest {
         Manifest::new("pattern", "Where is code like this example? $X is any one part, $$$X any number of parts, and a repeated name must repeat the code.")
-            .param("pattern", "a complete expression, statement or definition, such as `$X.unwrap()`", "").param("language", "typescript, tsx, javascript, rust, python or go", "")
+            .param("pattern", "a complete expression, statement or definition, such as `$X.unwrap()`", "").about().param("language", "typescript, tsx, javascript, rust, python or go; empty for every language of the project in which it is code", "")
             .param("inside", "only within code like this", "").param("not_inside", "not within code like this", "").param("has", "only if it contains code like this", "").param("not_has", "only if it contains no code like this", "")
             .param("path", "directory or glob", "").param("limit", "rows", 100u64)
     }
@@ -74,11 +96,13 @@ impl Analysis for Find {
         let p = |k| cx.params.str(k);
         if p("pattern").trim().is_empty() { return Err(Error::invalid("give a `pattern`")); }
         let ok = cx.within(p("path"))?;
-        let hits = search(cx, p("language"), &[p("pattern"), p("inside"), p("not_inside"), p("has"), p("not_has")], &ok)?;
+        let t = [p("pattern"), p("inside"), p("not_inside"), p("has"), p("not_has")];
+        let (read, hits) = if p("language").is_empty() { in_scope(cx, &t, &ok)? } else { (vec![], search(cx, p("language"), &t, &ok)?) };
         let limit = cx.params.usize("limit");
         let rows: Vec<Vec<Value>> = hits.iter().take(limit).map(|h| vec![json!(h.path), json!(h.line), json!(h.end_line), json!(short(&h.text, 400)), Value::Object(h.bindings.iter().map(|(k, v)| (k.clone(), json!(short(v, 200)))).collect())]).collect();
         let mut r = Report::new("Code like the pattern", Shape::Table { columns: ["path", "line", "end_line", "code", "parts"].map(String::from).to_vec(), rows });
-        if hits.is_empty() { r = r.note(nothing(cx, p("language"), p("pattern"), &ok)?); }
+        if hits.is_empty() { r = r.note(nothing(cx, read.first().copied().unwrap_or(p("language")), p("pattern"), &ok)?); }
+        if !read.is_empty() { r = r.note(format!("Read as {}.", read.join(", "))); }
         r.omitted = hits.len().saturating_sub(limit) as u64;
         Ok(r)
     }

@@ -36,7 +36,7 @@ Say what to find, give it a name, and speak of it by that name.
 
 **A SET is**
 - a kind: `functions`
-- a name or path in quotes: "chargeCard", "Cart.total", "load*", "src/db/client.ts", "src/db", "src/**/*.ts"
+- a name or path in quotes: "chargeCard", "Cart.total", "load*", "src/db/client.ts#load" (that of this file), "src/db/client.ts", "src/db", "src/**/*.ts"
 - some of a kind: `(functions g where g.lines > 50)`. In ( ) the names from outside still hold
 - code in backticks: `fetch($$$)`. `$X` is any one part, `$_` one you do not name, `$$$` any number of parts. It finds places in the code. If the code has a name, `$X` is the same code wherever the query says `$X` again, as `$H` in the example with `openFile` below. `$X of CODE` is that part: $H of `on($_, $H)`
 - `SET or SET`

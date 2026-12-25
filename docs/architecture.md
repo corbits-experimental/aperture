@@ -20,13 +20,14 @@ The build order is in [build-plan.md](build-plan.md). Statements marked **[teste
 ## Layers
 
 ```
-L7  cli          aperture-cli
-L6  mcp          aperture-mcp
-L5  service      one request format; one owner per index, shared over a socket
-L4  facade       aperture-lib          composition only: picks modules, wires them
-L3  joins        query-flow            one module out of two others; only the facade uses it
+L8  cli          aperture-cli
+L7  mcp          aperture-mcp
+L6  service      one request format; one owner per index, shared over a socket
+L5  facade       aperture-lib          composition only: picks modules, wires them
+L4  joins        query-flow            one module out of two others; only the facade uses it
     engine       ingest · resolve · query · analysis scheduler
-L2  modules      store/*   vcs/*   view/*   lang/*   analysis/*   render   plugin-host   watch
+L3  modules      store/*   vcs/*   view/*   lang/*   analysis/*   query   render   plugin-host   watch
+L2  core         aperture-core         abilities that tools are built from; knows no tool
 L1  ports        aperture-store-api    aperture-module-api
                  helpers: syntax-kit (tree walking), sidecar (running other programs)
 L0  model        aperture-model        ids, spans, facts, reports; no I/O
@@ -34,8 +35,8 @@ L0  model        aperture-model        ids, spans, facts, reports; no I/O
 
 Dependency rules:
 
-1. A crate may depend only on lower layers. In addition, **the engine (L3) may not depend on modules (L2)**, even though they sit below it. It sees only L0 and L1.
-2. Modules never depend on each other. If two modules need the same thing, it moves down to L0 or L1, or one consumes the other's *output* through the engine. The exception is a **join**: a crate whose whole job is to put two modules together, such as `query-flow` (the query language and data flow). It depends on both, neither knows of it, and only the facade may use it.
+1. A crate may depend only on lower layers. In addition, **the engine (L4) may not depend on modules (L3) or core (L2)**, even though they sit below it. It sees only L0 and L1.
+2. Modules never depend on each other. If two modules need the same thing, it moves down to core, or one consumes the other's *output* through the engine. The exception is a **join**: a crate whose whole job is to put two modules together, such as `query-flow` (the query language and data flow). It depends on both, neither knows of it, and only the facade may use it.
 3. Only the facade names concrete modules. (`testkit` is a development dependency and sits outside the layers.)
 4. No backend type (`lbug::Value`, `tree_sitter::Node`, `gix::ObjectId`) appears in an L0 type or a storage port.
 
@@ -47,7 +48,7 @@ One deliberate leak: the language module API exposes the tree-sitter tree. Hidin
 
 ```
 crates/
-  model/  store-api/  module-api/  syntax-kit/  sidecar/
+  model/  store-api/  module-api/  core/  syntax-kit/  sidecar/
   engine/  lib/  service/  mcp/  cli/  render/  plugin-host/  watch/
   store/      mapped  memory  ladybug  tantivy  redb  files  tsink  duckdb  arcadedb
   vcs/        git
@@ -393,6 +394,18 @@ A fork would mean repairing the rules first. That is hard to justify while SCIP 
 5. **What was left out:** changed code that no test reaches, and files that usually change together with these.
 
 `--check` fails on warnings, for use in CI.
+
+### Abilities first, tools on top
+
+A report is a thin user of abilities. **An ability** answers one kind of question about a project and does not know who asks: what depends on what, who uses whom, what a test reaches. It lives in `core`. **A tool** decides what is worth saying, how to rank it and how to word it. It lives in `analysis/*`.
+
+What a tool of ours can use, a project can use:
+
+| Ability | From Rust | In the query language | In a plugin |
+|---|---|---|---|
+| Any of them | `aperture_core::…` | words that a `Supplier` brings | `needs`: the report of any analysis, `ask` included |
+
+Two habits keep it so. When a new report needs something that a second one could want, that part goes into `core` first. And when one of our reports needs something that a plugin cannot get, the door is widened, not gone around.
 
 ### Everything is made of parts
 

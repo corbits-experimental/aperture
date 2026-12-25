@@ -50,27 +50,56 @@ impl Engine {
         // The project's own habits first, then what this call asks for.
         let mut given = self.config.defaults.get(id).cloned().unwrap_or_default();
         given.extend(params.clone());
-        let params = Params::build(&m, &given)?;
-        self.known_path(id, &m, &params)?;
+        let mut params = Params::build(&m, &given)?;
+        self.look_up(&m, &mut params)?;
         let graph = || Ok(memo.get("graph", || self.code_graph())?.as_ref().clone());
         a.run(&AnalysisContext { id, nested: !outer.is_empty(), analyses: &self.modules.analyses, file_signals: &self.modules.file_signals, change_signals: &self.modules.change_signals, tests: &self.tests, memo,
             // One graph for the whole request, also if an edit arrives meanwhile.
             load_graph: &graph, load_kept: &|| Ok(self.kept(&graph()?)), files: &files, config: &self.config, vcs: self.stores.vcs.as_deref(), metrics: self.stores.metrics.as_deref(), params,
             run: &|id, p| self.analyze_within(id, p.as_object().unwrap_or(&Map::new()), &stack, memo), changes: &|a, b| self.changes(a, b) })
     }
-    /// To find nothing where there is nothing would look like good news. What
-    /// a change removed may only be there in the older version.
-    fn known_path(&self, id: &str, m: &Manifest, params: &Params) -> Result<()> {
-        let has = |n: &str| m.params.iter().any(|p| p.name == n);
-        if !has("path") || has("from") && !params.str("from").is_empty() { return Ok(()); }
-        let given = params.str("path");
+    /// The same, with what it is about given without a name.
+    pub fn analyze_about(&self, id: &str, subject: &str, params: &Map<String, Value>) -> Result<Report> {
+        let mut params = params.clone();
+        // An unknown name is explained where it is looked up.
+        if let Some(m) = self.modules.analyses.iter().map(|a| a.manifest()).find(|m| m.id == id) {
+            let accepts = || m.params.iter().map(|p| format!("{}=…", p.name)).collect::<Vec<_>>().join(" ");
+            let p = m.subject().ok_or_else(|| Error::invalid(format!("what is `{subject}`? {id} is not about one thing; it accepts: {}", accepts())))?;
+            if params.contains_key(&p.name) { return Err(Error::invalid(format!("both `{subject}` and `{}` say what {id} is about", p.name))); }
+            params.insert(p.name.clone(), subject.into());
+        }
+        self.analyze(id, &params)
+    }
+    /// Paths have to exist, and symbols become their ids.
+    fn look_up(&self, m: &Manifest, params: &mut Params) -> Result<()> {
+        // What a change removed may only be there in the older version.
+        let old = m.params.iter().any(|p| p.takes() == Takes::Revision && !params.str(&p.name).is_empty());
+        for p in &m.params {
+            let given = params.str(&p.name).to_string();
+            if given.is_empty() { continue; }
+            match p.takes() {
+                Takes::Path if !old => self.known_path(&m.id, &p.name, &given)?,
+                Takes::Symbol if NodeId::from_hex(&given).is_none() && !self.has_file(&given) => { let id = self.select(&given)?.id.to_string(); params.0.insert(p.name.clone(), id.into()); }
+                Takes::Revision if self.is_path(&given) && self.revision(&given).is_none() => return Err(Error::invalid(format!("`{given}` is a path; `{}` of {} takes a revision, such as main", p.name, m.id))),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    fn revision(&self, r: &str) -> Option<()> { self.stores.vcs.as_ref()?.position(r).ok().map(|_| ()) }
+    fn is_path(&self, p: &str) -> bool { let p = p.trim_end_matches('/').trim_start_matches("./"); self.state.read().unwrap().saved.files.iter().any(|f| f.path == p || f.path.strip_prefix(p).is_some_and(|r| r.starts_with('/'))) }
+    /// To find nothing where there is nothing would look like good news.
+    fn known_path(&self, id: &str, name: &str, given: &str) -> Result<()> {
         let p = given.trim_end_matches('/').trim_start_matches("./");
         if p.is_empty() || p == "." { return Ok(()); }
         let g = globset::Glob::new(p).map_err(|e| Error::invalid(format!("path: {e}")))?.compile_matcher();
+        // `main` is there, but elsewhere than a path would be.
+        let revision = || !p.contains(['*', '?']) && self.revision(given).is_some();
         let s = self.state.read().unwrap();
         // Without an index there is nothing to say about any path.
         if s.saved.files.is_empty() || s.saved.files.iter().any(|f| f.path == p || f.path.strip_prefix(p).is_some_and(|r| r.starts_with('/')) || g.is_match(&f.path)) { return Ok(()); }
-        Err(Error::not_found(format!("`path` of {id}: the project has no file or directory \"{given}\"")))
+        drop(s);
+        Err(if revision() { Error::invalid(format!("`{given}` is a revision; `{name}` of {id} takes a path")) } else { Error::not_found(format!("`{name}` of {id}: the project has no file or directory \"{given}\"")) })
     }
     pub fn render(&self, r: &Report, format: &str) -> Result<String> {
         let f = self.modules.renderers.iter().find(|x| x.id() == format).ok_or_else(|| Error::not_found(format!("format `{format}`; available: {}", self.modules.renderers.iter().map(|r| r.id()).collect::<Vec<_>>().join(", "))))?;

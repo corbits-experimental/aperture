@@ -215,12 +215,9 @@ impl Service {
             }
             "analyses" => { a.done()?; full(e.analyses()) }
             "analyze" => {
-                let (n, p) = (a.need("analysis")?, a.get::<Map<String, Value>>("params")?);
+                let (n, about, p) = (a.need("analysis")?, a.opt::<String>("subject")?.filter(|s| !s.is_empty()), a.get::<Map<String, Value>>("params")?);
                 a.done()?;
-                // Symbols may be named here as anywhere else.
-                let mut p = p;
-                if let Some(Value::String(t)) = p.get("target") && !t.is_empty() && !e.has_file(t) { let id = e.select(t)?.id.to_string(); p.insert("target".into(), id.into()); }
-                Ok(Out::One(js(e.analyze(&n, &p)?)?))
+                Ok(Out::One(js(match about { Some(s) => e.analyze_about(&n, &s, &p)?, None => e.analyze(&n, &p)? })?))
             }
             "render" => {
                 let (r, f): (Value, _) = (a.get("report")?, a.need("format")?);

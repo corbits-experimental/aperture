@@ -48,8 +48,8 @@ impl Supplier for Symbols {
             ],
             within: vec![Within { nests: false, of: &["function", "type", "symbol", "comment", "file"], gives: &["directory", "file"], rel: "inside" }, Within { nests: false, of: &["function", "type", "symbol", "comment"], gives: &["function", "type"], rel: "inside" }, Within { nests: false, of: &["directory"], gives: &["directory"], rel: "inside" }, Within { nests: false, of: &["function", "symbol"], gives: &["type"], rel: "memberof" }],
             named: vec![
-                Named { path: true, fits: file, gives: &["file"], rel: "things", with: vec![(1, is("file"))], cols: &[4] }, Named { path: true, fits: dir, gives: &["directory"], rel: "things", with: vec![(1, is("directory"))], cols: &[4] },
-                Named { path: false, fits: name, gives: &["function", "type", "symbol"], rel: "things", with: vec![(8, on())], cols: &[2, 3] },
+                Named { place: None, path: true, fits: file, gives: &["file"], rel: "things", with: vec![(1, is("file"))], cols: &[4] }, Named { place: None, path: true, fits: dir, gives: &["directory"], rel: "things", with: vec![(1, is("directory"))], cols: &[4] },
+                Named { place: Some(4), path: false, fits: name, gives: &["function", "type", "symbol"], rel: "things", with: vec![(8, on())], cols: &[2, 3] },
             ],
             later: vec![("notes", "notes are not among the facts of the language; use `aperture notes`"), ("findings", "no supplier brings findings; use `aperture analyze problems`")],
             ..Default::default()

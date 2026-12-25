@@ -59,7 +59,9 @@ pub struct Along { pub word: &'static str, pub of: &'static [Type], pub rel: &'s
 pub struct Steps { pub enter: &'static str, pub stands: &'static str, pub takes: &'static str, pub covers: &'static str, pub loose: &'static str, pub enter_loose: &'static str, pub guess: Option<&'static str> }
 /// What a text in quotes names: the things whose facts in `rel` pass `with`
 /// and have the text in one of `cols`.
-pub struct Named { pub path: bool, pub fits: fn(&str) -> bool, pub gives: &'static [Type], pub rel: &'static str, pub with: Vec<(usize, Test)>, pub cols: &'static [usize] }
+pub struct Named { /// The column with the file that each is in, if a name can be told from
+    /// others by it.
+    pub place: Option<usize>, pub path: bool, pub fits: fn(&str) -> bool, pub gives: &'static [Type], pub rel: &'static str, pub with: Vec<(usize, Test)>, pub cols: &'static [usize] }
 /// How something was, or might be, said that has one other way: refused, with
 /// that way as the remedy. A verb may end in `+`.
 #[derive(Clone, Copy, Debug, PartialEq)]

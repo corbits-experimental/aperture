@@ -179,6 +179,51 @@ pub struct Param {
     pub help: String,
     #[serde(default)]
     pub default: Value,
+    /// What a value of it stands for. A project's symbols, paths and revisions
+    /// are looked up before the analysis runs, whoever wrote it.
+    #[serde(default, skip_serializing_if = "Takes::is_text")]
+    pub takes: Takes,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Takes {
+    #[default]
+    Text,
+    /// A file, directory or glob of the project.
+    Path,
+    /// A symbol by any of its names, or a file. The analysis gets the id of
+    /// the symbol, or the path.
+    Symbol,
+    /// Something that Git can resolve.
+    Revision,
+}
+impl Takes {
+    fn is_text(&self) -> bool { *self == Takes::Text }
+    pub fn word(self) -> &'static str { match self { Takes::Text => "text", Takes::Path => "a path", Takes::Symbol => "a symbol or file", Takes::Revision => "a revision" } }
+}
+impl Param {
+    /// As it says itself, or by what everybody calls it.
+    pub fn takes(&self) -> Takes { match (self.takes, self.name.as_str()) { (Takes::Text, "path") => Takes::Path, (Takes::Text, "from" | "to") => Takes::Revision, (t, _) => t } }
+}
+/// Another analysis, and what to ask it. A text `$word` stands for the
+/// parameter `word` of the one that needs it, as `${word}` does within a text.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Need {
+    pub analysis: String,
+    #[serde(default)]
+    pub params: serde_json::Map<String, Value>,
+}
+impl Need {
+    /// The parameters to run it with, given those of the one that needs it.
+    pub fn filled(&self, own: &Params) -> Value {
+        let fill = |v: &Value| {
+            let Some(s) = v.as_str() else { return v.clone() };
+            if let Some(p) = s.strip_prefix('$').and_then(|k| own.0.get(k)) { return p.clone(); }
+            Value::from(own.0.iter().fold(s.to_string(), |t, (k, p)| t.replace(&format!("${{{k}}}"), &p.as_str().map_or(p.to_string(), String::from))))
+        };
+        Value::Object(self.params.iter().map(|(k, v)| (k.clone(), fill(v))).collect())
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Manifest {
@@ -189,11 +234,19 @@ pub struct Manifest {
     pub question: String,
     #[serde(default)]
     pub params: Vec<Param>,
+    /// The parameter that a value without a name is for, as in `analyze
+    /// cycles src/db`; see [`Manifest::subject`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subject: String,
     #[serde(default)]
     pub needs_history: bool,
     /// Which of `lines`, `facts`-derived data the analysis reads, for the docs.
     #[serde(default)]
     pub reads: Vec<String>,
+    /// Reports of other analyses to have at hand, by a name of its own. This is
+    /// how a plugin gets at everything that the project can answer.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub needs: std::collections::BTreeMap<String, Need>,
     /// Reports that include this one unless the project says otherwise, such
     /// as `review`, `problems` or `smells`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -201,11 +254,27 @@ pub struct Manifest {
 }
 impl Manifest {
     pub fn new(id: &str, question: &str) -> Self {
-        Manifest { id: id.into(), version: 1, question: question.into(), params: vec![], needs_history: false, reads: vec![], part_of: vec![] }
+        Manifest { id: id.into(), version: 1, question: question.into(), params: vec![], subject: String::new(), needs_history: false, reads: vec![], needs: Default::default(), part_of: vec![] }
     }
     pub fn param(mut self, name: &str, help: &str, default: impl Into<Value>) -> Self {
-        self.params.push(Param { name: name.into(), help: help.into(), default: default.into() });
+        self.params.push(Param { name: name.into(), help: help.into(), default: default.into(), takes: Takes::Text });
         self
+    }
+    /// What the parameter declared last stands for.
+    pub fn takes(mut self, t: Takes) -> Self {
+        if let Some(p) = self.params.last_mut() { p.takes = t; }
+        self
+    }
+    /// The parameter declared last is what the analysis is about.
+    pub fn about(mut self) -> Self {
+        self.subject = self.params.last().map_or(String::new(), |p| p.name.clone());
+        self
+    }
+    /// What the analysis is about: as it says itself, or else a path, or the
+    /// revision to compare with.
+    pub fn subject(&self) -> Option<&Param> {
+        let named = |n: &str| self.params.iter().find(|p| p.name == n);
+        if self.subject.is_empty() { named("path").or_else(|| named("from")) } else { named(&self.subject) }
     }
     pub fn part_of(mut self, report: &str) -> Self {
         self.part_of.push(report.into());

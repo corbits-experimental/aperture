@@ -35,7 +35,8 @@ pub struct Checked {
 }
 /// Something in quotes, and where its like could be found.
 #[derive(Clone, Debug)]
-pub struct Name { pub at: At, pub text: String, /// The property that this is a value of.
+pub struct Name { pub at: At, pub text: String, /// The file it is said to be in.
+    pub within: Option<String>, /// The property that this is a value of.
     pub of: Option<String>, pub path: bool, pub set: Set, pub near: Vec<(String, Vec<(usize, Test)>, usize)> }
 type P<T> = Result<T, Problem>;
 struct Scope { name: Option<String>, id: String, types: Vec<Type>, /// What `$X` is in this code.
@@ -71,6 +72,20 @@ pub fn check(q: &Query, src: &str, w: &Words, now: i64) -> Result<Checked, Vec<P
     let having = q.having.as_ref().and_then(|h| if grouped { ok!(c.having(h)) } else { c.bad.push(wrong(h.at, "`having` needs `group by`; conditions on single things go to `where`")); None });
     let sort: Vec<(Col, bool)> = q.sort.iter().filter_map(|(e, d)| ok!(c.col(e, grouped)).map(|x| (x, *d))).collect();
     let mut show: Vec<(String, Col)> = q.show.iter().filter_map(|e| ok!(c.col(e, grouped).map(|x| (c.title(e), x)))).collect();
+    // A number says nothing without what it is about, and a path is not the
+    // name of what is in it. Whoever names the thing in any way is content.
+    if !grouped && !show.is_empty() {
+        let scope = &c.scope;
+        let names = |i: usize| q.show.iter().zip(&show).any(|(e, (_, c))| match c {
+            Col::Thing(j) => *j == i,
+            Col::Prop { of, via, .. } => *of == i && via.is_empty() && (matches!(&e.x, ExprX::Prop { word, .. } if matches!(word.as_str(), "name" | "qname") || word == "path" && scope[i].types.iter().all(|t| matches!(*t, "file" | "directory")))),
+            _ => false,
+        });
+        let about = |i: usize| scope[i].types.iter().any(|t| matches!(*t, "function" | "type" | "symbol" | "file" | "directory")) && show.iter().any(|(_, c)| matches!(c, Col::Prop { of, .. } | Col::Near { of, .. } if *of == i));
+        let mut first: Vec<(String, Col)> = (0..q.find.len().min(c.scope.len())).filter(|i| about(*i) && !names(*i)).map(|i| (scope[i].name.clone().unwrap_or_else(|| scope[i].types.first().unwrap_or(&"it").to_string()), Col::Thing(i))).collect();
+        first.append(&mut show);
+        show = first;
+    }
     if grouped {
         // In a group there are many things, so only what they share can be shown.
         for e in q.show.iter().chain(q.sort.iter().map(|s| &s.0)) {
@@ -110,6 +125,9 @@ fn a(t: &[Type]) -> String {
     let v: Vec<String> = t.iter().map(|t| format!("{} {t}", if t.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" }).replace("a code", "code")).collect();
     match &v[..] { [] => "nothing".into(), [x] => x.clone(), [x @ .., y] => format!("{} or {y}", x.join(", ")) }
 }
+/// The file and the name in `src/a.ts#Type.method`. A private member, `#x` or
+/// `Type.#x`, has no file before it.
+pub fn address(s: &str) -> Option<(&str, &str)> { s.split_once('#').filter(|(f, n)| is_path(f) && !n.is_empty() && !f.contains(['*', '?'])).map(|(f, n)| (f.trim_start_matches("./"), n)) }
 /// Does this look like a path rather than a name?
 pub fn is_path(s: &str) -> bool { s.contains('/') || s.rsplit_once('.').is_some_and(|(_, e)| matches!(e, "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "cts" | "rs" | "py" | "go" | "json" | "toml" | "md" | "css" | "html" | "yaml" | "yml")) }
 fn path_test(s: &str) -> Test {
@@ -242,6 +260,7 @@ impl Check<'_> {
     }
     fn quoted(&mut self, t: &str, at: At) -> P<(Set, Vec<Type>)> {
         if t.is_empty() { return Err(wrong(at, "an empty name names nothing")); }
+        if let Some((file, name)) = address(t) { return self.addressed(file, name, at); }
         let of: Vec<_> = self.w.named.iter().filter(|n| (n.fits)(t)).collect();
         let path = of.iter().any(|n| n.path);
         let p = if path { t.trim_start_matches("./").trim_end_matches('/') } else { t };
@@ -256,9 +275,22 @@ impl Check<'_> {
         self.name(t, at, path, set.clone());
         Ok((set, types))
     }
+    /// `"src/a.ts#Type.method"`, as every command takes it.
+    fn addressed(&mut self, file: &str, name: &str, at: At) -> P<(Set, Vec<Type>)> {
+        let (mut types, mut set, mut near) = (vec![], None::<Set>, vec![]);
+        for n in self.w.named.iter() {
+            let Some(place) = n.place else { continue };
+            merge(&mut types, n.gives);
+            let there: Vec<_> = n.with.iter().cloned().chain([(place, Test::Is(Val::text(file)))]).collect();
+            for c in n.cols { let s = Set::from(n.rel, there.iter().cloned().chain([(*c, Test::Is(Val::text(name)))]).collect(), 0); set = Some(match set { Some(o) => o.or(s), None => s }); near.push((n.rel.to_string(), there.clone(), *c)); }
+        }
+        let set = set.ok_or_else(|| wrong(at, "nothing here goes by a name in quotes"))?;
+        self.named.push(Name { at, of: None, text: name.into(), within: Some(file.into()), path: false, set: set.clone(), near });
+        Ok((set, types))
+    }
     fn name(&mut self, t: &str, at: At, path: bool, set: Set) {
         let near = self.w.named.iter().filter(|n| n.path == path).map(|n| (n.rel.to_string(), n.with.clone(), n.cols[0])).collect();
-        self.named.push(Name { at, of: None, text: t.into(), path, set, near });
+        self.named.push(Name { at, of: None, text: t.into(), within: None, path, set, near });
     }
 
     fn cond(&mut self, c: &C) -> P<Cond> {
@@ -474,7 +506,7 @@ impl Check<'_> {
                     if sort == Sort::Choice {
                         let with = |s: &Source| s.with.iter().map(|(c, v)| (*c, Test::Is(v.clone()))).collect::<Vec<_>>();
                         let one = |f: &Source| Set::from(&f.rel, with(f).into_iter().chain([(f.col, Test::Is(Val::text(s)))]).collect(), f.key);
-                        if let Some(set) = from.iter().map(one).reduce(Set::or) { m.named.push(Name { at: y.at, of: Some(word.clone()), text: s.clone(), path: false, set, near: from.iter().map(|f| (f.rel.clone(), with(f), f.col)).collect() }); }
+                        if let Some(set) = from.iter().map(one).reduce(Set::or) { m.named.push(Name { at: y.at, of: Some(word.clone()), within: None, text: s.clone(), path: false, set, near: from.iter().map(|f| (f.rel.clone(), with(f), f.col)).collect() }); }
                     }
                     Val::text(if sort == Sort::Path { s.trim_start_matches("./").trim_end_matches('/') } else { s })
                 }

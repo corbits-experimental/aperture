@@ -286,6 +286,49 @@ fn plugins_take_part_in_reviews_and_scores() {
     assert!(e.contains("not trusted") && o.contains("late-commits") && !o.contains("risky-words"), "{o} {e}");
 }
 
+#[test]
+fn plugins_can_ask_whatever_a_built_in_report_can() {
+    let toml = "[[plugin]]\nname='hh'\ncommand=['python3','hh.py']\n[[plugin]]\nname='self'\ncommand=['python3','self.py']\n[[plugin]]\nname='lost'\ncommand=['python3','lost.py']\n";
+    let needs = |id: &str, of: &str| format!("import json, sys\nr = json.load(sys.stdin)\njson.dump({{'manifest': {{'id': '{id}', 'question': '?', 'needs': {{'x': {{'analysis': '{of}'}}}}}}}}, sys.stdout)\n");
+    let p = P::new(&[("a.py", "def deep(a):\n    if a:\n        for b in a:\n            if b:\n                return b\ndef flat(a):\n    return a\n"),
+        ("hh.py", include_str!("../../../examples/plugins/hot_and_hard.py")), ("self.py", &needs("me", "me")), ("lost.py", &needs("lost", "no-such")), ("aperture.toml", toml)]);
+    p.git(&["init", "-q"]);
+    p.commit("one");
+    // Its own parameter reaches the query.
+    let names = |above: &str| { let (c, o, e) = p.raw(&["--trust", "--bare", "analyze", "hot-and-hard", above]); assert_eq!(c, 0, "{e}"); strs(&serde_json::from_str::<Value>(&o).unwrap()["items"], "label") };
+    assert_eq!(names("above=4"), ["deep"]);
+    assert_eq!(names("above=1000"), [""; 0]);
+    let (c, _, e) = p.raw(&["--trust", "analyze", "me"]);
+    assert!(c != 0 && e.contains("contains itself"), "{e}");
+    let (c, _, e) = p.raw(&["--trust", "analyze", "lost"]);
+    assert!(c != 0 && e.contains("no-such"), "{e}");
+}
+
+/// What an analysis is about needs no name, also for a plugin, and a value of
+/// the wrong sort is called by its own.
+#[test]
+fn an_analysis_takes_its_subject_first() {
+    let about = "import json, sys\nr = json.load(sys.stdin)\nm = {'id': 'about', 'question': '?', 'subject': 'what', 'params': [{'name': 'what', 'help': '', 'default': '', 'takes': 'symbol'}]}\njson.dump({'manifest': m} if r['op'] == 'manifest' else {'report': {'title': r['params']['what'], 'shape': 'table', 'columns': [], 'rows': []}}, sys.stdout)\n";
+    let p = P::new(&[("src/a.ts", "import { b } from './b';\nexport function a() { return b() }\n"), ("src/b.ts", "import { a } from './a';\nexport function b() { return a() }\n"), ("lib/c.ts", "export const c = 1;\n"),
+        ("about.py", about), ("aperture.toml", "[[plugin]]\nname='about'\ncommand=['python3','about.py']\n")]);
+    p.git(&["init", "-q", "-b", "main"]);
+    p.commit("one");
+    let run = |a: &[&str]| p.raw(&[&["--trust", "--bare", "analyze"][..], a].concat());
+    let found = |a: &[&str]| { let (c, o, e) = run(a); assert_eq!(c, 0, "{e}"); serde_json::from_str::<Value>(&o).unwrap()["items"].as_array().unwrap().len() };
+    assert_eq!((found(&["cycles", "src"]), found(&["cycles", "lib"]), found(&["cycles", "path=src"])), (1, 0, 1));
+    assert_eq!(strs(&serde_json::from_str::<Value>(&run(&["impact", "src/b.ts#b", "depth=1"]).1).unwrap()["items"], "label"), ["a"]);
+    // The plugin gets the id of the symbol, though it knows nothing of names.
+    let id = p.json(&["symbol", "b"])["symbol"]["id"].as_str().unwrap().to_string();
+    assert_eq!(serde_json::from_str::<Value>(&run(&["about", "b"]).1).unwrap()["title"].as_str(), Some(id.as_str()));
+    for (a, says) in [(&["cycles", "main"][..], "is a revision; `path` of cycles takes a path"), (&["api-changes", "src"], "is a path; `from` of api-changes takes a revision"), (&["cycles", "src", "path=lib"], "both `src` and `path`"), (&["signals", "src"], "signals is not about one thing"), (&["cycles", "nowhere"], "no file or directory")] {
+        let (c, _, e) = run(a);
+        assert!(c != 0 && e.contains(says), "{a:?}: {e}");
+    }
+    // Found from the files, and said.
+    let o = run(&["pattern", "return $X()"]).1;
+    assert!(o.contains("Read as typescript") && o.contains("src/a.ts") && o.contains("src/b.ts"), "{o}");
+}
+
 struct Mcp { p: Child, i: ChildStdin, o: BufReader<ChildStdout>, n: u64 }
 impl Mcp {
     fn new(p: &P) -> Self {

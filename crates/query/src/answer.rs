@@ -56,6 +56,11 @@ pub fn named(q: &Checked, w: &dyn World) -> Result<Vec<Problem>> {
             out.push(match nearest(name, all.iter().map(String::as_str)) { Some(n) => p.or(format!("\"{n}\"")), None => p });
             continue;
         }
+        if let Some(file) = &n.within {
+            let p = wrong(n.at, format!("no function, type or other symbol \"{name}\" is in \"{file}\""));
+            out.push(match nearest(name, all.iter().map(String::as_str)) { Some(n) => p.or(format!("\"{file}#{n}\"")), None => p });
+            continue;
+        }
         let p = wrong(n.at, format!("the project has no {} \"{name}\"", if path { "file or directory" } else { "function, type or other symbol" }));
         // The end of a path is what people remember.
         let tail = all.iter().find(|p| path && p.ends_with(&format!("/{name}"))).map(String::as_str);

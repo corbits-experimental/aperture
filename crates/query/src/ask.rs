@@ -94,7 +94,7 @@ const LEVEL: usize = 160 << 10;
 impl Analysis for Ask {
     fn manifest(&self) -> Manifest {
         Manifest::new("ask", "Answers a question in Aperture's own query language (experimental); without a query, explains the language")
-            .param("query", "such as: find functions f where f.complexity > 15 and not tests calls+ f", "").param("explain", "also list the steps taken", false)
+            .param("query", "such as: find functions f where f.complexity > 15 and not tests calls+ f", "").about().param("explain", "also list the steps taken", false)
             .param("commits", "how much history to know", 20_000u64).param("limit", "rows, if the query sets no limit", 100u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {

@@ -9,7 +9,7 @@ use rayon::prelude::*;
 pub struct ComplexityMetrics;
 impl SyntaxAnalysis for ComplexityMetrics {
     fn id(&self) -> &'static str { "complexity" }
-    fn version(&self) -> u32 { 1 }
+    fn version(&self) -> u32 { 3 }
     fn visit(&self, src: &str, tree: &Tree, v: &Vocabulary, limits: &Limits, f: &mut FileFacts) {
         let nesting = limits.of(&NESTING) as u32;
         #[derive(Clone, Copy, Default)] struct M { cyclomatic: u32, cognitive: u32, depth: u32 }
@@ -18,6 +18,7 @@ impl SyntaxAnalysis for ComplexityMetrics {
         let mut order: Vec<u32> = (0..f.defs.len() as u32).filter(|i| f.defs[*i as usize].kind.is_callable()).collect();
         order.sort_by_key(|i| (f.defs[*i as usize].span.start, std::cmp::Reverse(f.defs[*i as usize].span.end)));
         let (mut next, mut open): (usize, Vec<(u32, u32, u32)>) = (0, vec![]); // def, end, base nesting
+        let mut begun = vec![false; f.defs.len()]; // its own node was passed
         let mut nest: Vec<u32> = Vec::new(); // end bytes of open nesting nodes
         let mut c = tree.walk();
         let mut level = 0u32;
@@ -41,8 +42,10 @@ impl SyntaxAnalysis for ComplexityMetrics {
                 let depth = (nest.len() as u32).saturating_sub(base);
                 let x = &mut m[i as usize];
                 if v.branches.contains(&k) && !is_default(n, src) { x.cyclomatic += 1; }
-                // The function's own node is not nesting inside itself.
-                let own = n.end_byte() as u32 >= f.defs[i as usize].span.end || v.functions.contains(&k) && depth == 0 && n.start_byte() as u32 <= f.defs[i as usize].name_span.end + 4;
+                // The first function in a definition is what it defines, and not
+                // nesting inside itself.
+                let own = v.functions.contains(&k) && depth == 0 && !begun[i as usize];
+                begun[i as usize] |= own;
                 if v.nesting.contains(&k) && !own {
                     // `else if` continues a chain instead of nesting deeper.
                     let chain = parent.is_some_and(|p| p.kind() == "else_clause" || p.kind() == k && p.child_by_field_name("alternative") == Some(n));
@@ -51,6 +54,15 @@ impl SyntaxAnalysis for ComplexityMetrics {
                     if !chain { nest.push(n.end_byte() as u32); }
                     x.depth = x.depth.max(depth + !chain as u32);
                 }
+                // Another way to go costs one, however deep it stands. Where it
+                // is an `if` of its own, that one was counted as the chain.
+                let another = match k {
+                    "elif_clause" => true,
+                    "else_clause" => !n.named_child(0).is_some_and(|c| matches!(c.kind(), "if_statement" | "if_expression")),
+                    "block" => parent.is_some_and(|p| p.kind() == "if_statement" && p.child_by_field_name("alternative") == Some(n)),
+                    _ => false,
+                };
+                if another { x.cognitive += 1; }
                 if v.binary.contains(&k) && let Some(op) = operator(n, v, src) {
                     x.cyclomatic += 1;
                     // A run of the same operator reads as one condition.

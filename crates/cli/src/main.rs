@@ -67,7 +67,8 @@ enum Cmd {
     /// Code shaped like a snippet (- reads it from standard input) or like a symbol
     Similar { #[arg(long)] snippet: Option<String>, #[arg(short, long)] language: Option<String>, #[arg(long)] target: Option<String>, #[arg(long)] threshold: Option<f64>, #[arg(short, long)] path: Option<String> },
     /// Search by example: $X is any one part, $$$ any number, as in 'if ($A) { return $B }'
-    Pattern { pattern: String, #[arg(short, long)] language: String, #[arg(short, long)] path: Option<String>, /// Only inside code like this
+    Pattern { pattern: String, /// Every language of the project in which it is code, if not given
+        #[arg(short, long)] language: Option<String>, #[arg(short, long)] path: Option<String>, /// Only inside code like this
         #[arg(long)] inside: Option<String>, #[arg(long)] not_inside: Option<String>, /// Only if it contains code like this
         #[arg(long)] has: Option<String>, #[arg(long)] not_has: Option<String> },
     /// Definition of what is at path:line:column
@@ -108,7 +109,7 @@ enum Cmd {
     /// Record metrics for past commits, for `analyze trend`
     Backfill { #[arg(long, default_value_t = 1000)] commits: u64 },
     /// Run an analysis; without a name, list them
-    Analyze { analysis: Option<String>, /// name=value
+    Analyze { analysis: Option<String>, /// What it is about, such as a directory, then name=value
         params: Vec<String>, /// Exit with 4 if there are warnings or errors; notes do not count
         #[arg(long)] check: bool },
     /// Ask in Aperture's own query language (experimental); without a query,
@@ -212,9 +213,13 @@ fn run(cli: Cli) -> Result<u8, Error> {
         Cmd::Analyze { analysis: None, .. } => ("analyses", json!({})),
         Cmd::Analyze { analysis, params, check: c } => {
             check = *c;
+            // What stands before the first `name=` has no name of its own.
+            let named = |a: &str| a.split_once('=').is_some_and(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+            let (about, params) = match params.split_first() { Some((s, rest)) if !named(s) => (Some(p(s)), rest), _ => (None, &params[..]) };
             let mut m = pairs(params)?;
+            if let Some(Value::String(s)) = m.get_mut("path") { *s = p(s); }
             if let Some(l) = cli.limit { m.insert("limit".into(), l.into()); }
-            ("analyze", json!({ "analysis": analysis, "params": m }))
+            ("analyze", json!({ "analysis": analysis, "subject": about, "params": m }))
         }
         Cmd::Ask { query, explain } => {
             let mut q = query.join(" ");

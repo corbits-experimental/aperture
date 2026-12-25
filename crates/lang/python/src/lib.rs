@@ -32,8 +32,8 @@ impl LanguageModule for Python {
 }
 static VOCAB: Vocabulary = Vocabulary {
     functions: &["function_definition", "lambda"],
-    branches: &["if_statement", "elif_clause", "for_statement", "while_statement", "except_clause", "conditional_expression", "case_clause", "for_in_clause", "if_clause"],
-    nesting: &["if_statement", "for_statement", "while_statement", "try_statement", "conditional_expression", "match_statement", "lambda"],
+    branches: &["if_statement", "elif_clause", "for_statement", "while_statement", "except_clause", "except_group_clause", "conditional_expression", "case_clause", "for_in_clause", "if_clause"],
+    nesting: &["if_statement", "for_statement", "while_statement", "except_clause", "except_group_clause", "conditional_expression", "match_statement", "lambda"],
     loops: &["for_statement", "while_statement", "for_in_clause"],
     binary: &["boolean_operator"],
     short_circuit: &["and", "or"],

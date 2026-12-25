@@ -29,7 +29,7 @@ impl Analysis for Similar {
     fn manifest(&self) -> Manifest {
         Manifest::new("similar", "Where else does code of this shape exist? Names and literals are ignored.")
             .param("snippet", "code to look for", "").param("language", "typescript, tsx, javascript, rust, python or go; needed with a snippet", "")
-            .param("target", "symbol id, instead of a snippet", "").param("threshold", "0 to 1: share of the snippet's structure that must match", 0.6)
+            .param("target", "symbol, instead of a snippet", "").takes(Takes::Symbol).about().param("threshold", "0 to 1: share of the snippet's structure that must match", 0.6)
             .param("path", "directory or glob", "").param("limit", "rows", 20u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {

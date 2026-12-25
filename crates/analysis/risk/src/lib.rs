@@ -83,7 +83,7 @@ impl Analysis for Risk {
         if !columns.iter().any(|c| c.weight > 0.0) { return Err(Error::invalid(missing.join(" "))); }
         let score = scores(&columns, files.len(), 0..files.len());
         let items = files.iter().enumerate().filter(|(i, _)| !score[*i].is_nan()).map(|(i, f)| RankItem { label: f.node.path().to_string(), value: thousandths(score[i]), at: location(&f.node), extra: columns.iter().map(|c| (c.info.id.clone(), number(c.values[i]))).collect() });
-        let mut r = Report::ranking("Files by risk", "score", items, cx.params.usize("limit")).note(format!("score = mean rank among this project's changed files, 0 to 1, by: {}. Other columns are shown for context; `aperture analyze signals` explains them.", formula(&columns)))
+        let mut r = Report::ranking("Files by risk", "score", items, cx.params.usize("limit")).note("Where are bugs likely next? Files are ranked against each other, so do not compare scores between versions.").note(format!("score = mean rank among this project's changed files, 0 to 1, by: {}. Other columns are shown for context; `aperture analyze signals` explains them.", formula(&columns)))
             .note(format!("{} commits considered. A reason to look closer, not a verdict.", past.log.len()));
         r.notes.extend(missing);
         Ok(r)

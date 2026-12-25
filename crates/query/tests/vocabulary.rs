@@ -110,3 +110,48 @@ fn every_class_that_fits_may_be_what_runs() {
         assert_eq!(v, ["A.close possibly", "B.close possibly", "C.close possibly", "main yes"]);
     });
 }
+/// Counted by hand after the definition of cognitive complexity: one for each
+/// break in the flow, one more for each level it is nested in, and one for
+/// each `else`. A function may end with what it is made of.
+#[test]
+fn cognitive_complexity_is_counted_as_defined() {
+    project(&[
+        ("a.py", "def last(a):\n    if a:\n        for b in a:\n            if b:\n                return b\ndef chain(a):\n    if a == 1:\n        return 1\n    elif a == 2:\n        return 2\n    else:\n        return 3\ndef tries(a):\n    try:\n        return a()\n    except ValueError:\n        if a:\n            return 1\ndef flat(a):\n    return a\n"),
+        ("b.ts", "export const pick = (a: number) => a ? 1 : 2;\ntype F = (a: number) => number;\nexport const typed: F = (a) => { if (a) { return 1 } else if (a > 1) { return 2 } else { return 3 } };\n"),
+        ("c.go", "package c\nfunc Chain(a int) int {\n\tif a == 1 {\n\t\treturn 1\n\t} else if a == 2 {\n\t\treturn 2\n\t} else {\n\t\treturn 3\n\t}\n}\n"),
+        ("d.rs", "pub fn chain(a: u32) -> u32 { if a == 1 { 1 } else if a == 2 { 2 } else { 3 } }\npub fn deep(a: Vec<u32>) -> u32 { for b in a { while b > 1 { if b == 2 && b < 3 || b == 4 { return b } } } 0 }\n"),
+    ], |cx| {
+        let mut v = asked(cx, vec![], "find functions f show f.name, f.file, f.cognitive").unwrap();
+        v.sort();
+        assert_eq!(v, ["Chain c.go 3", "chain a.py 3", "chain d.rs 3", "deep d.rs 8", "flat a.py 0", "last a.py 6", "pick b.ts 1", "tries a.py 3", "typed b.ts 3"]);
+    });
+}
+/// Two files have a `run`; the address tells them apart, and a wrong one is
+/// answered with what is in that file.
+#[test]
+fn a_name_can_say_which_file_it_is_in() {
+    project(&[
+        ("src/a.ts", "export function run() { return 1 }\nexport class Box { #secret() { return 2 } open() { return this.#secret() } }\n"),
+        ("src/b.ts", "export function run() { return 3 }\n"),
+        ("src/c.ts", "import { run } from './a';\nimport { run as other } from './b';\nexport function one() { return run() }\nexport function two() { return other() }\n"),
+    ], |cx| {
+        let ask = |q: &str| asked(cx, vec![], q);
+        assert_eq!(ask("find functions f where f calls \"src/b.ts#run\" show f.name").unwrap(), ["two"]);
+        assert_eq!(ask("find functions f where \"./src/a.ts#Box.open\" calls f show f.name").unwrap(), ["#secret"]);
+        // A private member is a name, not an address.
+        assert_eq!(ask("find functions f where f calls \"#secret\" show f.name").unwrap(), ["open"]);
+        let e = ask("find functions f where f calls \"src/a.ts#rum\"").unwrap_err().to_string();
+        assert!(e.contains("in \"src/a.ts\"") && e.contains("\"src/a.ts#run\""), "{e}");
+    });
+}
+#[test]
+fn a_row_says_what_it_is_about() {
+    project(FILES, |cx| {
+        let ask = |q: &str| asked(cx, vec![], q).unwrap();
+        assert_eq!(ask("find functions f where f.name = \"chart\" show f.lines"), ["chart app/chart.ts:3 1"]);
+        assert_eq!(ask("find functions f where f.name = \"chart\" show f.path"), ["chart app/chart.ts:3 app/chart.ts"]);
+        assert_eq!(ask("find functions f where f.name = \"chart\" show f.name, f.lines"), ["chart 1"]);
+        assert_eq!(ask("find files f where f.name like \"chart*\" show f.path, f.lines"), ["app/chart.ts 3"]);
+        assert_eq!(ask("find functions f where f.name = \"chart\" group by f.path show f.path, count"), ["app/chart.ts 1"]);
+    });
+}

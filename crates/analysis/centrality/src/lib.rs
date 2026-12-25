@@ -155,7 +155,7 @@ impl Analysis for CallCount {
 pub struct Impact;
 impl Analysis for Impact {
     fn manifest(&self) -> Manifest {
-        Manifest::new("impact", "What could break if this symbol or file changes?").param("target", "symbol id, or file path", "").param("depth", "steps to follow", 5u64).param("limit", "rows", 100u64)
+        Manifest::new("impact", "What could break if this symbol or file changes?").param("target", "symbol or file", "").takes(Takes::Symbol).about().param("depth", "steps to follow", 5u64).param("limit", "rows", 100u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let g = cx.graph()?;
@@ -163,20 +163,7 @@ impl Analysis for Impact {
         let t = cx.params.str("target");
         let start: Vec<usize> = match NodeId::from_hex(t).and_then(|i| g.idx(i)) { Some(i) => vec![i], None => g.nodes().filter(|(_, n)| n.path() == t && matches!(n.kind, NodeKind::File | NodeKind::Symbol)).map(|x| x.0).collect() };
         if start.is_empty() { return Err(Error::not_found(format!("impact target `{t}`"))); }
-        let mut dist: FxHashMap<usize, (u32, f64)> = start.iter().map(|i| (*i, (0, 1.0))).collect();
-        let mut level = start.clone();
-        for d in 1..=cx.params.usize("depth") as u32 {
-            let mut next = vec![];
-            for i in level {
-                let p = dist[&i].1;
-                for (j, sure) in u.of(i) {
-                    let q = p * sure;
-                    match dist.get_mut(&j) { None => { dist.insert(j, (d, q)); next.push(j) } Some(x) if x.0 == d && x.1 < q => x.1 = q, _ => {} }
-                }
-            }
-            next.sort_unstable();
-            level = next;
-        }
+        let dist = aperture_core::reach::users_of(&u, &start, cx.params.usize("depth") as u32);
         let items: Vec<RankItem> = dist.into_iter().filter(|(_, d)| d.0 > 0).map(|(i, (d, p))| { let n = &g.at(i); rank(n, thousandths(p / d as f64), [("distance", d.into()), ("kind", if n.sub().is_empty() { "file".into() } else { n.sub().to_string().into() })]) }).collect();
         let files = items.iter().map(|i| &i.at.path).collect::<FxHashSet<_>>().len();
         let note = format!("{} dependents in {files} files.", items.len());

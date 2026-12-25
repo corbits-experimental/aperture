@@ -19,6 +19,7 @@ impl External {
         let manifest: Manifest = serde_json::from_value(v.get("manifest").cloned().unwrap_or(Value::Null)).map_err(|e| fail(&spec, format!("bad manifest: {e}")))?;
         if manifest.id.is_empty() || !manifest.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') { return Err(fail(&spec, "its id may only use letters, digits and `-`")); }
         for r in &manifest.reads { if !READS.contains(&r.as_str()) { return Err(fail(&spec, format!("cannot read `{r}`; use {}", READS.join(", ")))); } }
+        if let Some(k) = manifest.needs.keys().find(|k| READS.contains(&k.as_str())) { return Err(fail(&spec, format!("`{k}` in `needs` is the name of something it can read; use another"))); }
         let has = |p: &str| manifest.params.iter().any(|x| x.name == p);
         for (what, needs) in [("change", &["from", "to"][..]), ("commits", &["from", "to", "commits"])] {
             if manifest.reads.iter().any(|r| r == what) && !needs.iter().all(|p| has(p)) { return Err(fail(&spec, format!("to read `{what}` it must have the parameters {}", needs.join(", ")))); }
@@ -52,6 +53,10 @@ impl Analysis for External {
                 "files" => nodes(NodeKind::File), "symbols" => nodes(NodeKind::Symbol), "comments" => nodes(NodeKind::Comment), "packages" => nodes(NodeKind::Package),
                 "imports" => edges(&|k| k == EdgeKind::Imports), _ => edges(&|k| k.is_use()),
             });
+        }
+        for (name, n) in &self.manifest.needs {
+            let r = (cx.run)(&n.analysis, n.filled(&cx.params)).map_err(|e| fail(&self.spec, format!("it needs `{}`: {e}", n.analysis)))?;
+            data.insert(name.clone(), serde_json::to_value(r).map_err(|e| fail(&self.spec, e))?);
         }
         let v = call(&self.root, &self.spec, &json!({ "protocol": PROTOCOL, "op": "run", "params": cx.params.0, "data": data }))?;
         serde_json::from_value(v.get("report").cloned().unwrap_or(Value::Null)).map_err(|e| fail(&self.spec, format!("bad report: {e}")))

@@ -110,12 +110,12 @@ fn offering_something_on_does_not_use_it() {
 fn making_a_thing_runs_its_constructor() { asks("find anything g where g calls (functions f where f.kind = \"constructor\") show g.name", &["open"]); }
 #[test]
 fn parameters_of_inner_functions_are_in_it_but_not_its_own() {
-    asks("find functions f where f.name = \"wide\" show count(parameters p where p in f), f.parameters", &["5 2"]);
+    asks("find functions f where f.name = \"wide\" show f.name, count(parameters p where p in f), f.parameters", &["wide 5 2"]);
     asks("find functions f where f.name = \"wide\" and f.parameters = 2 show f.name", &["wide"]);
 }
 #[test]
 fn bodies_can_be_compared() {
-    asks("find functions f, g where f.name = g.name and f.body = g.body and f.path < g.path show f.path, g.path", &["src/one.ts src/two.ts"]);
+    asks("find functions f, g where f.name = g.name and f.body = g.body and f.path < g.path show f, g", &["failed src/one.ts:1 failed src/two.ts:1"]);
     asks("find functions f group by f.name, f.body having count > 1 show f.name, count", &["failed 2"]);
 }
 #[test]
