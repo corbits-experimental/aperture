@@ -492,10 +492,21 @@ fix_words = ["fix", "behebt"]
 
 What is *not* a part: the engine's own queries (`search`, `refs`, `deps`), and how signals are combined, which is always a weighted mean of ranks. A different formula means a different analysis.
 
+### Two reports rebuilt from outside
+
+To see if the doors are wide enough, two of our reports were written again as a project would write them, and tests compare the results.
+
+- `unused` as a rule ([examples/checks/dead-code.toml](../examples/checks/dead-code.toml)). On four projects the counts differ by up to 10%, mostly by uses of a thing by itself, which ours looks through, and by uses that could not be linked (`unsure=true` shows those in ours).
+- `untested-changes` as a plugin ([examples/plugins/untested_changes.py](../examples/plugins/untested_changes.py)). It gives the same rows on one project and 4 to 5% fewer on two others, as it leaves out what a test only possibly reaches.
+
+Doing so found five mistakes in our own report. Still ours alone, and candidates for the next door: grouping into communities, and what `smells` says of a directory.
+
 ### What the newer analyses mean
 
 - **`map`** picks the definitions that matter most and stops at a budget of tokens. With `focus`, importance is measured from the code you name.
 - **`architecture`** gives the propagation cost: the share of the project that an average change can reach, directly or not. It also finds the largest cycle and sorts files into core, shared, control and peripheral.
+- **`complexity`**: `cyclomatic` counts the branches; `cognitive` also counts how deep they are nested, so it is nearer to how hard code is to follow. A review names functions that cross 15.
+- **`resource-leaks`** reports a listener added in an effect of a component and never removed, an interval that a function starts and nothing clears, and a stream reader that is neither read to its end nor released. It leaves out all that is only possibly so. On nine projects it reports 2 places, both true as worded: one is a bug, the other a timer that is meant to run for good. How many leaks it misses has not been measured; it is made to miss rather than to cry wolf.
 - **`communities`** groups files by how they use each other and lists those whose directory says otherwise.
 - **`smells`** looks for cycles between directories, hubs, dependencies on less stable code, and oversized directories.
 - **`bug-origins`** goes from commits that fix something to the commits that last touched the fixed lines (the SZZ method). It finds fixes by their message, so it is only as good as the messages.
@@ -530,7 +541,7 @@ A model for `none` is about calls that give nothing: `$X.clear(): none -> $X` ta
 A path is `yes`, `likely` or `possibly`. `likely` needs no guess, but something on the way can prevent it, such as a later change. `possibly` needs one: what unknown code does, which function a name means, which item is read. The core knows only that a kind of path can name a relation with the links that are guesses (`Steps::guess`); the data paths supply theirs. It is asked only about the steps of paths that are found, so the search costs the same. On the measured programs, both halves together, 14% of the `yes` are wrong, 32% of the `likely` and 42% of the `possibly` (`tests/cases/rates.txt`): an order to look at them in, not a verdict.
 
 **What a caller must have given.** Where a value sits under a name that came in as a parameter (`get(key)`), the walk notes which name it would have to be, and goes back only to callers that can have given it (`Want` in `given.rs`). The same goes for functions kept under a key: a call by a known key runs only that one. Names put together from known text (`"db" + "." + "user"`) are known too.
- The search follows the surest ways first and stops after 200,000 steps (`data_steps`), saying so and naming the limit. It comes back out of the last two calls it went into the same way (`data_calls`) and keeps four names of where a value sits, as in `a.b.c.d` (`object_names`). There is room for four of each. On the measured programs more of either finds nothing else and leaves out one false alarm at most; on a large project a third call took some rows out of a few answers.
+ The search follows the surest ways first. Each start has 200,000 steps (`data_steps`) and a whole question 2,000,000 (`data_steps_all`); a search that stops there says so and names the limit, and what it did not find is left open. Data is not followed through files that a bundler put together (`packed_line`): what goes in there is given to unknown code. It comes back out of the last two calls it went into the same way (`data_calls`) and keeps four names of where a value sits, as in `a.b.c.d` (`object_names`). There is room for four of each. On the measured programs more of either finds nothing else and leaves out one false alarm at most; on a large project a third call took some rows out of a few answers.
 
 **How often it is right** is measured by `crates/query-flow/tests/measure.rs` on 150 small programs in four languages with 551 places that data could reach. What it really reached comes from running them (`tests/truth/run.py`). The places it did not reach are near misses on purpose, so the rate of false alarms is that of hard cases, not of ordinary code. Half of the programs were never looked at while improving the analysis; `tests/cases/rates.txt` has the rates of both halves, and the test fails when they change.
 
@@ -602,7 +613,11 @@ message = "data of a request gets into a query"
 severity = "error"
 ```
 
-`$f` in the message is the thing that the query calls `f`. A path keeps its steps, which SARIF passes on to editors and code hosts. A result that rests on a guess is only a note. `rules` is made of a part for each way (`pattern-rules`, `query-rules`), so another way to write rules is another part.
+`$f` in the message is the thing that the query calls `f`. A path keeps its steps, which SARIF passes on to editors and code hosts. A result that rests on a guess is only a note, marked `possibly`; with `certain = true` the rule leaves it out. The same holds for a search that stopped at a limit: what it did not find may still be there, so `not data path …` is then possibly true, never certainly.
+
+**A budget** is a rule with `at_most`: so many are fine. `analyze budgets` counts, and in a review it compares with the version before. Only certain rows can break it.
+
+**A check of your own** is a file of rules with a question. `check_files = ["checks/dead-code.toml"]` makes each file an analysis, listed, found and explained like ours, and `[compose.problems] add = ["dead-code"]` puts it into every review. Each rule can carry code that it must find (lines ending in `// found`) and must not; `analyze NAME examples=true` runs these. Our own `resource-leaks` and `stale-abort-check` are such files and nothing else ([crates/analysis/checks/checks](../crates/analysis/checks/checks)): `analyze NAME --help` prints their queries to copy from. `rules` is made of a part for each way (`pattern-rules`, `query-rules`), so another way to write rules is another part.
 
 **Other tools take part** through SARIF, the format that linters, type checkers and scanners write: `reports = ["build/semgrep.sarif"]` in `aperture.toml` puts what they found on the changed lines into `review`. What was waved through there stays out, and a report that is missing is an error, not a clean bill.
 

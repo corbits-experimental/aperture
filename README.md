@@ -18,12 +18,14 @@ There is no setup step: the first command builds the index in `.aperture/`, and 
 | Get to know a project | `map`, `map src/engine` (within a budget of tokens), `analyze architecture` |
 | Find code | `grep`, `search`, `similar`, `pattern` (code with placeholders: `pattern '$X.unwrap()'`) |
 | Ask anything else (experimental) | `ask 'find functions f where f.exported and not tests calls+ f'`; `ask` alone prints the language on one page |
-| Follow code | `goto`, `refs`, `callers`, `callees`, `deps` |
-| Review a change | `review`, `review main`, `review --only affected-tests`, `review --only api-changes` |
-| Judge structure | `analyze layering`, `cycles`, `communities`, `smells`, `bridges`, `coupling`, `centrality`, `impact`, `complexity`, `untested`, `clones`, … |
-| Find parameters that every caller gives the same | `analyze constant-parameters` |
+| Follow code | `goto`, `refs`, `callers`, `callees`, `deps`; `deps src/server src/db` says through which names |
+| Review a change | `review`, `review main`, `review --only affected-tests`, `review --only api-changes`; [after a refactor](docs/after-a-refactor.md) |
+| See if it got better | `analyze measures`, `analyze complexity-changed`, `analyze reach-grew` |
+| Judge structure | `analyze layering`, `cycles` (and which import to cut), `communities`, `smells`, `bridges`, `coupling`, `centrality`, `impact`, `complexity`, `untested`, `clones`, … |
+| Find what is left over or left open | `analyze unused`, `constant-parameters`, `resource-leaks`, `stale-abort-check` |
+| Use measured coverage | `coverage = ["coverage/lcov.info"]` in `aperture.toml`, then `analyze untested`, `review --only unrun-changes` |
 | Ask the TypeScript compiler (`aperture trust` first) | `lang typescript any src/server`, `lang typescript type src/a.ts:3:14`, `analyze floating-promises` |
-| Hold to your own rules | `[[rule]]` in `aperture.toml`, with a `pattern` or a `query`, then `analyze rules --check` |
+| Hold to your own rules | `[[rule]]` in `aperture.toml`, with a `pattern` or a `query`, then `analyze rules --check`; `at_most = 5` turns one into a budget |
 | Take in what other tools found | `reports = ["build/semgrep.sarif"]` in `aperture.toml` puts it into `review` |
 | See what was not understood | `analyze doctor` |
 | Learn from Git | `history`, `diff`, `blame`, `backfill`, `analyze risk`, `hotspots`, `function-hotspots`, `bug-origins`, `co-change`, `trend` |
@@ -38,6 +40,6 @@ Rust, TypeScript, JavaScript, Python and Go are understood. Every reference says
 
 **As a library:** see [crates/lib](crates/lib/src/lib.rs). Without default features it needs no C++ database.
 
-**To extend it:** a plugin is any program that reads and writes JSON: [an analysis](examples/plugins/todo_count.py), [a check in every review](examples/plugins/risky_words.py) or [a risk signal](examples/plugins/late_commits.py). `[compose.…]` in `aperture.toml` chooses which checks, sections and signals a project uses; see [Everything is made of parts](docs/architecture.md#everything-is-made-of-parts). `aperture.toml` declares layers, plugins and storage, and a running server takes up changes to it; [Aperture's own](aperture.toml) is an example.
+**To extend it:** a plugin is any program that reads and writes JSON: [an analysis](examples/plugins/todo_count.py), [a check in every review](examples/plugins/risky_words.py) or [a risk signal](examples/plugins/late_commits.py). Our own reports use nothing that you cannot: [`unused` as a rule](examples/checks/dead-code.toml) and [`untested-changes` as a plugin](examples/plugins/untested_changes.py) are rebuilt from outside, and tests compare them with ours. `[compose.…]` in `aperture.toml` chooses which checks, sections and signals a project uses; see [Everything is made of parts](docs/architecture.md#everything-is-made-of-parts). `aperture.toml` declares layers, plugins and storage, and a running server takes up changes to it; [Aperture's own](aperture.toml) is an example.
 
-More: [architecture](docs/architecture.md), [plan and status](docs/build-plan.md), [proposed design for the wish list](docs/design-wishlist.md).
+More: [architecture](docs/architecture.md), [plan and status](docs/build-plan.md), [design of the wish list, and what became of it](docs/design-wishlist.md).

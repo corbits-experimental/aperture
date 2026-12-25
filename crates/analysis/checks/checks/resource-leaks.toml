@@ -93,7 +93,7 @@ query = '''
 find `$_.getReader()` r
 where not data path from r to (`$_.releaseLock()` or `$_.cancel($$$)`)
   and not r in `return $_`
-  and not (`$_.done` or `const { $$$, done, $$$ } = $_` or `const { $$$, done: $_, $$$ } = $_` or `let { $$$, done, $$$ } = $_`) in (functions g where r in g)
+  and not (`$_.done` or `const { $$$, done, $$$ } = $_` or `const { $$$, done: $_, $$$ } = $_` or `let { $$$, done, $$$ } = $_`) in (files g where r in g)
   and not (r in `$_.$_ = $_` and (`$_.releaseLock()` or `$_.cancel($$$)`) in (files t where r in t))
   and not r in (files m where m.generated or m.is_test)
 '''
@@ -109,5 +109,10 @@ export function handedOut(s: ReadableStream) { return s.getReader(); }
 export class Holds { r: any; constructor(s: ReadableStream) { this.r = s.getReader(); } close() { this.r.releaseLock(); } }
 function done(r: any) { r.releaseLock(); }
 export async function byHelper(s: ReadableStream) { const r = s.getReader(); await r.read(); done(r); }
+'''
+[[rule.example]]
+file = "whole.ts"
+code = '''
 export async function toTheEnd(s: ReadableStream) { const r = s.getReader(); for (;;) { const { done, value } = await r.read(); if (done) break; use(value); } }
+void (async () => { const r = body.getReader(); for (;;) { const { done, value } = await r.read(); if (done) break; use(value); } })();
 '''

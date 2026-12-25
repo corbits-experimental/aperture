@@ -252,7 +252,7 @@ fn run(cli: Cli) -> Result<u8, Error> {
         Cmd::Diff { from, to } => ("diff", json!({ "from": from, "to": to })),
         Cmd::Backfill { commits } => ("backfill", json!({ "commits": commits })),
         Cmd::Limits => ("limits", json!({})),
-        Cmd::Analyze { analysis: None, .. } if cli.format.is_none() && !cli.bare => ("catalogue", json!({})),
+        Cmd::Analyze { analysis: None, .. } if !cli.bare && matches!(cli.format.as_deref(), None | Some("text" | "compact")) => ("catalogue", json!({})),
         Cmd::Analyze { analysis: None, .. } => ("analyses", json!({})),
         Cmd::Analyze { analysis, help: true, .. } => ("catalogue", json!({ "name": analysis })),
         Cmd::Analyze { analysis, params, check: c, .. } => {

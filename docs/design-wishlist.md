@@ -1,6 +1,21 @@
 # Design: answering the wish list
 
-**Status: proposed, 25 December 2026. Nothing in the parts marked *build* exists yet.**
+**Status: built, 25 December 2026**, except for what the next part names. The rest of this page is the design as it was agreed on, so it says "today" of the tool before it.
+
+## What became of it
+
+| Part | Outcome |
+|---|---|
+| Names, catalogue, search, hints, `ask` in MCP | built |
+| One dependence graph, connections, cuts, budgets | built |
+| Unknown as a value, public surface, coverage | built. Against the compiler's own list of exports: 98.9 to 99.9% for TypeScript in three projects; for Rust, 73 to 99% of the names we call public are, and 88 to 100% of the public ones are found, weakest where macros make them. Coverage was checked with Node's and lcov files only, not with c8, cargo-llvm-cov or coverage.py |
+| An old version, before and after, sections of `review` | built; the limit is called `version_files` |
+| Lost behaviour | built. 94 to 99% of injected losses are found, against a gate of 85%. **The other gate is not surely met:** at most 1 warning in 100 changed functions was allowed; it is 0.8 and 0.7 on the two halves, but 1.5 on 557 further commits |
+| `resource-leaks`, `stale-abort-check` | built, off in `review`. The first versions failed on real projects: most of what they said was wrong. The rules here are those first versions; `--help` prints the present ones |
+| Compiler questions for whole folders, floating promises, constant parameters | built |
+| Slow queries, index outside the project | built |
+| Shared constants (20), casts (22) | tried, not shipped |
+| The second benchmark, in users' words | **not done.** So it is not measured whether people and agents find things sooner now. The language score holds: 9B 57% at the first try and 73% after messages, Haiku 80% |
 
 This answers the 30 wishes from the TypeScript and Rust refactor, and the question behind wish 30: how do people and agents find what is already there?
 

@@ -19,7 +19,7 @@ As of 2026-12-25.
 | M8 stack-graphs | trial done | keep as an option, do not fork |
 | M9 review and team questions (new) | done | risk scores checked on nine projects, one each in Python and Go |
 | M10 everything made of parts (new) | done | |
-| M11 the wish list (new) | wrong answers fixed; [design](design-wishlist.md) proposed | everything marked *build* there |
+| M11 the wish list (new) | done | shared constants (20) and casts (22) missed their gates and are not shipped; see [what became of it](design-wishlist.md#what-became-of-it) |
 
 **Gates.** Ladybug's FTS cannot ship with the binary, so Tantivy is the default. Ladybug recovered from `kill -9` during writes in every attempt; fresh indexes are also built in a new file and swapped in.
 

@@ -25,5 +25,7 @@ Queries that agents wrote and Aperture refused are in
   `bench.py` asks a model behind an OpenAI-style server, tells it what Aperture
   answered and lets it try again; `--answers FILE` grades queries written
   elsewhere. Tune on `dev.txt` only; of `held.txt` look at the totals.
+- `references/truth_surface*`: what a package makes public, according to the
+  compiler, `go doc`, Python itself or rustdoc.
 - `speed.py PROJECT BINARY…`: instructions, time and peak memory of builds on
   the same questions. `!!` marks an answer that differs from the first build's.
