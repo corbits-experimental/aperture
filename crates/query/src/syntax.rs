@@ -80,9 +80,9 @@ impl Problem {
 type P<T> = Result<T, Problem>;
 
 #[derive(Clone, Debug, PartialEq)]
-enum T { Word(String), Number(i64), Date(String), Text(String), Code(String), Hole(String), Sign(&'static str), End }
+pub(crate) enum T { Word(String), Number(i64), Date(String), Text(String), Code(String), Hole(String), Sign(&'static str), End }
 /// Tokens, mistakes, and signs that have another form here.
-fn lex(src: &str) -> (Vec<(T, At)>, Vec<Problem>, Vec<Problem>) {
+pub(crate) fn lex(src: &str) -> (Vec<(T, At)>, Vec<Problem>, Vec<Problem>) {
     let (mut out, mut bad, mut old) = (vec![], vec![], vec![]);
     let b = src.as_bytes();
     let mut i = 0;
@@ -103,7 +103,15 @@ fn lex(src: &str) -> (Vec<(T, At)>, Vec<Problem>, Vec<Problem>) {
                 if k == n { break Some(at + p); }
                 at += p + k;
             };
-            match end { Some(e) if src[from + n..e].trim().is_empty() => { i = e + n; bad.push(wrong(At { from, to: i }, "there is no code here")); continue } Some(e) => { i = e + n; T::Code(src[from + n..e].trim().into()) } None => { bad.push(wrong(At { from, to: from + n }, format!("the code that starts here never ends; close it with {fence}"))); break } }
+            match end { Some(e) if src[from + n..e].trim().is_empty() => { i = e + n; bad.push(wrong(At { from, to: i }, "there is no code here")); continue } Some(e) => {
+                i = e + n;
+                let code = src[from + n..e].trim();
+                // What people write for "whatever arguments", and for "whatever is in it".
+                let ours = code.replace("(...)", "($$$)").replace("($$)", "($$$)");
+                let ours = ours.strip_suffix(".*").unwrap_or(&ours);
+                if ours != code { old.push(wrong(At { from, to: i }, if code.ends_with(".*") { "leave out `.*`: what is read from it is included" } else { "any arguments are `$$$`" })); }
+                T::Code(ours.into())
+            } None => { bad.push(wrong(At { from, to: from + n }, format!("the code that starts here never ends; close it with {fence}"))); break } }
         } else if c == '"' || c == '\'' {
             let (mut s, mut at, mut done) = (String::new(), i + 1, false);
             while let Some(x) = src[at..].chars().next() {
@@ -625,7 +633,7 @@ impl Parser<'_> {
                 return self.primary();
             }
             T::Word(w) if w == "it" => {
-                if self.scope.len() > 2 || self.scope.len() > 1 && !self.scope[0].is_empty() { return Err(wrong(from, "inside ( ) `it` could mean the inner or the outer thing; use their names").or("find functions f where count(functions g where g calls f and g.lines > f.lines) > 0")); }
+                if self.scope.len() > 2 || self.scope.len() > 1 && !self.scope[0].is_empty() { return Err(wrong(from, "inside ( ) `it` could mean the inner or the outer thing; use their names, as in `count(functions g where g calls f and g.lines > f.lines) > 0`")); }
                 self.next();
                 let s = self.mine(from)?;
                 return self.dots(s);

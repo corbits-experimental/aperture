@@ -19,6 +19,7 @@ pub mod sets;
 pub mod plan;
 pub mod project_rules;
 pub mod relation;
+pub mod repair;
 pub mod rules;
 pub mod syntax;
 pub mod vocabulary;

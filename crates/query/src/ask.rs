@@ -3,6 +3,7 @@
 
 use crate::answer::{Sure, Table, World, answer, keys, named};
 use crate::check::{Checked, check};
+use crate::repair::Known;
 use crate::syntax::{Problem, parse, understand};
 use crate::vocabulary::{Renames, Setting, Shown, Supplier, history::version, suppliers, words};
 use crate::words::Words;
@@ -20,20 +21,30 @@ const PAGE: &str = include_str!("language.md");
 pub fn page(w: &Words) -> String { PAGE.replace("{WORDS}", w.help().trim_end()) }
 
 /// Read a query, or explain what is wrong with it.
-pub fn read(src: &str, w: &Words, now: i64) -> Result<Checked> {
-    let show = |v: &[Problem], src: &str| v.iter().map(|p| p.show(src)).collect::<Vec<_>>().join("\n\n");
-    let refuse = |t: String| Error::invalid(format!("this query cannot be run\n\n{t}"));
+pub fn read(src: &str, w: &Words, now: i64) -> Result<Checked> { understood(src, w, now).map_err(|(t, v)| refused(&t, &v, w, now, &|_| vec![])) }
+/// The query, or its mistakes with the text that they are in.
+fn understood(src: &str, w: &Words, now: i64) -> std::result::Result<Checked, (String, Vec<Problem>)> {
     match parse(src, w) {
-        Ok(q) => check(&q, src, w, now).map_err(|v| refuse(show(&v, src))),
-        Err(v) => {
-            // What we would write instead must hold as well; if it does not,
-            // that matters more than how it was written.
-            let ours = understand(src, w).ok().map(|q| q.0.to_string());
-            let t = match ours.and_then(|t| { let q = parse(&t, w).ok()?; Some((check(&q, &t, w, now).err()?, t)) }) { Some((v, t)) => format!("{}\n\nThe whole query, as it is written here:\n{t}", show(&v, &t)), None => show(&v, src) };
-            Err(refuse(t))
-        }
+        Ok(q) => check(&q, src, w, now).map_err(|v| (src.to_string(), v)),
+        // What we would write instead must hold as well; if it does not, that
+        // matters more than how it was written.
+        Err(v) => Err(understand(src, w).ok().map(|q| q.0.to_string()).and_then(|t| { let q = parse(&t, w).ok()?; Some((check(&q, &t, w, now).err()?, t)) }).map_or_else(|| (src.to_string(), v), |(v, t)| (t, v))),
     }
 }
+fn refused(t: &str, v: &[Problem], w: &Words, now: i64, known: Known) -> Error { Error::invalid(format!("this query cannot be run\n\n{}", mended(v, t, w, now, known))) }
+/// The mistakes, and the query without them if that can be told.
+fn mended(v: &[Problem], src: &str, w: &Words, now: i64, known: Known) -> String {
+    let show = |v: &[Problem]| v.iter().map(|p| p.show(src)).collect::<Vec<_>>().join("\n\n");
+    let whole = |p: &Problem| p.instead.as_ref().is_some_and(|i| i.starts_with("find ") || i.starts_with("define "));
+    let fixed = v.first().and_then(|p| crate::repair::mend(src, p, w, now, known));
+    match fixed {
+        // All mistakes are gone from it, so that it stands once, at the end.
+        Some(t) => format!("{}\n\n{MENDED}\n{t}", show(&v.iter().map(|p| Problem { instead: p.instead.clone().filter(|_| !whole(p)), say: p.say.split("; there are ").next().unwrap_or(&p.say).into(), at: p.at }).collect::<Vec<_>>())),
+        None => show(v),
+    }
+}
+/// Stands before a query that was corrected.
+const MENDED: &str = "If this is what you mean, run it:";
 /// Whoever asks in plain words is told which ready-made answer may be meant: an
 /// error of syntax would send them the wrong way.
 fn plain(cx: &AnalysisContext, src: &str) -> Option<Error> {
@@ -50,7 +61,7 @@ fn made_up(cx: &AnalysisContext, src: &str, w: &Words, e: Error) -> Error {
     let bare: String = src.chars().map(|c| match open { Some(o) => { if c == o { open = None; } ' ' } None if matches!(c, '"' | '`') => { open = Some(c); ' ' } None => c }).collect();
     let asked: Vec<&str> = bare.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|x| x.len() > 3 && !w.is_word(x) && !w.since.iter().any(|s| s.word.split(['|', ' ']).any(|y| y == *x)) && *x != "since" && !crate::syntax::GRAMMAR.contains(x)).collect();
     let all: Vec<_> = cx.analyses.iter().map(|a| a.manifest()).filter(|m| m.id != cx.id).collect();
-    match aperture_module_api::catalogue::commands(&all, &asked.join(" ")) { Some(t) if !asked.is_empty() => Error::invalid(format!("{e}\n\nReady-made answers near it:\n{t}")), _ => e }
+    match aperture_module_api::catalogue::commands(&all, &asked.join(" ")) { Some(t) if !asked.is_empty() && !e.to_string().contains(MENDED) => Error::invalid(format!("{e}\n\nReady-made answers near it:\n{t}")), _ => e }
 }
 fn now() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) }
 
@@ -81,11 +92,21 @@ impl Ask {
     fn answer_here(&self, cx: &AnalysisContext, src: &str, limit: usize, commits: usize, places: bool) -> Result<Table> {
         let now = now();
         let w = Words { limits: cx.config.limits.clone(), ..words(&self.suppliers) };
-        let q = read(src, &w, now).map_err(|e| plain(cx, src).unwrap_or_else(|| made_up(cx, src, &w, e)))?;
+        let w = Arc::new(w);
+        let q = match understood(src, &w, now) {
+            Ok(q) => q,
+            Err((t, v)) => {
+                if let Some(e) = plain(cx, src) { return Err(e); }
+                // What is given back should run, so the project has to know the names in it.
+                let (t2, v2, w2) = (t.clone(), v.clone(), w.clone());
+                let e = self.at(cx, None, None, commits, now, move |there| Ok(refused(&t2, &v2, &w2, now, &|q| named(q, there).unwrap_or_default()))).unwrap_or_else(|_| refused(&t, &v, &w, now, &|_| vec![]));
+                return Err(made_up(cx, src, &w, e));
+            }
+        };
         if q.at.is_some() && q.gone.is_some() { return Err(Error::invalid("`gone since` compares with the project as it is now, so it cannot stand with `at`")); }
-        let known = { let (q, src) = (q.clone(), src.to_string()); move |w: &dyn World| -> Result<()> {
-            let bad = named(&q, w)?;
-            if bad.is_empty() { Ok(()) } else { Err(Error::invalid(format!("this query cannot be run\n\n{}", bad.iter().map(|p| p.show(&src)).collect::<Vec<_>>().join("\n\n")))) }
+        let known = { let (q, src, w) = (q.clone(), src.to_string(), w.clone()); move |there: &dyn World| -> Result<()> {
+            let bad = named(&q, there)?;
+            if bad.is_empty() { Ok(()) } else { Err(refused(&src, &bad, &w, now, &|q| named(q, there).unwrap_or_default())) }
         } };
         let (a, b) = (q.clone(), q.clone());
         let since = q.new.clone().or(q.gone.clone());

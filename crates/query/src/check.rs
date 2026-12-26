@@ -531,7 +531,7 @@ impl Check<'_> {
                     // `c.name = "JSON.parse"` would quietly find nothing.
                     if word == "name" && s.contains('.') && t.iter().all(|t| matches!(*t, "call" | "function" | "type")) {
                         let e = wrong(y.at, "a name has no dot; what stands before it is not part of the name");
-                        return Err(if t.iter().all(|t| *t == "call") { e.or(format!("find `{s}($$$)` x")) } else { e.or(format!("{}.qname = \"{s}\"", m.text(x.at).trim_end_matches(".name"))) });
+                        return Err(if t.iter().all(|t| *t == "call") { wrong(y.at, format!("a name has no dot; look for the code instead of a call: find `{s}($$$)` {}", m.text(x.at).trim_end_matches(".name"))) } else { e.or(format!("{}.qname = \"{s}\"", m.text(x.at).trim_end_matches(".name"))) });
                     }
                     if sort == Sort::Choice {
                         let with = |s: &Source| s.with.iter().map(|(c, v)| (*c, Test::Is(v.clone()))).collect::<Vec<_>>();
