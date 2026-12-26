@@ -110,7 +110,7 @@ impl<'a> View<'a> {
 
 /// Other ways to write a query, for one kind of mistake.
 type Rule = fn(&View) -> Vec<String>;
-const RULES: &[Rule] = &[kind_in_quotes, code_as_condition, ends, other_name, lifted, suggested, quoted, exists, set, early_end, code, so_long_ago, reachable, truth, elsewhere, parameters, end_of_path, changed_ones, function_like, counted, count_again, by_count, then_not_now, not_later, inner_find, many_steps, other_file, contains, named_code, taken_name, owns, uses, by_name, same_place, some];
+const RULES: &[Rule] = &[kind_in_quotes, code_as_condition, ends, other_name, lifted, suggested, quoted, exists, set, early_end, code, so_long_ago, reachable, truth, elsewhere, parameters, end_of_path, changed_ones, function_like, counted, count_again, by_count, then_not_now, not_later, inner_find, many_steps, other_file, contains, named_code, taken_name, owns, uses, by_name, same_place, some, one_too_many];
 
 /// What the message says to write there.
 fn suggested(v: &View) -> Vec<String> {
@@ -340,7 +340,8 @@ fn contains(v: &View) -> Vec<String> {
 /// `find calls c where c matches `code` and …`: the code is what is looked for.
 fn code_as_condition(v: &View) -> Vec<String> {
     // `c.name = "JSON.parse"`
-    if v.at(0) == "find" && v.kind(1) == Some("calls") && v.at(3) == "where" && v.at(4) == v.at(2) && v.at(5) == "." && v.at(6) == "name" && v.at(7) == "=" && let Some((T::Text(s), _)) = v.t.get(8) {
+    if v.at(0) == "find" && v.kind(1) == Some("calls") && v.at(3) == "where" && v.at(4) == v.at(2) && v.at(5) == "." && v.is(6, &["name", "text"]) && v.is(7, &["=", "like"]) && let Some((T::Text(s), _)) = v.t.get(8)
+        && let s = s.trim_matches('*') && s.contains('.') && s.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$')) {
         let and = v.at(9) == "and";
         return vec![v.put(1, 9 + usize::from(and), &format!("`{s}($$$)` {}{}", v.at(2), if and { " where" } else { "" }))];
     }
@@ -403,3 +404,7 @@ fn same_place(v: &View) -> Vec<String> {
 fn some(v: &View) -> Vec<String> { if v.p.say.contains("a comparison") && v.before(v.i, 1) == ")" { vec![v.put(v.i, v.i, " > 0")] } else { vec![] } }
 /// Letters and digits only.
 fn plain(s: &str) -> String { s.chars().filter(|c| c.is_alphanumeric()).collect() }
+/// `f in (functions g where …) calls f`: the set does it, and `f` is not in it.
+fn one_too_many(v: &View) -> Vec<String> {
+    (1..v.t.len()).filter(|i| v.at(*i) == "in" && v.word(i - 1) && v.before(*i, 2) != "." && v.at(i + 1) == "(").filter_map(|i| { let c = v.closes(i + 1)?; v.verb(c + 1).then(|| v.put(i - 1, i + 1, "")) }).collect()
+}

@@ -111,7 +111,15 @@ pub(crate) fn lex(src: &str) -> (Vec<(T, At)>, Vec<Problem>, Vec<Problem>) {
                 let ours = ours.strip_suffix(".*").unwrap_or(&ours);
                 if ours != code { old.push(wrong(At { from, to: i }, if code.ends_with(".*") { "leave out `.*`: what is read from it is included" } else { "any arguments are `$$$`" })); }
                 T::Code(ours.into())
-            } None => { bad.push(wrong(At { from, to: from + n }, format!("the code that starts here never ends; close it with {fence}"))); break } }
+            } None if src[from + n..].trim().is_empty() && from > 0 => { old.push(wrong(At { from, to: from + n }, "a backtick too many: no code starts here")); break }
+            // "`x.close()``", as at the end of an example in a text.
+            None if src.trim_end().ends_with("``") && !src[from + n..].trim_end().trim_end_matches('`').contains('`') => {
+                old.push(wrong(At { from, to: src.trim_end().len() }, format!("the code ends with {fence}, as it starts")));
+                i = src.len();
+                T::Code(src[from + n..].trim_end().trim_end_matches('`').trim().into())
+            }
+            None => { bad.push(wrong(At { from, to: from + n }, format!("the code that starts here never ends; close it with {fence}"))); break }
+            }
         } else if c == '"' || c == '\'' {
             let (mut s, mut at, mut done) = (String::new(), i + 1, false);
             while let Some(x) = src[at..].chars().next() {

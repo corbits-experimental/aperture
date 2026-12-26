@@ -102,10 +102,10 @@ Run `aperture analyze NAME`:
 | How many per group | `find commits c where c.is_fix and c.date > "90 days ago" and c touches "src/api" group by c.author sort by count show c.author, count` |
 | Counts, most first: write the count again to sort by it or show it | `find files f sort by count(commits c where c touches f) show f, count(commits c where c touches f)` |
 | Pairs | `find functions f, g where f.name = g.name and f.path < g.path` |
-| Where a value ends up, unless it goes through something | ``find data path from `req.body` to `run($$$)` avoiding `clean($$$)` `` |
+| Where a value ends up, unless it goes through something | ``find data path from `req.body` to `run($$$)` avoiding `clean($$$)` show path`` |
 | The same, only in new functions: name the end of the path | ``find data path from `req.body` to `run($$$)` x where x.function added since "main"`` |
 | What calls into code of a form | ``find functions f where f calls+ (functions g where `run($$$)` in g)`` |
-| What may never be closed | ``find `$H = open($$$)` x where execution path from x to exit avoiding `$H.close()` `` |
+| What may never be closed | ``find `$H = open($$$)` x where execution path from x to exit avoiding `$H.close()` show x`` |
 
 - Kinds: `functions`, `types`, `files`, `directories`, `symbols`, `anything`, `comments`, `tests`, `parameters`, `calls`, `loops`, `tries`, `branches`, `commits`, `people`.
 - Verbs: `calls`, `uses`, `imports` (files and directories), `implements` (types), `touches` (commits and people). They have no dot. `+` means through any number of steps. "None" is `nothing calls f`, or `not` before the whole condition: `not x in tries`.
