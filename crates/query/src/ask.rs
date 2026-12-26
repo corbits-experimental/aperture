@@ -147,6 +147,13 @@ impl Ask {
         self.at(cx, q.at.as_deref(), None, commits, now, move |w| { known(w)?; answer(&b, w, then.as_ref(), limit, places) }).map(|t| Table { since, ..t })
     }
 }
+/// Pairs of which each is there both ways round: seldom what was asked for.
+fn both_ways(columns: &[String], rows: &[Vec<Value>]) -> Option<String> {
+    let [a, b, ..] = columns else { return None };
+    let all: std::collections::HashSet<(String, String)> = rows.iter().map(|r| (r[0].to_string(), r[1].to_string())).collect();
+    let name = |c: &str| !c.is_empty() && c.chars().all(|c| c.is_alphanumeric() || c == '_');
+    (!all.is_empty() && name(a) && name(b) && all.iter().all(|(x, y)| x != y && all.contains(&(y.clone(), x.clone())))).then(|| format!("Each pair is here twice, once each way round. For each pair once, add `and {a}.path < {b}.path`."))
+}
 pub(crate) const SECONDS: Limit = Limit::new("query_seconds", 0, "Seconds that one query may take, also as part of a report; 0 is no limit.").within(0, 1_000_000);
 /// Stack for one level of a query, more than a build without optimization takes.
 const LEVEL: usize = 160 << 10;
@@ -169,6 +176,7 @@ impl Analysis for Ask {
         let (mut columns, mut rows) = (t.columns, t.rows);
         let ranges = rows.iter().flatten().any(|v| matches!(v, Value::Array(a) if a.len() == 2 && a.iter().all(Value::is_number)));
         for v in rows.iter_mut().flatten() { *v = match v.take() { Value::Array(a) if a.len() == 2 && a.iter().all(Value::is_number) => json!(format!("{} to {}", a[0], a[1])), Value::Array(a) => json!(a.iter().map(|x| x.as_str().map_or(x.to_string(), str::to_string)).collect::<Vec<_>>().join(", ")), v => v }; }
+        let twice = both_ways(&columns, &rows);
         if unsure > 0 { columns.push("certain".into()); for (r, s) in rows.iter_mut().zip(&t.sure) { r.push(json!(s.word())); } }
         let n = rows.len();
         let mut r = Report::new("Answer", Shape::Table { columns, rows });
@@ -176,6 +184,7 @@ impl Analysis for Ask {
         if n == 0 { r = r.note("Nothing matches."); }
         if unsure > 0 { r = r.note(format!("{unsure} of these {n} rows rest on something that could not be told for certain.")); }
         for n in t.notes { r = r.note(n); }
+        if let Some(p) = twice { r = r.note(p); }
         if ranges { r = r.note("`2 to 5` means: certainly 2, possibly up to 5."); }
         if n > 0 && let Some(rev) = &since { r = r.next("changed-symbols", &[("from", rev)], "shows what was moved, renamed or edited"); }
         if cx.params.bool("explain") { for s in &t.steps { r = r.note(format!("{}{} → {}{} ({:.1} ms)", "  ".repeat(s.depth), s.label, s.yes, if s.may > s.yes { format!(" to {}", s.may) } else { String::new() }, s.time.as_secs_f64() * 1000.0)); } }

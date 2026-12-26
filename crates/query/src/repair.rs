@@ -110,7 +110,7 @@ impl<'a> View<'a> {
 
 /// Other ways to write a query, for one kind of mistake.
 type Rule = fn(&View) -> Vec<String>;
-const RULES: &[Rule] = &[kind_in_quotes, code_as_condition, ends, other_name, lifted, suggested, quoted, exists, set, early_end, code, so_long_ago, reachable, truth, elsewhere, parameters, end_of_path, changed_ones, function_like, counted, count_again, by_count, then_not_now, not_later, inner_find, many_steps, other_file, contains, named_code, taken_name, owns, uses, by_name, same_place, some, one_too_many, avoided, any_name];
+const RULES: &[Rule] = &[kind_in_quotes, code_as_condition, ends, other_name, lifted, suggested, quoted, exists, set, early_end, code, so_long_ago, reachable, truth, elsewhere, parameters, end_of_path, changed_ones, function_like, counted, count_again, by_count, then_not_now, not_later, inner_find, many_steps, other_file, contains, named_code, taken_name, owns, uses, by_name, same_place, some, one_too_many, avoided, any_name, to_any];
 
 /// What the message says to write there.
 fn suggested(v: &View) -> Vec<String> {
@@ -438,4 +438,14 @@ fn any_name(v: &View) -> Vec<String> {
         t.replace_range(at.from..at.to, &code);
     }
     if t == v.src { vec![] } else { vec![t] }
+}
+/// `find call path from "main" to "x" where x in "src"`: not a path to one
+/// thing, but all that can be got to.
+fn to_any(v: &View) -> Vec<String> {
+    if v.at(0) != "find" || v.at(1) != "call" || v.at(2) != "path" || v.at(3) != "from" { return vec![]; }
+    let Some(to) = (4..v.t.len()).find(|i| v.at(*i) == "to") else { return vec![] };
+    let x = v.at(to + 1).trim_matches('"');
+    if v.at(to + 2) != "where" || !(to + 3..v.t.len()).any(|i| v.at(i) == x) { return vec![]; }
+    let e = v.end(to + 3);
+    vec![format!("find functions {x} where {} calls+ {x} and {} {}", v.text(4, to), v.text(to + 3, e), v.text(e, v.t.len() - 1))]
 }

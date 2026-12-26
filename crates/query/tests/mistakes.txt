@@ -899,3 +899,12 @@ find `send(...)` x where x in loops
 If this is what you mean, run it:
 find `send($$$)` x
 where x in loops
+
+
+find call path from "main" to "x" where x in "src/db" show x
+---
+find call path from "main" to "x" where x in "src/db" show x
+                                        ^ nothing can be said with `x` here
+
+If this is what you mean, run it:
+find functions x where "main" calls+ x and x in "src/db" show x

@@ -114,7 +114,7 @@ Run `aperture analyze NAME`:
 - Names, paths, dates and branches go in double quotes, code in backticks, the whole query in single quotes. In code, `$$$` is any arguments and `$X` any one part.
 - Text is compared with `=` or `like "*part*"`. Mixing `and` with `or` needs parentheses.
 
-If your query is unlike all of these, run `aperture ask` alone first: it prints the whole language with every property. If a query is refused, the message says what to write.
+**Unless your question is one of these, do not write the query yet.** First run `aperture ask "QUESTION IN PLAIN WORDS"`: it prints the nearest queries that work. Then put your own names, code and conditions into the best of them and run that. `aperture ask` alone prints the whole language with every property. If a query is refused, the message says what to write; do not send the same one again.
 
 ## The answer
 

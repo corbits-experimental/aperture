@@ -32,6 +32,15 @@ fn project() -> &'static Shop {
 }
 fn asked(q: &str) -> Result<Report> { project().ap.analyze("ask", serde_json::json!({ "query": q }).as_object().unwrap()) }
 /// Rows as the file above writes them.
+/// In plain words one gets queries to go by; pairs that stand there twice are said to.
+#[test]
+fn plain_words_and_pairs() {
+    let r = serde_json::to_string(&asked("who calls something, through other functions").unwrap()).unwrap();
+    assert!(r.contains("Queries to go by") && r.contains("calls+"), "{r}");
+    let twice = "find functions f, g where f.name = g.name and f != g";
+    assert!(serde_json::to_string(&asked(twice).unwrap()).unwrap().contains("Each pair is here twice"));
+    assert!(!serde_json::to_string(&asked(&format!("{twice} and f.path < g.path")).unwrap()).unwrap().contains("Each pair is here twice"));
+}
 fn rows(q: &str) -> Vec<String> {
     let r = match asked(q) { Ok(r) => r, Err(e) => return vec![format!("! {e}")] };
     let Shape::Table { columns, rows } = r.shape else { panic!() };
