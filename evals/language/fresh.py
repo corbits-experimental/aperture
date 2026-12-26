@@ -25,22 +25,33 @@ def write(t):
     return claude('opus', 'You are a developer who asks a colleague questions about a codebase.', f'{about}\n\nWrite {o.count // len(topics)} questions about this codebase, on: {t}.\nEach must have one definite answer, which is a list of things (functions, files, places, commits, people…) that can be worked out from the code and its git history. What can be known is: {known}. A third should be easy and two thirds need thought. Name real things from above, and word them as people do. Do not repeat a kind of question. One question per line, nothing else.')
 page = sh(o.bin, 'ask')
 def solve(model, q):
+    """The query and its answer, or why there is none."""
     talk = f'Question: {q}'
     for _ in range(4):
-        t = claude(model, 'You write queries in the language that this page describes. Answer with one query in a code block. If the language cannot answer the question exactly, answer IMPOSSIBLE.\n\n' + page, talk)
-        if 'IMPOSSIBLE' in t: return None
+        t = claude(model, 'You write queries in the language that this page describes. Answer with one query in a code block. If the language cannot answer the question exactly, answer IMPOSSIBLE and say in one line what is missing.\n\n' + page, talk)
+        if 'IMPOSSIBLE' in t: return None, 'impossible: ' + ' '.join(t.split())[:300]
         x = g['query'](t); d, e = g['ask'](x)
-        if d is not None: return (x, d) if d['rows'] else None
+        if d is not None: return (x, d), '' if d['rows'] else 'nothing found: ' + ' '.join(x.split())
         talk += f'\n\nYou answered:\n{x}\n\nAperture said:\n{e}\n\nWrite the whole query again.'
+    return None, 'refused: ' + ' '.join(x.split())
 def one(q):
+    """Two of three have to agree."""
     try:
-        x = solve('opus', q); y = x and solve('sonnet', q)
-        return (q, x[0]) if y and g['same'](y[1], x[1], x[0]) else None
-    except Exception: return None
+        got, why = [], []
+        for m in ('opus', 'sonnet', 'opus'):
+            x, w = solve(m, q); why.append(w)
+            if x and not w:
+                if any(g['same'](x[1], y[1], y[0]) for y in got): return q, x[0], None
+                got.append(x)
+            if len(why) == 2 and not got: break
+        return q, None, [w for w in why if w] + ['answered: ' + ' '.join(x[0].split()) for x in got]
+    except Exception as e: return q, None, ['error: ' + repr(e)[:200]]
 if __name__ == '__main__':
     with ThreadPoolExecutor(8) as ex:
         asked = list(dict.fromkeys(re.sub(r'^[-*\d. ]+', '', l).strip() for t in ex.map(write, topics) for l in t.split('\n') if l.strip().endswith(('?', '.'))))
-        kept = [x for x in ex.map(one, asked) if x]
+        all = list(ex.map(one, asked))
+    kept = [x[:2] for x in all if x[1]]
+    open(o.out + '-lost.txt', 'w').write(''.join(f'@ {q}\n' + ''.join(f'  {w}\n' for w in why) for q, x, why in all if not x))
     kept.sort(key=lambda x: hashlib.sha256(x[0].encode()).hexdigest())
     for name, part in (('dev', kept[::2]), ('held', kept[1::2])):
         open(f'{o.out}-{name}.txt', 'w').write(f'Written by fresh.py about another project; see there.\n' + ''.join(f'\n@ {q}\n{r}\n' for q, r in part))
