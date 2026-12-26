@@ -95,10 +95,11 @@ Run `aperture analyze NAME`:
 | What in a directory reaches `query`, untested | `find functions f where f in "src/api" and f calls+ "query" and not tests calls+ f` |
 | What has many callers | `find functions f where count(functions g where g calls f) >= 10` |
 | Types of an interface that nothing uses | `find types t where t implements "Store" and nothing uses t` |
-| Places in the code, by an example of it | ``find `eval($$$)` x where x in loops and not x.is_test`` |
+| What nothing in another file calls | `find functions f where not (functions g where g.file != f.file) calls f` |
+| Places in the code, by an example of it | ``find `crypto.sign($$$)` x where x in loops and not x.is_test`` |
 | Comments that say something | `find comments c where c.text like "*HACK*" and c in "src"` |
 | What has grown since a branch | `find functions f where f changed since "main" and f.lines at "main" < 50 and f.lines >= 50` |
-| How many per group | `find commits c where c.is_fix and c touches "src/api" group by c.author sort by count show c.author, count` |
+| How many per group | `find commits c where c.is_fix and c.date > "90 days ago" and c touches "src/api" group by c.author sort by count show c.author, count` |
 | Counts, most first: write the count again to sort by it or show it | `find files f sort by count(commits c where c touches f) show f, count(commits c where c touches f)` |
 | Pairs | `find functions f, g where f.name = g.name and f.path < g.path` |
 | Where a value ends up, unless it goes through something | ``find data path from `req.body` to `run($$$)` avoiding `clean($$$)` `` |
@@ -109,6 +110,7 @@ Run `aperture analyze NAME`:
 - Kinds: `functions`, `types`, `files`, `directories`, `symbols`, `anything`, `comments`, `tests`, `parameters`, `calls`, `loops`, `tries`, `branches`, `commits`, `people`.
 - Verbs: `calls`, `uses`, `imports` (files and directories), `implements` (types), `touches` (commits and people). They have no dot. `+` means through any number of steps. "None" is `nothing calls f`, or `not` before the whole condition: `not x in tries`.
 - Order: `find`, `where`, `group by`, `sort by` (greatest first), `limit`, `show`. At the end, `new since "main"` keeps only results that were not there then, and `gone since "main"` gives those that no longer are.
+- A kind with a condition is a set, in ( ), and can stand wherever a name can: `x in (functions f where …)`, `(functions g where …) calls f`. There is no `exists` or `any`.
 - Names, paths, dates and branches go in double quotes, code in backticks, the whole query in single quotes. In code, `$$$` is any arguments and `$X` any one part.
 - Text is compared with `=` or `like "*part*"`. Mixing `and` with `or` needs parentheses.
 

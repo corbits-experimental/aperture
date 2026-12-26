@@ -70,6 +70,8 @@ def one(c):
         t = written[cases.index(c)] if written else model(talk); x = query(t)
         if o.skill and not x: # `aperture ask` alone: reading is no try
             log.append('(read the page)'); talk += [{'role': 'assistant', 'content': t}, {'role': 'user', 'content': page}]; t = model(talk); x = query(t)
+        if o.skill and re.match(r'aperture (?!ask)', x): # which may well be the better answer, but is not what is tried here
+            log.append(x); talk += [{'role': 'assistant', 'content': t}, {'role': 'user', 'content': 'Only `aperture ask` can be run here. Write a query.'}]; t = model(talk); x = query(t)
         got, e = ask(x); log += [x, e]
         if got is not None: return q, (n + 1 if same(got, want, ref) else 'other rows'), log + ([] if same(got, want, ref) else ['want ' + ref, f"{len(rows(got))} rows, not {len(rows(want))}"])
         talk += [{'role': 'assistant', 'content': t}, {'role': 'user', 'content': e + '\n\nWrite the whole query again.'}]

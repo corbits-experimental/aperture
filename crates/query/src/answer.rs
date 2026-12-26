@@ -70,7 +70,7 @@ pub fn named(q: &Checked, w: &dyn World) -> Result<Vec<Problem>> {
         let p = wrong(n.at, format!("the project has no {} \"{name}\"", if path { "file or directory" } else { "function, type or other symbol" }));
         // The end of a path is what people remember.
         let tail = all.iter().find(|p| path && p.ends_with(&format!("/{name}"))).map(String::as_str);
-        out.push(match tail.or_else(|| nearest(name.trim_end_matches('/'), all.iter().map(String::as_str))) { Some(n) => p.or(format!("\"{n}\"")), None if !path && !name.contains('*') => p.or(format!("`{name}($$$)` finds calls of what is not part of the project")), None => p });
+        out.push(match tail.or_else(|| nearest(name.trim_end_matches('/'), all.iter().map(String::as_str))) { _ if !path && name.contains(['(', '$']) => wrong(n.at, "code stands in backticks, and a function that has it is a set").or(format!("(functions g where `{name}` in g)")), Some(n) => p.or(format!("\"{n}\"")), None if !path && !name.contains('*') => p.or(format!("`{name}($$$)` finds calls of what is not part of the project")), None => p });
     }
     Ok(out)
 }

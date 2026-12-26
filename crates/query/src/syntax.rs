@@ -393,6 +393,8 @@ impl Parser<'_> {
             }
             _ if self.starts_clause() || self.is("define") => Ok(()),
             T::Word(x) if matches!(x.as_str(), "and" | "or" | "except") => Err(wrong(self.here(), format!("`{x}` cannot follow here"))),
+            // `c in functions f where …`
+            T::Word(n) if !GRAMMAR.contains(&n.as_str()) && self.w.kind(self.text(self.last())).is_some() => { let e = wrong(self.here(), "a set with a condition stands in ( )"); Err(e.or(format!("({} {n} where …)", self.text(self.last())))) }
             _ => Err(self.expected("the next clause")),
         }
     }
@@ -564,6 +566,7 @@ impl Parser<'_> {
         let at = from.to(self.last());
         if self.text(at).split_whitespace().ne([along.word(), "path"]) { self.old(at, format!("the words are `{} path`", along.word())); }
         let a = if self.eat("from") { self.place()? } else if self.is("to") { self.mine(at)? } else { return Err(self.expected("`from`, and where the path starts")) };
+        if self.peek() == &T::Sign(".") { return Err(wrong(self.here(), "a path starts at a thing, and not at something said of it; the beginning of its function is `entry`").or(format!("{} path from entry to …", along.word()))); }
         if !self.eat("to") { return Err(self.expected("`to`, and where the path ends")); }
         Ok((along, a, self.place()?))
     }
@@ -588,6 +591,8 @@ impl Parser<'_> {
                 let mut s = self.narrowed()?;
                 if !self.sign(")") {
                     if matches!(self.peek(), T::Word(w) if w == "and" || w == "or") { return Err(wrong(self.here(), "this cannot be joined here; put the part before it in ( )")); }
+                    // `(functions g where not g.is_test calls f)`
+                    if self.w.verb(&self.words()).is_some() { let set = &self.src[from.from..self.last().to]; return Err(wrong(self.here(), "the ( ) of a set end before the verb").or(format!("{set}) {} …", self.text(self.here())))); }
                     return Err(self.expected("`)`"));
                 }
                 let whole = from.to(self.last());
@@ -644,6 +649,8 @@ impl Parser<'_> {
                         if let Some(was) = self.noun(&w) { self.next(); let of = self.me(from)?; return self.related(from, &w, was, false, of); }
                         if GRAMMAR.contains(&w.as_str()) { return Err(self.expected("a set, such as `functions`")); }
                         if matches!(w.as_str(), "code" | "statements" | "expressions") { return Err(wrong(from, "code is written as an example, in backticks").or("find `JSON.parse($$$)` x")); }
+                        if w == "now" { return Err(wrong(from, "a time that is so long ago is text").or("\"90 days ago\"")); }
+                        if matches!(self.after(1), T::Sign(".")) && matches!(self.after(2), T::Word(p) if p == "parameters") { return Err(wrong(from, format!("nothing is called `{w}` here; say which parameters")).or("(parameters p where p.function.exported)")); }
                         let e = wrong(from, format!("nothing is called `{w}`"));
                         return Err(match nearest(&w, self.w.kinds.iter().flat_map(|k| k.word.split('|')).chain(self.names.iter().map(String::as_str))) { Some(n) => e.or(n), None => { let mut all: Vec<&str> = vec![]; for k in &self.w.kinds { let k = proper(k.word); if !all.contains(&k) { all.push(k); } } wrong(from, format!("nothing is called `{w}`; there are {}", all.join(", "))).or(format!("\"{w}\" for a symbol or file of this name")) } });
                     }
@@ -789,6 +796,7 @@ impl Parser<'_> {
         let at = self.here();
         if matches!(self.after(1), T::Sign(".")) && self.w.kind(w).is_none() { return wrong(at, format!("nothing is called `{w}` here; name it where you say what it is")).or(format!("(functions {w} where {w}.… )").replace(" )", ")")); }
         if let Some((_, why)) = self.w.later.iter().find(|l| l.0 == w) { return wrong(at, format!("`{w}` is not available yet: {why}")); }
+        if w == "exists" { return wrong(at, "that there is one is said with a verb, or with a count").or("(functions g where …) calls f   or   count(functions g where …) > 0"); }
         let e = wrong(at, format!("nothing can be said with `{w}` here"));
         match nearest(w, self.w.props.iter().flat_map(|p| p.word.split('|')).chain(self.w.verbs.iter().flat_map(|p| p.word.split('|')))) {
             Some(n) => e.or(n),

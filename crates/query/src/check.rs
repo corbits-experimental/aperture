@@ -528,6 +528,11 @@ impl Check<'_> {
                 (ExprX::Text(s), Sort::Date) => Val::Int(moment(s, m.now).ok_or_else(|| wrong(y.at, "this is not a date").or("\"2026-01-31\"   or   \"90 days ago\""))?),
                 (ExprX::Text(s), Sort::Text | Sort::Path | Sort::Choice) => {
                     if s.contains('*') && matches!(op, Op::Eq | Op::Ne) { return Err(wrong(y.at, "`=` takes text as it is").or(format!("{}{} like \"{s}\"", if op == Op::Ne { "not " } else { "" }, m.text(x.at)))); }
+                    // `c.name = "JSON.parse"` would quietly find nothing.
+                    if word == "name" && s.contains('.') && t.iter().all(|t| matches!(*t, "call" | "function" | "type")) {
+                        let e = wrong(y.at, "a name has no dot; what stands before it is not part of the name");
+                        return Err(if t.iter().all(|t| *t == "call") { e.or(format!("find `{s}($$$)` x")) } else { e.or(format!("{}.qname = \"{s}\"", m.text(x.at).trim_end_matches(".name"))) });
+                    }
                     if sort == Sort::Choice {
                         let with = |s: &Source| s.with.iter().map(|(c, v)| (*c, Test::Is(v.clone()))).collect::<Vec<_>>();
                         let one = |f: &Source| Set::from(&f.rel, with(f).into_iter().chain([(f.col, Test::Is(Val::text(s)))]).collect(), f.key);
