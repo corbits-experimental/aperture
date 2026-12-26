@@ -1,4 +1,4 @@
-# Aperture
+# <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/aperture-dark.png"><img alt="Aperture" src="docs/assets/aperture-light.png" width="100%"></picture>
 
 ## ⚠️ WARNING: Here be dragons 🐉
 This is a highly volatile and unstable codebase that's still being molded. It already yielded great results and you're welcome to use it, but expect breaking changes often. Also, the prose is still generative, and while it has been deslopped, it might still read weird or be confusing. 
