@@ -58,6 +58,15 @@ pub fn named(q: &Checked, w: &dyn World) -> Result<Vec<Problem>> {
         if let Some(of) = &n.of {
             if w.known(of).contains(&name.as_str()) { continue; }
             all.retain(|v| !v.is_empty());
+            // Part of a name is what people know: `"Ada"` of `"Ada L."`.
+            let small = name.to_lowercase();
+            let like: Vec<&String> = all.iter().filter(|v| v.to_lowercase().contains(&small)).collect();
+            if let [one] = like[..] { out.push(wrong(n.at, format!("no `{of}` is \"{name}\"")).or(format!("\"{one}\""))); continue; }
+            if !like.is_empty() && all.len() > 12 {
+                let more = like.len().saturating_sub(5);
+                out.push(wrong(n.at, format!("no `{of}` is \"{name}\"; it is part of {}{}", like.iter().take(5).map(|v| format!("\"{v}\"")).collect::<Vec<_>>().join(", "), if more > 0 { format!(" and {more} more") } else { String::new() })));
+                continue;
+            }
             let p = wrong(n.at, format!("no `{of}` is \"{name}\"{}", if all.len() <= 12 { format!("; there is {}", all.join(", ")) } else { String::new() }));
             out.push(match nearest(name, all.iter().map(String::as_str)) { Some(n) => p.or(format!("\"{n}\"")), None => p });
             continue;

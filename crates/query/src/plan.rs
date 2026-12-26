@@ -23,7 +23,7 @@ impl Op {
 /// A condition on one column.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Test { Is(Val), Than(Op, Val), /// In this directory, or this very file; empty means anywhere.
-    Under(String), /// `*` is any text; in a path, any but `/`, for which there is `**`.
+    Under(String), /// `*` is any text; with `path`, any but `/`, for which there is `**`.
     Like { glob: String, path: bool } }
 impl Test {
     pub fn not(v: Val) -> Test { Test::Than(Op::Ne, v) }

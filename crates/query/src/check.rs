@@ -89,7 +89,11 @@ pub fn check(q: &Query, src: &str, w: &Words, now: i64) -> Result<Checked, Vec<P
     if grouped {
         // In a group there are many things, so only what they share can be shown.
         for e in q.show.iter().chain(q.sort.iter().map(|s| &s.0)) {
-            if matches!(e.x, ExprX::Prop { .. } | ExprX::Set(_)) && !q.group.contains(e) { c.bad.push(wrong(e.at, "a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`").or(format!("max({})   or   group by …, {}", c.text(e.at), c.text(e.at)))); }
+            if matches!(e.x, ExprX::Prop { .. } | ExprX::Set(_)) && !q.group.contains(e) {
+                // Only a number has a greatest.
+                let more = if matches!(c.col(e, false), Ok(Col::Prop { sort: Sort::Number | Sort::Date, .. })) { format!("max({})   or   ", c.text(e.at)) } else { String::new() };
+                c.bad.push(wrong(e.at, "a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`").or(format!("{more}group by …, {}", c.text(e.at))));
+            }
         }
         if show.is_empty() { show = group.clone(); show.push(("count".into(), Col::Rows)); }
     } else if show.is_empty() {
@@ -353,7 +357,7 @@ impl Check<'_> {
                 self.about(of, e.at, |m, v, t| {
                     let (from, sort) = m.prop(word, &t, rev.as_deref(), e.at)?;
                     if !matches!(sort, Sort::Text | Sort::Path | Sort::Choice) { return Err(wrong(e.at, format!("`{word}` is not text"))); }
-                    Ok(Cond::Test { var: v, from, test: Test::Like { glob: glob.clone(), path: sort == Sort::Path && glob.contains('/') } })
+                    Ok(Cond::Test { var: v, from, test: Test::Like { glob: if sort == Sort::Path { glob.replace("**/", "*") } else { glob.clone() }, path: false } })
                 })?
             }
             CondX::Compare(x, op, y) => self.compare(x, *op, y, c.at)?,

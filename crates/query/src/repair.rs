@@ -114,7 +114,7 @@ impl<'a> View<'a> {
 /// question. What would be a guess at what was meant is left to the explanation
 /// of the language in the message.
 type Rule = fn(&View) -> Vec<String>;
-const RULES: &[Rule] = &[code_as_condition, suggested, quoted, exists, set, early_end, so_long_ago, truth, elsewhere, changed_ones, function_like, counted, count_again, not_later, inner_find, many_steps, contains, named_code, taken_name, some];
+const RULES: &[Rule] = &[code_as_condition, suggested, quoted, exists, set, early_end, so_long_ago, truth, elsewhere, changed_ones, function_like, counted, count_again, not_later, inner_find, many_steps, contains, named_code, taken_name, some, grouped_too];
 
 /// What the message says to write there.
 fn suggested(v: &View) -> Vec<String> {
@@ -251,4 +251,13 @@ fn taken_name(v: &View) -> Vec<String> {
 /// `where count(…)` alone: there are some.
 fn some(v: &View) -> Vec<String> { if v.p.say.contains("a comparison") && v.before(v.i, 1) == ")" { vec![v.put(v.i, v.i, " > 0")] } else { vec![] } }
 /// Letters and digits only, all small.
+/// `group by c.author show c.message`: a row for each of both. Only if nothing
+/// is counted, as smaller groups have other numbers.
+fn grouped_too(v: &View) -> Vec<String> {
+    if !v.p.instead.as_ref().is_some_and(|i| i.starts_with("group by …, ")) { return vec![]; }
+    let from = (0..v.t.len()).find(|i| v.at(*i) == "group").unwrap_or(0);
+    if (from..v.t.len()).any(|i| v.is(i, &["having", "count", "sum", "max"])) { return vec![]; }
+    let what = &v.src[v.p.at.from..v.p.at.to];
+    (0..v.i).filter(|i| v.at(*i) == "show").filter_map(|_| (1..v.t.len()).find(|i| v.at(*i) == "by" && v.before(*i, 1) == "group")).take(1).map(|i| v.put(i, i + 1, &format!("by {what},"))).collect()
+}
 fn plain(s: &str) -> String { s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() }

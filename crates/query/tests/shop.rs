@@ -54,6 +54,14 @@ fn nothing_found_is_explained() {
     // There is nothing to choose from, or something was found.
     for q in ["find functions f where f.lines > 100000", "find functions f where f.lines >= 1 and f.lines < 100000"] { assert!(!notes(q).contains("without:") && !notes(q).contains("at all"), "{q}"); }
 }
+/// `*` is any text, in a path too.
+#[test]
+fn a_pattern_in_a_path_is_any_text() {
+    let all = rows("find files f where f in \"src/db\"");
+    assert!(!all.is_empty() && !all[0].starts_with('!'));
+    for q in ["f.path like \"src/db/*\"", "f.path like \"*c/db/*\"", "f.path like \"src/**/db/*\""] { assert_eq!(rows(&format!("find files f where {q}")), all, "{q}"); }
+    assert_eq!(rows("find files f where f.path like \"src/*.ts\""), rows("find files f where f in \"src\" and f.name like \"*.ts\""));
+}
 /// Unless a query says what to show, a commit comes with who and when.
 #[test]
 fn commits_say_who_and_when() {
@@ -150,6 +158,7 @@ fn names_that_name_nothing_are_mistakes() {
         ("find files f where f.language = \"TypeScript\"", "try: \"typescript\""),
         ("find types t where t.kind = \"clas\"", "try: \"class\""),
         ("find commits c where c.author = \"An\"", "try: \"Ana\""),
+        ("find commits c where c.author = \"an\"", "try: \"Ana\""),
         ("find commits c at \"v1.0\"", "history cannot be asked about at an old version"),
     ] { let e = asked(q).err().unwrap_or_else(|| panic!("{q}")).to_string(); assert!(e.contains(say), "{q}\n{e}"); }
 }

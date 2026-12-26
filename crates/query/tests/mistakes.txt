@@ -251,7 +251,7 @@ find functions group by path show name, count
 ---
 show f.name, count
      ^^^^^^ a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`
-try: max(f.name)   or   group by …, f.name
+try: group by …, f.name
 
 
 find functions having count > 3
@@ -658,7 +658,7 @@ find functions group by name, body having count >= 2 show name, path
 ---
 show f.name, f.path
              ^^^^^^ a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`
-try: max(f.path)   or   group by …, f.path
+try: group by …, f.path
 
 
 find functions group by name having count >= 2 show name, count(file of it)
@@ -672,7 +672,7 @@ find files f, commits c where c touches f group by f show f.path, count(c)
 ---
 find files f, commits c where c touches f group by f show f.path, count(c)
                                                           ^^^^^^ a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`
-try: max(f.path)   or   group by …, f.path
+try: group by …, f.path
 
 
 find files f where f = "src/db/client.ts"
@@ -887,3 +887,20 @@ find call path from "main" to "x" where x in "src/db" show x
 ---
 find call path from "main" to "x" where x in "src/db" show x
                                         ^ nothing can be said with `x` here
+
+
+find commits c where c.is_fix group by c.author show c.author, c.message
+---
+find commits c where c.is_fix group by c.author show c.author, c.message
+                                                               ^^^^^^^^^ a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`
+try: group by …, c.message
+
+If this is what you mean, run it:
+find commits c where c.is_fix group by c.message, c.author show c.author, c.message
+
+
+find functions f group by f.owner show f.owner, f.lines
+---
+find functions f group by f.owner show f.owner, f.lines
+                                                ^^^^^^^ a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`
+try: max(f.lines)   or   group by …, f.lines

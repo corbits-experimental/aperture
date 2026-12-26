@@ -114,6 +114,7 @@ Run `aperture analyze NAME`:
 - A kind with a condition is a set, in ( ), and can stand wherever a name can: `x in (functions f where …)`, `(functions g where …) calls f`. There is no `exists` or `any`.
 - Names, paths, dates and branches go in double quotes, code in backticks, the whole query in single quotes. In code, `$$$` is any arguments and `$X` any one part.
 - Text is compared with `=` or `like "*part*"`. Mixing `and` with `or` needs parentheses.
+- `show` all that is asked for: who, when, which file. If the question is whether something holds for each, `show` a `count(…)` of it: as a condition it would leave the others out.
 
 **If your question is unlike all of these**, read `aperture ask` alone first: it prints the whole language with every property. `aperture ask "data paths"` explains one part of it. If a query is refused, the message marks the mistake and explains that part: correct it by that, and do not send the same query again.
 
