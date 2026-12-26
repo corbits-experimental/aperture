@@ -368,8 +368,9 @@ fn what_can_be_asked_is_found() {
     let page = run(&["analyze", "logs", "--help"]).1;
     assert!(page.contains("find `console.log($M)` x") && page.contains("Part of: problems"), "{page}");
     for (words, id) in [("which import should I cut", "cycles"), ("duplicated code", "clones"), ("cycels", "cycles"), ("dead code", "unused"), ("printing", "logs")] {
-        let (c, _, e) = run(&["analyze", words]);
-        assert!(c == 3 && e.contains(&format!("\n  {id} ")), "{words}: {e}");
+        let (c, out, e) = run(&["analyze", words]);
+        // Several words are a search and succeed; one is a name, and wrong.
+        if words.contains(' ') { assert!(c == 0 && out.contains(&format!("  aperture analyze {id} ")), "{words}: {out}{e}"); } else { assert!(c == 3 && e.contains(&format!("\n  {id} ")), "{words}: {e}"); }
     }
     // So is a command that does not exist, or a question where one belongs.
     for (words, line) in [("who_calls", "aperture callers "), ("cycels", "aperture analyze cycles "), ("Is there duplicated code?", "aperture analyze clones "), ("printing", "aperture analyze logs ")] {

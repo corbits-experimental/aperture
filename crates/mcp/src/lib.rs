@@ -47,7 +47,7 @@ fn tools() -> Vec<Tool> {
 fn route(tool: &str, mut a: Map<String, Value>, limits: &Limits) -> Result<(Request, Option<String>), Error> {
     let map = a.contains_key("budget") || a.contains_key("focus");
     let asks = a.get("analysis").is_some_and(|x| x == "ask");
-    if tool == "analyze" && (!a.contains_key("analysis") || a.remove("help").is_some_and(|h| h == true)) { return Ok((Request::new("catalogue", a.remove("analysis").map(|n| ("name".to_string(), n)).into_iter().collect()), None)); }
+    if tool == "analyze" && (a.get("analysis").and_then(Value::as_str).is_none_or(|n| n.contains(' ')) || a.remove("help").is_some_and(|h| h == true)) { return Ok((Request::new("catalogue", a.remove("analysis").map(|n| ("name".to_string(), n)).into_iter().collect()), None)); }
     let mut take = |k: &str| a.remove(k).and_then(|v| v.as_str().map(String::from)).filter(|s| !s.is_empty());
     let mut format = None;
     let op = match tool {

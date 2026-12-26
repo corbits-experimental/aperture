@@ -1,70 +1,98 @@
 ---
 name: aperture
-description: Answers questions about a codebase with the `aperture` command. Use it before grep or reading files to find callers, usages, dependencies, what a change breaks, tests to run, dead or copied code, circular imports, complexity, risky files, code history, or code with given properties. For Rust, TypeScript, JavaScript, Python and Go.
+description: Answers questions about a codebase with the `aperture` command, from an index of the code and its git history. Use it first, before grep, git or reading files, for any question about code (where it is, who calls or uses it, how it came to be, what is in a file, every place with some pattern), about a change since a branch or commit (what is different, better or worse, how risky, what breaks, tests to run, forgotten files, lost error handling, new or removed copies and imports), or about the whole project (size, languages, libraries, layers, circular imports, dead, copied or complex code, resource leaks, missed cancellation, risky files, commits that caused bugs, ownership). For Rust, TypeScript, JavaScript, Python and Go.
 ---
 
 # Aperture
 
-Run it in the project. The first command builds the index, and later ones update it. Add `-f text` to everything but `ask`, because the default is long JSON. Use only commands, options and properties that you see here or in `--help`, and write an `ask` query only if nothing else below fits.
+`aperture` is an installed program: run it by that name, in the project. There is nothing to build or set up, because each command updates the index by itself. Add `-f text`, because the default is long JSON. Use only commands, options and properties that you see here or in `--help`, and write an `ask` query only if nothing else below fits.
 
-## Some code
+## About some code
 
 NAME is `load`, `Cart.total` or `src/cart.ts#load`.
 
-- `aperture callers NAME`, `aperture callees NAME`: who calls it, what it calls
-- `aperture refs NAME`: every use
-- `aperture symbol NAME`: where and what it is
-- `aperture search "WORDS"`: where a topic comes up
-- `aperture outline FILE`: what is in a file
-- `aperture deps FILE`: what it imports; with `--reverse`, who imports it
-- `aperture deps DIR`: what a directory uses; `aperture deps DIR DIR2`: what it uses of another
-- `aperture analyze impact NAME`: what breaks if it changes
-- `aperture analyze similar NAME`: code of the same shape
-- `aperture pattern 'fetch($$$)'`: every place with code of this form
-- `aperture history NAME`: how it came to be; `aperture blame FILE`: who wrote each line
+| Question | Command |
+|---|---|
+| Who calls it; what does it call | `aperture callers NAME`; `aperture callees NAME` |
+| Every use of it | `aperture refs NAME` |
+| Where is it, what is it | `aperture symbol NAME` |
+| Where is some topic or word | `aperture search "WORDS"` |
+| What is in a file | `aperture outline FILE` |
+| What does a file import; who imports it | `aperture deps FILE`; `aperture deps FILE --reverse` |
+| What does a directory use | `aperture deps DIR` |
+| What exactly does one directory use of another | `aperture deps DIR OTHER_DIR` |
+| The chain of calls from one to another | `aperture ask 'find call path from "NAME" to "OTHER"'` |
+| What breaks if I change it | `aperture analyze impact NAME` |
+| Where else is code shaped like it | `aperture analyze similar NAME` |
+| Every place with code of this form | `aperture pattern 'fetch($$$)'` |
+| How did it get this way; who wrote each line | `aperture history NAME`; `aperture blame FILE` |
 
-## A change
+## About a change
 
 REV is the branch, tag or commit you were asked to compare with: for "since `v2`" it is `v2`. If you were given none, take `main`.
 
-- `aperture review REV`: everything about the change
-- `aperture diff REV`: what moved, or was renamed, added or removed
-- `aperture review REV --only PART` (no other command takes `--only`), where PART is
-  - `measures`: better or worse than before, in numbers
-  - `change-risk`: how risky
-  - `api-changes`: what breaks for users of the package
-  - `affected-tests`: which tests to run; `untested-changes`: changed code without tests
-  - `change-reach`: what else it affects; `left-out`: files that were forgotten
-  - `complexity-changed`: functions now harder or easier to read
-  - `new-copies`, `copies-removed`: duplicates it added, or got rid of
-  - `imports-changed`: imports that came or went; `reach-grew`: files that pull in much more now
-  - `lost-behaviour`: error handling or `await` that is gone
+| Question | Command |
+|---|---|
+| Everything about the change | `aperture review REV` |
+| What moved, or was renamed, added or removed | `aperture diff REV` |
+| Better or worse than before, in numbers | `aperture review REV --only measures` |
+| How risky it is | `aperture review REV --only change-risk` |
+| What breaks for users of the package | `aperture review REV --only api-changes` |
+| Which tests to run | `aperture review REV --only affected-tests` |
+| Changed code without tests | `aperture review REV --only untested-changes` |
+| What else it affects | `aperture review REV --only change-reach` |
+| Functions that got harder or easier to read | `aperture review REV --only complexity-changed` |
+| Copies it added; copies it removed | `aperture review REV --only new-copies`; `… --only copies-removed` |
+| Imports that came or went | `aperture review REV --only imports-changed` |
+| Files that pull in much more code now | `aperture review REV --only reach-grew` |
+| Error handling or `await` that got lost | `aperture review REV --only lost-behaviour` |
+| Files that were forgotten | `aperture review REV --only left-out` |
 
-## The whole project
+Only `review` takes `--only`.
 
-`aperture analyze ID`, where ID is
+## About the whole project
 
-- `inventory`: size, languages; `map`: overview for a newcomer; `doctor`: what Aperture did not understand
-- `centrality`: what everything rests on; `coupling`: directories that others lean on; `dependencies`: which directories use which, and which packages
-- `cycles view=cuts`: circular imports, and which to cut; `infer-layers`: layers the code has
-- `architecture`: how tangled, how far a change spreads; `smells`: structural weak spots
-- `communities`: files in the wrong directory; `bridges`: files that alone connect two parts
-- `complexity`: functions hard to follow; `clones`: copied code; `unused`: dead code; `untested`: risky code without tests
-- `constant-parameters`: parameters that are always the same; `resource-leaks`: listeners and timers never stopped; `stale-abort-check`: aborts that can be missed; `allocation`: allocations in loops; `markers`: TODO, FIXME
-- `risk`: files likely to have bugs; `hotspots`: complicated files that keep changing; `function-hotspots`: functions that do; `bug-origins`: commits that caused bugs
-- `co-change`: files that change together; `ownership`: code that one person knows
+Run `aperture analyze NAME`:
 
-`aperture analyze "words"` searches them all. `aperture analyze ID --help` lists the parameters, which you write as `name=value`.
+| Question | NAME |
+|---|---|
+| Size and languages | `inventory` |
+| Overview for a newcomer | `map` |
+| What everything rests on | `centrality` |
+| Which directories and packages are used by which | `dependencies` |
+| Which directories others lean on | `coupling` |
+| Circular imports, and which one to cut | `cycles view=cuts` |
+| Layers that the code has | `infer-layers` |
+| How tangled it is, how far a change spreads | `architecture` |
+| Structural weak spots | `smells` |
+| Files in the wrong directory | `communities` |
+| Files that alone connect two parts | `bridges` |
+| Functions that are hard to follow | `complexity` |
+| Copied code | `clones` |
+| Dead code | `unused` |
+| Risky code without tests | `untested` |
+| Parameters that are always the same | `constant-parameters` |
+| Listeners and timers never stopped | `resource-leaks` |
+| Aborts that can be missed | `stale-abort-check` |
+| Allocations in loops | `allocation` |
+| TODO and FIXME comments | `markers` |
+| Files likely to have bugs | `risk` |
+| Complicated files, or functions, that keep changing | `hotspots`, `function-hotspots` |
+| Commits that caused bugs | `bug-origins` |
+| Files that change together | `co-change` |
+| Code that one person knows | `ownership` |
+| What Aperture did not understand | `doctor` |
+
+`aperture analyze "words"` searches them all. `aperture analyze NAME --help` lists the parameters, which you write as `name=value`.
 
 ## Anything else: `ask`
 
 For code with certain properties, or the way from one thing to another:
 
-    aperture ask 'find functions f where f.exported and f.lines > 100 sort by f.lines limit 20 show f, f.lines'
+    aperture ask 'find functions f where f.exported and f.lines > 100 sort by f.lines show f, f.lines'
     aperture ask 'find functions f where f in "src/api" and f calls+ "query" and not tests calls+ f'
     aperture ask 'find functions f where count(functions g where g calls f) >= 10'
     aperture ask 'find functions f where f.name like "get*" and `eval($$$)` in f'
-    aperture ask 'find call path from "main" to "save"'
     aperture ask 'find data path from `req.body` to `db.query($$$)`'
 
 - Clauses in this order: `find`, `where`, `group by`, `sort by` (greatest first), `limit`, `show`.

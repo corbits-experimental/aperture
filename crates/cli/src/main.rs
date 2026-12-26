@@ -258,6 +258,7 @@ fn run(cli: Cli) -> Result<u8, Error> {
         Cmd::Analyze { analysis: None, .. } if !cli.bare && matches!(cli.format.as_deref(), None | Some("text" | "compact")) => ("catalogue", json!({})),
         Cmd::Analyze { analysis: None, .. } => ("analyses", json!({})),
         Cmd::Analyze { analysis, help: true, .. } => ("catalogue", json!({ "name": analysis })),
+        Cmd::Analyze { analysis: Some(a), params, .. } if a.contains(' ') && params.is_empty() => ("catalogue", json!({ "name": a })),
         Cmd::Analyze { analysis, params, check: c, .. } => {
             check = *c;
             let (about, mut m) = subject(params, &p)?;

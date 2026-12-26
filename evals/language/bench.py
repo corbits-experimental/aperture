@@ -6,12 +6,12 @@ that of `llama-server -m MODEL.gguf -c 16384 -np 1 --jinja --port 8817`. Each
 query is run on the shop, and its rows are compared with those of the query in
 the file. A query that is refused goes back with its message, as an agent would
 see it, up to N tries. With --show (dev only), what went wrong."""
-import argparse, json, os, re, subprocess, sys, time, urllib.request
+import argparse, json, os, re, shlex, subprocess, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 here = os.path.dirname(os.path.abspath(__file__))
 a = argparse.ArgumentParser()
 a.add_argument('set', choices=['dev', 'held']); a.add_argument('--url', default='http://127.0.0.1:8817'); a.add_argument('--tries', type=int, default=3)
-a.add_argument('--guide'); a.add_argument('--show', action='store_true'); a.add_argument('--project', required=True); a.add_argument('--think', action='store_true'); a.add_argument('--save'); a.add_argument('--at-once', type=int, default=1)
+a.add_argument('--guide'); a.add_argument('--skill', help='a SKILL.md in place of the page; the model then writes whole commands'); a.add_argument('--show', action='store_true'); a.add_argument('--project', required=True); a.add_argument('--think', action='store_true'); a.add_argument('--save'); a.add_argument('--at-once', type=int, default=1)
 a.add_argument('--answers', help='a JSON list of queries written elsewhere, one try each')
 a.add_argument('--bin', default=os.path.join(here, '../../target/release/aperture'))
 o = a.parse_args()
@@ -40,13 +40,20 @@ def same(got, want, wanted):
     return all(any(set(x) & set(y) - {'yes', 'possibly', 'likely'} for y in w) for x in g)
 guide = open(o.guide).read() if o.guide else subprocess.run([o.bin, '-C', o.project, 'ask'], capture_output=True, text=True).stdout
 system = 'You write queries in the query language that this page describes. Answer with one query in a code block and nothing else.\n\n' + guide
+if o.skill: system = "You answer questions about the code in the current directory. Answer each with one `aperture ask '…'` command in a code block and nothing else.\n\n" + open(o.skill).read().split('---\n', 2)[2]
 def model(messages):
     b = json.dumps({'messages': messages, 'temperature': 0, 'max_tokens': 6000 if o.think else 250, 'cache_prompt': True, 'chat_template_kwargs': {'enable_thinking': o.think}}).encode()
     r = urllib.request.urlopen(urllib.request.Request(o.url + '/v1/chat/completions', b, {'Content-Type': 'application/json'}), timeout=600)
     return json.load(r)['choices'][0]['message']['content'] or ''
 def query(t):
     m = re.findall(r'```[a-z]*\n(.*?)\n\s*```', t, re.S)
-    return (m[-1] if m else t).strip()
+    t = (m[-1] if m else t).strip()
+    if t.startswith('aperture '):
+        # What a shell would hand over; anything but `ask` is left as it is, and refused.
+        try: w = shlex.split(t)
+        except ValueError: return t
+        if w[1:2] == ['ask']: return ' '.join(x for x in w[2:] if not x.startswith('-'))
+    return t
 written = json.load(open(o.answers)) if o.answers else None
 def one(c):
     q, ref = c

@@ -253,7 +253,11 @@ impl Service {
                 let name: String = a.get("name")?;
                 a.done()?;
                 let all = e.analyses();
-                Ok(Out::One(match all.iter().find(|m| m.id == name) { _ if name.is_empty() => aperture_lib::module_api::catalogue::list(&all), Some(m) => aperture_lib::module_api::catalogue::page(m), None => return Err(Error::not_found(aperture_lib::module_api::catalogue::unknown(&all, &name))) }.into()))
+                Ok(Out::One(match all.iter().find(|m| m.id == name) { _ if name.is_empty() => aperture_lib::module_api::catalogue::list(&all), Some(m) => aperture_lib::module_api::catalogue::page(m), None => match aperture_lib::module_api::catalogue::commands(&all, &name) {
+                    // Several words are a search. One is a name, and a script must learn that it is wrong.
+                    Some(t) if name.contains(' ') => t + "\n",
+                    _ => return Err(Error::not_found(aperture_lib::module_api::catalogue::unknown(&all, &name)))
+                } }.into()))
             }
             "analyze" => {
                 let (n, about, p) = (a.need("analysis")?, a.opt::<String>("subject")?.filter(|s| !s.is_empty()), a.get::<Map<String, Value>>("params")?);
