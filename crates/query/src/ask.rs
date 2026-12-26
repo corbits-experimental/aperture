@@ -61,7 +61,7 @@ const MENDED: &str = "If this is what you mean, run it:";
 fn plain(cx: &AnalysisContext, src: &str) -> Option<Report> {
     if src.split(|c: char| !c.is_alphanumeric()).any(|w| w == "find" || w == "define") || src.split_whitespace().count() < 2 { return None; }
     let near = crate::examples::near(src, NEAR);
-    let all: Vec<_> = cx.analyses.iter().map(|a| a.manifest()).collect();
+    let all: Vec<_> = cx.analyses.iter().map(|a| a.manifest()).filter(|m| m.id != cx.id).collect();
     let mut r = Report::new("Queries to go by", Shape::Table { columns: vec!["finds".into(), "query".into()], rows: near.iter().map(|(what, q)| vec![json!(what), json!(q)]).collect() })
         .note("Put your own names, code and conditions into the nearest of these, and ask that. `aperture ask` alone explains the language.");
     if let Some(t) = aperture_module_api::catalogue::commands(&all, src) { r = r.note(format!("Ready-made answers near it:\n{t}")); }
