@@ -12,6 +12,10 @@ Where a provision of `GPLv2-AI-Exception.md` imposes additional obligations beyo
 
 A copy of the GNU General Public License Version 2 should be provided with this software in the file `GPL-2.0.txt`.
 
+## Additional permission for libraries under the Apache License 2.0
+
+As an additional permission, you may link or combine this software with libraries licensed under the Apache License 2.0, and distribute the result, provided that you follow the GPLv2 and the terms of `GPLv2-AI-Exception.md` for all parts other than those libraries.
+
 
 ---
 
