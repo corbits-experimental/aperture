@@ -25,7 +25,7 @@ const EXTS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 
 impl LanguageModule for TypeScript {
     fn id(&self) -> &'static str { "typescript" }
-    fn version(&self) -> u32 { 9 }
+    fn version(&self) -> u32 { 10 }
     fn extension(&self, name: &str) -> Option<&'static str> { match name { "typescript" | "ts" => Some("ts"), "tsx" => Some("tsx"), "javascript" | "js" => Some("js"), _ => None } }
     fn matches(&self, path: &str) -> bool {
         path.rsplit_once('.').is_some_and(|(_, e)| EXTS.contains(&e))
@@ -36,7 +36,9 @@ impl LanguageModule for TypeScript {
         let mut f = kit::extract(&TsRules(language(path).1), path, src, tree, limits);
         // `export { a }` and `module.exports = { a }` stand apart from `a`.
         let lists: std::collections::HashSet<String> = f.imports.iter().filter(|i| i.exported && i.specifier.is_empty()).flat_map(|i| i.names.iter().map(|n| n.name.clone())).collect();
-        for d in f.defs.iter_mut().filter(|d| d.parent.is_none() && lists.contains(&d.name)) { (d.exported, d.public) = (true, true); }
+        let shown: std::collections::HashSet<String> = f.defs.iter().filter(|d| d.parent.is_none() && (d.exported || lists.contains(&d.name))).map(|d| d.name.clone()).collect();
+        // What is added to an object goes wherever the object goes.
+        for d in f.defs.iter_mut().filter(|d| d.parent.is_none() && match &d.owner { Some(o) => shown.contains(o), None => lists.contains(&d.name) }) { (d.exported, d.public) = (true, true); }
         f
     }
     fn packages(&self, p: &dyn ProjectView) -> Vec<Package> { TsResolver::new(p).packages(p) }
@@ -232,7 +234,16 @@ impl Rules for TsRules {
             // `exports.a = function () {}` and `module.exports = class A {}`.
             "assignment_expression" => {
                 let (Some(left), Some(right)) = (field("left"), field("right")) else { return };
-                let Some(as_) = exports(left, src).filter(|_| !in_function(at, n)) else { return };
+                if in_function(at, n) { return; }
+                let Some(as_) = exports(left, src) else {
+                    // `app.use = function () {}`, `Cart.prototype.add = function () {}`.
+                    let (Some(f), Some(name), Some(of)) = (function_in(right, src), left.child_by_field_name("property").filter(|p| p.kind() == "property_identifier"), left.child_by_field_name("object")) else { return };
+                    let of = kit::text(of, src);
+                    let of = of.strip_suffix(".prototype").unwrap_or(of);
+                    if f.kind() == "class" || matches!(of, "window" | "global" | "globalThis" | "self") || !of.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$') { return; }
+                    out.push(Def { kind: SymbolKind::Method, name, name_text: None, owner: Some(of.into()), outer: n, params: f.child_by_field_name("parameters"), body: f.child_by_field_name("body"), exported: false });
+                    return;
+                };
                 let f = function_in(right, src);
                 // What only passes on something that has its own place is no definition.
                 if f.is_none() && (as_ == WHOLE || is_module(right, src) || matches!(right.kind(), "identifier" | "member_expression" | "assignment_expression")) { return; }
@@ -334,6 +345,10 @@ impl Rules for TsRules {
                 while right.kind() == "assignment_expression" { let Some(r) = right.child_by_field_name("right") else { return }; right = r; }
                 // Each covers only the name, so that the code around stays visible.
                 let mut pass = |name: String, alias: &str, at: Node| out.push(ImportFact { specifier: String::new(), mechanism: ImportMechanism::ReExport, names: vec![ImportedName { name, alias: alias.into() }], span: span(at), in_def: None, exported: true, public: true });
+                // `const app = module.exports = {}`.
+                let mut up = n.parent();
+                while let Some(x) = up.filter(|x| x.kind() == "assignment_expression") { up = x.parent(); }
+                if as_ == WHOLE && let Some(b) = up.filter(|d| d.kind() == "variable_declarator").and_then(|d| d.child_by_field_name("name")).filter(|b| b.kind() == "identifier") { return pass(t(b), as_, left); }
                 match right.kind() {
                     "identifier" => pass(t(right), as_, right),
                     "object" if as_ == WHOLE => for c in children(right) { match c.kind() {
