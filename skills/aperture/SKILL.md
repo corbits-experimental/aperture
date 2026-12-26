@@ -24,7 +24,7 @@ NAME is `load`, `Cart.total` or `src/cart.ts#load`.
 | The chain of calls from one to another | `aperture ask 'find call path from "NAME" to "OTHER"'` |
 | What breaks if I change it | `aperture analyze impact NAME` |
 | Where else is code shaped like it | `aperture analyze similar NAME` |
-| Every place with code of this form | `aperture pattern 'fetch($$$)'` |
+| Every place with code of this form | `aperture pattern 'publish($$$)'` |
 | How did it get this way; who wrote each line | `aperture history NAME`; `aperture blame FILE` |
 
 ## About a change
@@ -96,16 +96,17 @@ Run `aperture analyze NAME`:
 | What has many callers | `find functions f where count(functions g where g calls f) >= 10` |
 | Types of an interface that nothing uses | `find types t where t implements "Store" and nothing uses t` |
 | What nothing in another file calls | `find functions f where not (functions g where g.file != f.file) calls f` |
-| Places in the code, by an example of it | ``find `crypto.sign($$$)` x where x in loops and not x.is_test`` |
-| Comments that say something | `find comments c where c.text like "*HACK*" and c in "src"` |
+| Places in the code, by an example of it | ``find `parseInt($$$)` x where x in "src" and not x in tries`` |
+| Comments that say something | `find comments c where c.text like "*HACK*"` |
 | What has grown since a branch | `find functions f where f changed since "main" and f.lines at "main" < 50 and f.lines >= 50` |
 | How many per group | `find commits c where c.is_fix and c.date > "90 days ago" and c touches "src/api" group by c.author sort by count show c.author, count` |
 | Counts, most first: write the count again to sort by it or show it | `find files f sort by count(commits c where c touches f) show f, count(commits c where c touches f)` |
-| Pairs | `find functions f, g where f.name = g.name and f.path < g.path` |
-| Where a value ends up, unless it goes through something | ``find data path from `req.body` to `run($$$)` avoiding `clean($$$)` show path`` |
-| The same, only in new functions: name the end of the path | ``find data path from `req.body` to `run($$$)` x where x.function added since "main"`` |
+| Pairs | `find files a, b where a imports b and b imports a and a.path < b.path` |
+| Where a value ends up, unless it goes through something | ``find data path from `process.argv` to `run($$$)` avoiding `clean($$$)` show path`` |
+| The same, only in new functions: name the end of the path | ``find data path from `process.argv` to `run($$$)` x where x.function added since "main"`` |
 | What calls into code of a form | ``find functions f where f calls+ (functions g where `run($$$)` in g)`` |
-| What may never be closed | ``find `$H = open($$$)` x where execution path from x to exit avoiding `$H.close()` show x`` |
+| What can run without something before it | ``find `publish($$$)` x where execution path from entry to x avoiding `review($$$)` `` |
+| What can run after something, before something else or the end (`exit`) | ``find `begin($$$)` x where execution path from x to `fail($$$)` avoiding `rollback($$$)` show x`` |
 
 - Kinds: `functions`, `types`, `files`, `directories`, `symbols`, `anything`, `comments`, `tests`, `parameters`, `calls`, `loops`, `tries`, `branches`, `commits`, `people`.
 - Verbs: `calls`, `uses`, `imports` (files and directories), `implements` (types), `touches` (commits and people). They have no dot. `+` means through any number of steps. "None" is `nothing calls f`, or `not` before the whole condition: `not x in tries`.
@@ -114,7 +115,7 @@ Run `aperture analyze NAME`:
 - Names, paths, dates and branches go in double quotes, code in backticks, the whole query in single quotes. In code, `$$$` is any arguments and `$X` any one part.
 - Text is compared with `=` or `like "*part*"`. Mixing `and` with `or` needs parentheses.
 
-**Unless your question is one of these, do not write the query yet.** First run `aperture ask "QUESTION IN PLAIN WORDS"`: it prints the nearest queries that work. Then put your own names, code and conditions into the best of them and run that. `aperture ask` alone prints the whole language with every property. If a query is refused, the message says what to write; do not send the same one again.
+**If your question is unlike all of these**, read `aperture ask` alone first: it prints the whole language with every property. `aperture ask "data paths"` explains one part of it. If a query is refused, the message marks the mistake and explains that part: correct it by that, and do not send the same query again.
 
 ## The answer
 

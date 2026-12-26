@@ -377,7 +377,7 @@ fn what_can_be_asked_is_found() {
         let (c, _, e) = run(&[words]);
         assert!(c == 2 && e.contains(&format!("\n  {line}")), "{words}: {e}");
     }
-    // Plain words get queries to go by, and what answers them already.
+    // Plain words get the parts of the language they are about, and what answers them already.
     let (c, out, e) = run(&["ask", "Is there duplicated code?"]);
     assert!(c == 0 && out.contains("aperture analyze clones ") && out.contains("find functions") && !out.contains("analyze ask "), "{out}{e}");
     // A slip in a query is still a slip in a query.

@@ -7,48 +7,48 @@ Say what to find, give it a name, and speak of it by that name.
 
 **Clauses**, in this order, on one line or several. Only `find` is needed.
 
-    define NAME = SET                      any number; may refer to itself
-    find KIND f, KIND g, ...               also `functions f, g`: rows of two
+<!--define-->    define NAME = SET                      any number; may refer to itself
+<!--pair-->    find KIND f, KIND g, ...               also `functions f, g`: rows of two
     where CONDITION
-    group by f.PROPERTY, ... [having CONDITION on count, sum(f.P), max(f.P)]
-    sort by f.PROPERTY or count(...)       greatest first; for the least first, add `asc`
+<!--group-->    group by f.PROPERTY, ... [having CONDITION on count, sum(f.P), max(f.P)]
+<!--count-->    sort by f.PROPERTY or count(...)       greatest first; for the least first, add `asc`
     limit N
-    show f.PROPERTY, count(...), ...       in a group: count, count(f), sum(f.P), max(f.P)
-    at REV                                 ask an old version
-    new since REV | gone since REV         only results that REV did not have | that are no longer there
+<!--group-->    show f.PROPERTY, count(...), ...       in a group: count, count(f), sum(f.P), max(f.P)
+<!--since-->    at REV                                 ask an old version
+<!--since-->    new since REV | gone since REV         only results that REV did not have | that are no longer there
 
-**Verbs** say what one thing does to another, without a dot: `f calls g`. There is one for each relation, so turn the words round to ask from the other side.
+<!--verb-->**Verbs** say what one thing does to another, without a dot: `f calls g`. There is one for each relation, so turn the words round to ask from the other side.
 
-    f calls "save"         what calls it           "save" calls f         what it calls
-    f calls+ "save"        through any number of steps, at least one; `+` works after `uses`, `imports` and `implements` too
-    nothing calls f        f calls nothing         anything calls f
+<!--verb-->    f calls "save"         what calls it           "save" calls f         what it calls
+<!--verb-->    f calls+ "save"        through any number of steps, at least one; `+` works after `uses`, `imports` and `implements` too
+<!--verb-->    nothing calls f        f calls nothing         anything calls f
 
 **A CONDITION is**
-- a verb between two things, as above
-- `f in "src/api"` (a path), `f in g` (stands within it: a function in a file or type, code in a function, a file in a directory), `f in SET` (is one of these)
-- `f.lines > 100`, with `= != < <= > >=`, a number, "text", or another property such as `g.lines`; `f.name like "get*"`, `c.text like "*TODO*"` (`*` is any text; capitals matter)
-- `f.exported`: a yes/no property alone
-- `count(SET) >= 10`, and for "there is none" `count(SET) = 0`; a count that depends on `f` names it: `count(functions g where g calls f)`
-- `f changed since REV`, `f added since REV`, `f.signature changed since REV`, `f.complexity at REV < 5`
-- `f != g`: another thing, even if it has the same name
-- a PATH: there is one, as in `where data path from `req.body` to f`
-- `not CONDITION`, and several joined by `and` or `or`; mixing the two needs ( )
+<!--condition-->- a verb between two things: `f calls g`, `nothing calls f`
+<!--in-->- `f in "src/api"` (a path), `f in g` (stands within it: a function in a file or type, code in a function, a file in a directory), `f in SET` (is one of these)
+<!--property-->- `f.lines > 100`, with `= != < <= > >=`, a number, "text", or another property such as `g.lines`; `f.name like "get*"`, `c.text like "*TODO*"` (`*` is any text; capitals matter)
+<!--property-->- `f.exported`: a yes/no property alone
+<!--count-->- `count(SET) >= 10`, and for "there is none" `count(SET) = 0`; a count that depends on `f` names it: `count(functions g where g calls f)`
+<!--since-->- `f changed since REV`, `f added since REV`, `f.signature changed since REV`, `f.complexity at REV < 5`
+<!--pair-->- `f != g`: another thing, even if it has the same name
+<!--condition-->- a PATH: there is one, as in `where data path from `form.data` to f`
+<!--condition-->- `not CONDITION`, and several joined by `and` or `or`; mixing the two needs ( )
 
 **A SET is**
-- a kind: `functions`
-- a name or path in quotes: "chargeCard", "Cart.total", "load*", "src/db/client.ts#load" (that of this file), "src/db/client.ts", "src/db", "src/**/*.ts"
-- some of a kind: `(functions g where g.lines > 50)`. In ( ) the names from outside still hold
-- code in backticks: `fetch($$$)`. `$X` is any one part, `$_` one you do not name, `$$$` any number of parts. It finds places in the code. If the code has a name, `$X` is the same code wherever the query says `$X` again, as `$H` in the example with `openFile` below. `$X of CODE` is that part: $H of `on($_, $H)`
+<!--set-->- a kind: `functions`
+<!--set,name-->- a name or path in quotes: "chargeCard", "Cart.total", "load*", "src/db/client.ts#load" (that of this file), "src/db/client.ts", "src/db", "src/**/*.ts"
+<!--set-->- some of a kind: `(functions g where g.lines > 50)`. In ( ) the names from outside still hold
+<!--set,code-->- code in backticks: `publish($$$)`. `$X` is any one part, `$_` one you do not name, `$$$` any number of parts. It finds places in the code. After `find`, such a place gets a name behind the code; in a condition, code has none. If the code has a name, `$X` is the same code wherever the query says `$X` again. `$X of CODE` is that part: $H of `on($_, $H)`
 - `SET or SET`
-- a PATH, after `find` alone: `find call path from "a" to "b"` gives what it ends at, and shows a shortest way there, step by step
+<!--call-->- a PATH, after `find` alone: `find call path from "a" to "b"` gives what it ends at, and shows a shortest way there, step by step
 - a NAME that you gave
 
-**A PATH is** one of these three, each with `[avoiding SET]` at its end:
-- `call path from SET to SET`: from function to function
-- `data path from SET to SET`: where a value ends up. It starts at code, a parameter or a function (what this gives back) and ends at code (a call: any of its arguments), a part of it (`$SQL of `db.query($SQL, $$$)``) or a function (its parameters). It goes through variables, objects, calls and files. From `req.body` includes all that is read from it, such as `req.body.id`.
-- `execution path from SET to SET`: what can run afterwards, inside one function. Here `entry` and `exit` are the beginning and the end of that function: `execution path from x to exit`.
+<!--call,data,execution-->**A PATH is** one of these three, each with `[avoiding SET]` at its end:
+<!--call-->- `call path from SET to SET`: from function to function
+<!--data-->- `data path from SET to SET`: where a value ends up. It starts at code, a parameter or a function (what this gives back) and ends at code (a call: any of its arguments), a part of it (`$SQL of `run($SQL, $$$)``) or a function (its parameters). It goes through variables, objects, calls and files. From `form.data` includes all that is read from it, such as `form.data.id`.
+<!--execution-->- `execution path from SET to SET`: what can run afterwards, inside one function. Here `entry` and `exit` are the beginning and the end of that function: `execution path from x to exit`.
 
-REV is a branch, tag, commit or date in quotes: `f changed since "main"`, `since "90 days ago"`. Dates are text too: `c.date > "2026-01-31"`. Whatever is not a word of the language stands in quotes.
+<!--since-->REV is a branch, tag, commit or date in quotes: `f changed since "main"`, `since "90 days ago"`. Dates are text too: `c.date > "2026-01-31"`. Whatever is not a word of the language stands in quotes.
 
 ## Good to know
 
@@ -58,15 +58,15 @@ REV is a branch, tag, commit or date in quotes: `f changed since "main"`, `since
 - `calls+` leads into files, types and directories as a whole: `f calls+ "src/db"`.
 - People and commits: `c touches f` for either; `f.owner` is who changed it most, `c.author` who made a commit, `f.changes` how many commits touched it.
 - `f.exported`: other files can use it. `f.public`: other projects can, through what the package offers. `f.coverage`: percent of its lines that ran in tests. What is not known, such as the coverage of a file no report names, is neither true nor false, and its rows are marked `possibly`.
-- `changed` includes what was added. Neither an import nor a re-export is a use; `reexported` tells the latter.
-- `f.body` is a function's code without comments and layout, for comparing: `group by f.name, f.body having count >= 3`.
+<!--since-->- `changed` includes what was added. Neither an import nor a re-export is a use; `reexported` tells the latter.
+<!--group-->- `f.body` is a function's code without comments and layout, for comparing: `group by f.name, f.body having count >= 3`.
 - Commits are those of all branches that led here. A merge (`is_merge`) touches nothing itself. A file keeps its history when it is renamed.
 - `is_test` goes by the usual names (`.test.`, `_test`, a directory `tests`…) and what `[tests]` in `aperture.toml` adds. `generated` is code that a tool wrote; reports leave it out, and a rule can say `not f.generated`.
-- `f.directory` is the one that directly holds the file; `f in "src"` also takes all below it.
-- `x in tries` means in the part that is guarded, not in `catch`.
+<!--in-->- `f.directory` is the one that directly holds the file; `f in "src"` also takes all below it.
+<!--in-->- `x in tries` means in the part that is guarded, not in `catch`.
 
-- A step with `?` in a path is a guess: `x.trim()` may hold what `x` held, `list.push(x)` may put it in `list`. Data is not followed through databases, files or the network.
-- To say "never checked first", avoid the check: `execution path from entry to x avoiding `validate($$$)``. An error that is thrown leads to `catch`, not to `exit`.
+<!--data-->- A step with `?` in a path is a guess: `x.trim()` may hold what `x` held, `list.push(x)` may put it in `list`. Data is not followed through databases, files or the network.
+<!--execution-->- To say "never checked first", avoid the check: `execution path from entry to x avoiding `validate($$$)``. An error that is thrown leads to `catch`, not to `exit`.
 
 ## Words
 
@@ -98,14 +98,14 @@ Exported functions, and how many functions outside their directory call each:
     sort by count(functions g where g calls f and g.directory != f.directory)
     show f, count(functions g where g calls f and g.directory != f.directory)
 
-Data of a request that gets into a query without being escaped:
+Settings of the environment that get into a log without being masked:
 
-    find data path from `req.query` to `db.query($$$)` avoiding `escape($$$)`
+    find data path from `process.env` to `log($$$)` avoiding `mask($$$)`
 
-Files that are opened and may still be open at the end of the function:
+Work that is begun and can fail without being rolled back:
 
-    find `$H = openFile($$$)` x
-    where execution path from x to exit avoiding `$H.close()`
+    find `begin($$$)` x
+    where execution path from x to `fail($$$)` avoiding `rollback($$$)`
 
 Pairs of types with the same name:
 

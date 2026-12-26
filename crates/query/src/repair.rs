@@ -108,9 +108,11 @@ impl<'a> View<'a> {
     fn name(&self, like: &str) -> String { [like, "g", "h", "k", "m", "n", "v"].into_iter().find(|n| !self.t.iter().any(|t| matches!(&t.0, T::Word(w) if w == n))).unwrap_or("other").to_string() }
 }
 
-/// Other ways to write a query, for one kind of mistake.
+/// Other ways to write the same query, for one kind of mistake. A rule belongs
+/// here only if it says the same thing in our notation. What would be a guess at
+/// what was meant is left to the explanation of the language in the message.
 type Rule = fn(&View) -> Vec<String>;
-const RULES: &[Rule] = &[kind_in_quotes, code_as_condition, ends, other_name, lifted, suggested, quoted, exists, set, early_end, code, so_long_ago, reachable, truth, elsewhere, parameters, end_of_path, changed_ones, function_like, counted, count_again, by_count, then_not_now, not_later, inner_find, many_steps, other_file, contains, named_code, taken_name, owns, uses, by_name, same_place, some, one_too_many, avoided, any_name, to_any];
+const RULES: &[Rule] = &[code_as_condition, ends, other_name, suggested, quoted, exists, set, early_end, code, so_long_ago, reachable, truth, elsewhere, parameters, end_of_path, changed_ones, function_like, counted, count_again, not_later, inner_find, many_steps, contains, named_code, taken_name, some];
 
 /// What the message says to write there.
 fn suggested(v: &View) -> Vec<String> {
@@ -280,10 +282,6 @@ fn function_like(v: &View) -> Vec<String> {
         Some(v.put(i, c + 1, &format!("{}.{}", v.text(i + 2, c), v.at(i))))
     }).collect()
 }
-/// `f calls+ "tests"`: the kind, and nothing of this name.
-fn kind_in_quotes(v: &View) -> Vec<String> {
-    match v.t.get(v.i) { Some((T::Text(s), _)) if v.w.kind(s).is_some() && v.p.say.contains("the project has no") => vec![v.put(v.i, v.i + 1, s)], _ => vec![] }
-}
 /// `f calls chargeCard`.
 fn quoted(v: &View) -> Vec<String> {
     if !v.p.say.contains("not available") && v.word(v.i) && v.at(v.i + 1) != "." && v.before(v.i, 1) != "." && v.w.kind(v.at(v.i)).is_none() { vec![v.put(v.i, v.i + 1, &format!("\"{}\"", v.at(v.i)))] } else { vec![] }
@@ -299,21 +297,6 @@ fn count_again(v: &View) -> Vec<String> {
     // `count(f)`: the mistake is what stands in it.
     if v.at(v.i) == "count" { vec![v.put(v.i, e, v.text(i, c + 1))] } else if v.before(v.i, 2) == "count" && v.before(v.i, 1) == "(" && v.at(v.i + 1) == ")" { vec![v.put(v.i - 2, v.i + 2, v.text(i, c + 1))] } else { vec![] }
 }
-/// `group by count(…)`: each thing is a row, with its count.
-fn by_count(v: &View) -> Vec<String> {
-    (0..v.t.len()).filter(|i| v.at(*i) == "group" && v.at(i + 1) == "by" && v.at(i + 2) == "count" && v.at(i + 3) == "(").filter_map(|i| Some(v.put(i, v.closes(i + 3)? + 1, ""))).collect()
-}
-/// `C at "v1.0" and not C`: what held then and no longer does.
-fn then_not_now(v: &View) -> Vec<String> {
-    (1..v.t.len()).filter(|i| v.at(*i) == "at" && matches!(v.t.get(i + 1), Some((T::Text(_), _))) && v.at(i + 2) == "and" && v.at(i + 3) == "not").filter_map(|i| {
-        let from = (0..i).rev().find(|a| v.is(*a, &["where", "and"]))? + 1;
-        let n = i - from;
-        if (0..n).any(|k| v.at(from + k) != v.at(i + 4 + k)) { return None; }
-        let mut e = i + 4 + n;
-        if v.at(e) == "now" { e += 1; } else if v.at(e) == "at" { e += 2; }
-        Some(format!("{} gone since {}", v.put(i, e, "").trim_end(), v.at(i + 1)))
-    }).collect()
-}
 /// `g.file not changed since "main"`: `not` comes first.
 fn not_later(v: &View) -> Vec<String> {
     (1..v.t.len()).filter(|i| v.at(*i) == "not" && (v.word(i - 1) || matches!(v.t[i - 1].0, T::Text(_))) ).filter_map(|i| {
@@ -326,13 +309,6 @@ fn not_later(v: &View) -> Vec<String> {
 fn inner_find(v: &View) -> Vec<String> { (1..v.t.len()).filter(|i| v.at(*i) == "find" && v.before(*i, 1) == "(").map(|i| v.put(i, i + 1, "")).collect() }
 /// `calls*`.
 fn many_steps(v: &View) -> Vec<String> { (1..v.t.len()).filter(|i| v.at(*i) == "*" && v.verb(i - 1)).map(|i| v.put(i, i + 1, "+")).collect() }
-/// `not x in t.path`: in another file.
-fn other_file(v: &View) -> Vec<String> {
-    (1..v.t.len()).filter(|i| v.at(*i) == "in" && v.word(i - 1) && v.word(i + 1) && v.at(i + 2) == "." && v.is(i + 3, &["path", "file"])).map(|i| {
-        let not = v.before(i, 2) == "not";
-        v.put(i - 1 - usize::from(not), i + 4, &format!("{}.file {} {}.file", v.at(i - 1), if not { "!=" } else { "=" }, v.at(i + 1)))
-    }).collect()
-}
 /// `t contains c`.
 fn contains(v: &View) -> Vec<String> {
     (1..v.t.len()).filter(|i| v.at(*i) == "contains" && v.word(i - 1) && v.before(*i, 2) != "." && (v.word(i + 1) || matches!(v.t.get(i + 1), Some((T::Code(_), _))))).map(|i| v.put(i - 1, i + 2, &format!("{} in {}", v.at(i + 1), v.at(i - 1)))).collect()
@@ -366,86 +342,7 @@ fn taken_name(v: &View) -> Vec<String> {
         t
     }).collect()
 }
-/// `p owns f`.
-fn owns(v: &View) -> Vec<String> { (1..v.t.len()).filter(|i| v.is(*i, &["owns", "owned"]) && v.word(i - 1) && v.word(i + 1)).map(|i| v.put(i - 1, i + 2, &format!("{}.owner = {}.name", v.at(i + 1), v.at(i - 1)))).collect() }
-/// `x imports f` of a function: only files are imported.
-fn uses(v: &View) -> Vec<String> { if v.p.say.starts_with("`imports` ") { (1..v.t.len()).filter(|i| v.at(*i) == "imports").map(|i| v.put(i, i + 1, "uses")).collect() } else { vec![] } }
-/// `f calls (functions g where …) show f, g`, `exists g where … show f, g`: rows
-/// of two.
-fn lifted(v: &View) -> Vec<String> {
-    let g = v.at(v.i);
-    let Some(w) = (0..v.t.len()).find(|i| v.at(*i) == "where") else { return vec![] };
-    if !v.word(v.i) || g.len() > 2 || v.at(0) != "find" || !v.p.say.starts_with("nothing is called") { return vec![]; }
-    let Some(k) = (w..v.i).find(|k| v.at(k + 1) == g && v.at(k + 2) == "where") else { return vec![] };
-    let (kind, open) = match v.kind(k) { Some(kind) => (kind, k - 1), None if v.at(k) == "exists" => ("anything", k), None => return vec![] };
-    let t = if v.at(open) == "exists" { let e = v.end(k + 3); v.put(open, e, v.text(k + 3, e)) } else {
-        let Some(c) = (v.at(open) == "(").then(|| v.closes(open)).flatten() else { return vec![] };
-        let inner = v.text(k + 3, c);
-        if v.verb(open - 1) || v.before(open, 1) == "+" { v.put(open, c + 1, &format!("{g} and {inner}")) } else if matches!(v.before(open, 1), "and" | "where") { v.put(open, c + 1, inner) } else { return vec![] }
-    };
-    let at = v.t[w].1.from;
-    vec![format!("{}, {kind} {g} {}", t[..at].trim_end(), &t[at..])]
-}
-/// `c.author.name`, `c.author = p` and `c touches p` of a person: people are
-/// told by their names.
-fn by_name(v: &View) -> Vec<String> {
-    let mut out: Vec<String> = (2..v.t.len()).filter(|i| v.at(*i) == "name" && v.before(*i, 1) == "." && v.is(i - 2, &["owner", "author"])).map(|i| v.put(i - 1, i + 1, "")).collect();
-    if v.p.say.starts_with("`touches` needs") && v.word(v.i) && v.before(v.i, 1) == "touches" && v.word(v.i - 2) { out.push(v.put(v.i - 2, v.i + 1, &format!("{}.author = {}.name", v.before(v.i, 2), v.at(v.i)))); }
-    out
-}
-/// `f = x.function`: `x` stands in it.
-fn same_place(v: &View) -> Vec<String> {
-    (1..v.t.len()).filter(|i| v.at(*i) == "=").filter_map(|i| {
-        if v.word(i - 1) && v.before(i, 2) != "." && v.word(i + 1) && v.at(i + 2) == "." && v.at(i + 3) == "function" && v.at(i + 4) != "." { return Some(v.put(i - 1, i + 4, &format!("{} in {}", v.at(i + 1), v.at(i - 1)))); }
-        (i > 3 && v.before(i, 1) == "function" && v.before(i, 2) == "." && v.word(i + 1) && v.at(i + 2) != ".").then(|| v.put(i - 3, i + 2, &format!("{} in {}", v.at(i - 3), v.at(i + 1))))
-    }).collect()
-}
 /// `where count(…)` alone: there are some.
 fn some(v: &View) -> Vec<String> { if v.p.say.contains("a comparison") && v.before(v.i, 1) == ")" { vec![v.put(v.i, v.i, " > 0")] } else { vec![] } }
 /// Letters and digits only, all small.
 fn plain(s: &str) -> String { s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() }
-/// `f in (functions g where …) calls f`: the set does it, and `f` is not in it.
-fn one_too_many(v: &View) -> Vec<String> {
-    (1..v.t.len()).filter(|i| v.at(*i) == "in" && v.word(i - 1) && v.before(*i, 2) != "." && v.at(i + 1) == "(").filter_map(|i| { let c = v.closes(i + 1)?; v.verb(c + 1).then(|| v.put(i - 1, i + 1, "")) }).collect()
-}
-/// `… to `run($$$)` x avoiding `check($$$)`` and `not path contains `check($$$)``.
-fn avoided(v: &View) -> Vec<String> {
-    let Some(to) = (1..v.t.len()).find(|i| v.at(*i) == "to") else { return vec![] };
-    // Before the name of the end.
-    let at = if v.at(to + 1) == "(" { v.closes(to + 1).map_or(to + 2, |c| c + 1) } else { to + 2 };
-    let mut out = vec![];
-    if v.word(at) && v.at(at + 1) == "avoiding" { out.push(v.put(at, at + 3, &format!("avoiding {} {}", v.at(at + 2), v.at(at)))); }
-    for i in (at..v.t.len()).filter(|i| v.at(*i) == "not") {
-        let Some(c) = (match () { () if v.at(i + 1) == "path" && v.is(i + 2, &["contains", "has", "includes"]) => Some(i + 3), () if v.at(i + 2) == "in" && v.is(i + 3, &["path", "x"]) => Some(i + 1), () => None }).filter(|c| matches!(v.t.get(*c).map(|t| &t.0), Some(T::Code(_)))) else { continue };
-        let e = i + 4;
-        // With the `and` or the `where` that led to it.
-        let (a, e) = if v.at(e) == "and" { (i, e + 1) } else { (i - 1, e) };
-        let rest = v.put(a, e, "");
-        let from = v.t[at].1.from;
-        out.push(format!("{}avoiding {} {}", &rest[..from], v.at(c), &rest[from..]));
-    }
-    out
-}
-/// `router.<anything>(x)`: `$X` stands for any one part.
-fn any_name(v: &View) -> Vec<String> {
-    let mut t = v.src.to_string();
-    for (_, at) in v.t.iter().rev().filter(|t| matches!(t.0, T::Code(_))) {
-        let mut code = v.src[at.from..at.to].to_string();
-        while let Some((a, b)) = code.find('<').and_then(|a| Some((a, a + code[a..].find('>')?))).filter(|(a, b)| b > &(a + 1) && code[a + 1..*b].chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
-            let name = code[a + 1..b].to_ascii_uppercase();
-            code.replace_range(a..=b, &format!("${name}"));
-        }
-        t.replace_range(at.from..at.to, &code);
-    }
-    if t == v.src { vec![] } else { vec![t] }
-}
-/// `find call path from "main" to "x" where x in "src"`: not a path to one
-/// thing, but all that can be got to.
-fn to_any(v: &View) -> Vec<String> {
-    if v.at(0) != "find" || v.at(1) != "call" || v.at(2) != "path" || v.at(3) != "from" { return vec![]; }
-    let Some(to) = (4..v.t.len()).find(|i| v.at(*i) == "to") else { return vec![] };
-    let x = v.at(to + 1).trim_matches('"');
-    if v.at(to + 2) != "where" || !(to + 3..v.t.len()).any(|i| v.at(i) == x) { return vec![]; }
-    let e = v.end(to + 3);
-    vec![format!("find functions {x} where {} calls+ {x} and {} {}", v.text(4, to), v.text(to + 3, e), v.text(e, v.t.len() - 1))]
-}

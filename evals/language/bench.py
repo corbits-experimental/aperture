@@ -1,7 +1,7 @@
 """bench.py SET [--url URL] [--tries N] [--guide FILE] [--show]: how well does a
 model write the query language after reading its page once?
 
-SET is `dev` or `held`. The model answers at an OpenAI-compatible URL, such as
+SET is `dev` or `held`, or the path of a file by fresh.py without `.txt`. The model answers at an OpenAI-compatible URL, such as
 that of `llama-server -m MODEL.gguf -c 16384 -np 1 --jinja --port 8817`. Each
 query is run on the shop, and its rows are compared with those of the query in
 the file. A query that is refused goes back with its message, as an agent would
@@ -10,20 +10,20 @@ import argparse, json, os, re, shlex, subprocess, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 here = os.path.dirname(os.path.abspath(__file__))
 a = argparse.ArgumentParser()
-a.add_argument('set', choices=['dev', 'held']); a.add_argument('--url', default='http://127.0.0.1:8817'); a.add_argument('--tries', type=int, default=3)
+a.add_argument('set'); a.add_argument('--url', default='http://127.0.0.1:8817'); a.add_argument('--tries', type=int, default=3)
 a.add_argument('--guide'); a.add_argument('--skill', help='a SKILL.md in place of the page; the model then writes whole commands'); a.add_argument('--show', action='store_true'); a.add_argument('--project', required=True); a.add_argument('--think', action='store_true'); a.add_argument('--save'); a.add_argument('--at-once', type=int, default=1)
 a.add_argument('--claude', help='a model that Claude Code knows, in place of the one at --url')
 a.add_argument('--answers', help='a JSON list of queries written elsewhere, one try each')
 a.add_argument('--bin', default=os.path.join(here, '../../target/release/aperture'))
 o = a.parse_args()
-if o.show and o.set == 'held': sys.exit('the held-out set only counts')
+if (o.show or o.save) and o.set.endswith('held'): sys.exit('the held-out set only counts')
 def ask(q, *more):
     p = subprocess.run([o.bin, '-C', o.project, '-n', '1000', '-f', 'json', 'ask', q, *more], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
     if p.returncode: return None, (p.stderr or p.stdout).strip()
     try: d = json.loads(p.stdout)['data']
     except ValueError: return None, p.stdout.strip() # such as --help
-    # Queries to go by are no answer yet.
-    if d.get('columns') == ['finds', 'query']: return None, '\n'.join(f'{a}\n  {b}' for a, b in d['rows'])
+    # An explanation of the language is no answer yet.
+    if d.get('columns') == []: return None, '\n'.join(d.get('notes', []))
     return d, ''
 def rows(d):
     """What was found, without how sure and without columns that were not asked for."""

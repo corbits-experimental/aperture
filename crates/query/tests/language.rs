@@ -76,11 +76,12 @@ fn mistakes_lead_to_what_was_meant() {
     let new: Vec<String> = old.split("\n\n\n").filter(|t| !t.trim().is_empty()).map(|t| {
         let q = t.trim_matches('\n').split("\n---\n").next().unwrap();
         let e = read(q, &w, NOW).err().unwrap_or_else(|| panic!("this is accepted:\n{q}")).to_string();
-        // The queries shown for comparison have a test of their own.
-        let e = e.split("\n\nQueries that work").next().unwrap();
+        // The explanations have a test of their own.
+        let (say, rest) = e.split_once("\n\nAbout ").unwrap_or((&e, ""));
+        let e = format!("{say}{}", rest.find("\n\nIf this is what you mean").map_or("", |i| &rest[i..]));
         // Whoever takes our advice must not be refused again.
         if let Some((_, t)) = e.split_once("\ntry:\n") { read(t, &w, NOW).unwrap_or_else(|e| panic!("{q}\nleads to\n{e}")); }
-        format!("{q}\n---\n{}", e.split_once("\n\n").map_or(&*e, |x| x.1))
+        format!("{q}\n---\n{}", e.split_once("\n\n").map_or(&e[..], |x| x.1))
     }).collect();
     let new = new.join("\n\n\n") + "\n";
     if std::env::var_os("BLESS").is_some() { std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/mistakes.txt"), &new).unwrap(); return; }
@@ -95,15 +96,28 @@ fn the_page_shows_only_what_works() {
     for q in examples { read(&q, &w, NOW).unwrap_or_else(|e| panic!("{q}\n{e}")); }
     for word in w.all() { assert!(p.contains(&format!("`{word}`")), "{word}"); }
 }
-/// What we show as a query that works does, and is found by what it is about.
+/// Every topic is explained, all that begins a clause or a condition is in one,
+/// and the marks that name the topics are not shown.
 #[test]
-fn examples_work_and_are_found() {
-    let w = all();
-    for (what, q) in aperture_query::examples::all() {
-        read(q, &w, NOW).unwrap_or_else(|e| panic!("{what}\n{e}"));
-        assert!(aperture_query::examples::near(what, 2).iter().any(|x| x.1 == q), "{what}");
+fn the_page_is_explained_by_topic() {
+    use aperture_query::topics::{about, names, search};
+    let (w, page) = (all(), page(&all()));
+    assert!(!page.contains("<!--"));
+    let raw = include_str!("../src/language.md");
+    let mut said = String::new();
+    for t in names() {
+        let s = search(t, 1, raw, &w).pop().unwrap_or_else(|| panic!("nothing about {t}"));
+        assert!(s.starts_with(&format!("About {t}:\n")) && s.lines().count() > 1 && !s.contains("<!--"), "{t}: {s}");
+        said += &s;
     }
-    assert!(aperture_query::examples::near("zzz", 2).is_empty());
+    for s in ["define ", "where ", "group by ", "having ", "sort by ", "limit ", "show ", "changed since", "added since", "new since", "gone since", "nothing calls", "calls+", "call path from", "data path from", "execution path from", "avoiding", "`entry`", "`exit`", "like ", "count(SET)", "$X of"] { assert!(said.contains(s), "no topic explains {s}"); }
+    // A mistake gets the part that it is in, and what such a thing has.
+    for (q, topic, has) in [("find commits c where c is large", "properties", "`message`"), ("find functions f where f.lines > 50 and f.complexity is high", "properties", "`complexity`"), ("find functions f where f calls+ `lock($$$)` x", "code", "in a condition"), ("find data path from `a` x to `b`", "data paths", "avoiding"),
+        ("find functions f where count(x) > 3", "counts", "count(SET)"), ("find widgets w", "sets", "`functions`"), ("find functions f where f changed since", "versions and dates", "REV")] {
+        let e = understand(q, &w).unwrap_err();
+        let s = about(&e[0], q, raw, &w);
+        assert!(s.starts_with(&format!("About {topic}:")) && s.contains(has), "{q}\n{s}");
+    }
 }
 /// Words, signs and nonsense in any order: never a crash, and whatever is
 /// accepted can be written back.

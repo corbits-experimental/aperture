@@ -18,7 +18,7 @@ impl Default for Ask { fn default() -> Self { Ask { suppliers: suppliers() } } }
 
 const PAGE: &str = include_str!("language.md");
 /// The language on one page, with the words of these suppliers.
-pub fn page(w: &Words) -> String { PAGE.replace("{WORDS}", w.help().trim_end()) }
+pub fn page(w: &Words) -> String { crate::topics::plain(PAGE).replace("{WORDS}", w.help().trim_end()) }
 
 /// Read a query, or explain what is wrong with it.
 pub fn read(src: &str, w: &Words, now: i64) -> Result<Checked> { understood(src, w, now).map_err(|(t, v)| refused(&t, &v, w, now, &|_| vec![])) }
@@ -33,15 +33,10 @@ fn understood(src: &str, w: &Words, now: i64) -> std::result::Result<Checked, (S
 }
 fn refused(t: &str, v: &[Problem], w: &Words, now: i64, known: Known) -> Error {
     let m = mended(v, t, w, now, known);
+    let (say, whole) = m.split_once(&format!("\n\n{MENDED}")).map_or((&*m, String::new()), |x| (x.0, format!("\n\n{MENDED}{}", x.1)));
     // A name that the project lacks is no question of how to write it.
-    let more = if m.contains(MENDED) || m.contains("\ntry:\nfind ") || m.contains("\ntry:\ndefine ") || v.iter().all(|p| p.say.contains("the project has no")) { String::new() } else { like(t, 2) };
-    Error::invalid(format!("this query cannot be run\n\n{m}{more}"))
-}
-/// Queries that work, about something like this.
-fn like(src: &str, n: usize) -> String {
-    let v = crate::examples::near(src, n);
-    if v.is_empty() { return String::new(); }
-    format!("\n\nQueries that work, to go by:{}", v.iter().map(|(what, q)| format!("\n- {what}:\n  {q}")).collect::<String>())
+    let about = match v.iter().find(|p| !p.say.contains("the project has no")) { Some(p) => format!("\n\n{}", crate::topics::about(p, t, PAGE, w)), None => String::new() };
+    Error::invalid(format!("this query cannot be run\n\n{say}{about}{whole}"))
 }
 /// The mistakes, and the query without them if that can be told.
 fn mended(v: &[Problem], src: &str, w: &Words, now: i64, known: Known) -> String {
@@ -51,24 +46,25 @@ fn mended(v: &[Problem], src: &str, w: &Words, now: i64, known: Known) -> String
     match fixed {
         // All mistakes are gone from it, so that it stands once, at the end.
         Some(t) => format!("{}\n\n{MENDED}\n{t}", show(&v.iter().map(|p| Problem { instead: p.instead.clone().filter(|_| !whole(p)), say: p.say.split("; there are ").next().unwrap_or(&p.say).into(), at: p.at }).collect::<Vec<_>>())),
-        None => show(v),
+        // What there is instead is said below, for such a thing.
+        None => show(&v.iter().map(|p| Problem { say: p.say.split("; there are ").next().unwrap_or(&p.say).into(), ..p.clone() }).collect::<Vec<_>>()),
     }
 }
 /// Stands before a query that was corrected.
 const MENDED: &str = "If this is what you mean, run it:";
-/// Whoever asks in plain words gets the queries and the ready-made answers that
-/// are nearest: an error of syntax would send them the wrong way.
-fn plain(cx: &AnalysisContext, src: &str) -> Option<Report> {
-    if src.split(|c: char| !c.is_alphanumeric()).any(|w| w == "find" || w == "define") || src.split_whitespace().count() < 2 { return None; }
-    let near = crate::examples::near(src, NEAR);
+/// Whoever asks in plain words gets the parts of the language and the ready-made
+/// answers that these words are about: an error of syntax would send them the
+/// wrong way.
+fn plain(cx: &AnalysisContext, src: &str, w: &Words) -> Option<Report> {
+    if src.split(|c: char| !c.is_alphanumeric()).any(|w| w == "find" || w == "define") { return None; }
+    let near = crate::topics::search(src, 2, PAGE, w);
+    if near.is_empty() && src.split_whitespace().count() < 2 { return None; }
     let all: Vec<_> = cx.analyses.iter().map(|a| a.manifest()).filter(|m| m.id != cx.id).collect();
-    let mut r = Report::new("Queries to go by", Shape::Table { columns: vec!["finds".into(), "query".into()], rows: near.iter().map(|(what, q)| vec![json!(what), json!(q)]).collect() })
-        .note("Put your own names, code and conditions into the nearest of these, and ask that. `aperture ask` alone explains the language.");
+    let mut r = Report::new("Help", Shape::Table { columns: vec![], rows: vec![] });
     if let Some(t) = aperture_module_api::catalogue::commands(&all, src) { r = r.note(format!("Ready-made answers near it:\n{t}")); }
-    Some(r)
+    for t in near { r = r.note(t); }
+    Some(r.note(format!("A query starts with `find`, as in `find functions f where f.lines > 100`. `aperture ask \"TOPIC\"` explains one part of the language: {}. `aperture ask` alone explains all of it.", crate::topics::names().map(|n| n.trim_matches('`')).collect::<Vec<_>>().join(", "))))
 }
-/// How many queries are shown to those who ask in plain words.
-const NEAR: usize = 5;
 /// What a query asks with words that the language does not have may be a
 /// question that has its answer already: `f.duplicated`.
 fn made_up(cx: &AnalysisContext, src: &str, w: &Words, e: Error) -> Error {
@@ -166,7 +162,7 @@ impl Analysis for Ask {
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let src = cx.params.str("query");
         if src.trim().is_empty() { return Ok(Report::new("Query language", Shape::Table { columns: vec![], rows: vec![] }).note(page(&words(&self.suppliers)))); }
-        if let Some(r) = plain(cx, src) { return Ok(r); }
+        if let Some(r) = plain(cx, src, &words(&self.suppliers)) { return Ok(r); }
         let t = self.answer(cx, src, cx.params.usize("limit"), cx.params.usize("commits"), false)?;
         // What came and went was perhaps only moved. Git does not read dates
         // the way a query does.

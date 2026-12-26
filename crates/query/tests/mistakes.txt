@@ -693,7 +693,7 @@ try: f.path = "src/db/client.ts"
 find functions f where f calls f show name, certain
 ---
 find functions f where f calls f show name, certain
-                                            ^^^^^^^ nothing is called `certain`; there are functions, types, files, directories, comments, tests, symbols, anything, loops, branches, tries, calls, parameters, commits, people, entry, exit
+                                            ^^^^^^^ nothing is called `certain`
 try: "certain" for a symbol or file of this name
 
 
@@ -840,17 +840,11 @@ find data path from `req.body` to `run($$$)` x avoiding `clean($$$)` where x.fun
 find data path from `req.body` to `run($$$)` x avoiding `clean($$$)` where x.function.exported
                                                ^^^^^^^^ expected the next clause, not `avoiding`
 
-If this is what you mean, run it:
-find data path from `req.body` to `run($$$)` avoiding `clean($$$)` x where x.function.exported
-
 
 find data path from `req.body` to `run($$$)` x where not path contains `clean($$$)` show path
 ---
 find data path from `req.body` to `run($$$)` x where not path contains `clean($$$)` show path
                                                                        ^^^^^^^^^^^^ expected text in quotes, not ``clean($$$)``
-
-If this is what you mean, run it:
-find data path from `req.body` to `run($$$)` avoiding `clean($$$)` x  show path
 
 
 find `$H = open($$$)` x where execution path from x to exit avoiding `$H.close()``
@@ -878,9 +872,6 @@ find functions f where f in (functions g where not g.exported) calls f
 find functions f where f in (functions g where not g.exported) calls f
                                                                ^^^^^ expected the next clause, not `calls`
 
-If this is what you mean, run it:
-find functions f where  (functions g where not g.exported) calls f
-
 
 find calls c where c.text like "Date.now" and not c.is_test
 ---
@@ -905,6 +896,3 @@ find call path from "main" to "x" where x in "src/db" show x
 ---
 find call path from "main" to "x" where x in "src/db" show x
                                         ^ nothing can be said with `x` here
-
-If this is what you mean, run it:
-find functions x where "main" calls+ x and x in "src/db" show x
