@@ -31,7 +31,18 @@ fn understood(src: &str, w: &Words, now: i64) -> std::result::Result<Checked, (S
         Err(v) => Err(understand(src, w).ok().map(|q| q.0.to_string()).and_then(|t| { let q = parse(&t, w).ok()?; Some((check(&q, &t, w, now).err()?, t)) }).map_or_else(|| (src.to_string(), v), |(v, t)| (t, v))),
     }
 }
-fn refused(t: &str, v: &[Problem], w: &Words, now: i64, known: Known) -> Error { Error::invalid(format!("this query cannot be run\n\n{}", mended(v, t, w, now, known))) }
+fn refused(t: &str, v: &[Problem], w: &Words, now: i64, known: Known) -> Error {
+    let m = mended(v, t, w, now, known);
+    // A name that the project lacks is no question of how to write it.
+    let more = if m.contains(MENDED) || m.contains("\ntry:\nfind ") || m.contains("\ntry:\ndefine ") || v.iter().all(|p| p.say.contains("the project has no")) { String::new() } else { like(t, 2) };
+    Error::invalid(format!("this query cannot be run\n\n{m}{more}"))
+}
+/// Queries that work, about something like this.
+fn like(src: &str, n: usize) -> String {
+    let v = crate::examples::near(src, n);
+    if v.is_empty() { return String::new(); }
+    format!("\n\nQueries that work, to go by:{}", v.iter().map(|(what, q)| format!("\n- {what}:\n  {q}")).collect::<String>())
+}
 /// The mistakes, and the query without them if that can be told.
 fn mended(v: &[Problem], src: &str, w: &Words, now: i64, known: Known) -> String {
     let show = |v: &[Problem]| v.iter().map(|p| p.show(src)).collect::<Vec<_>>().join("\n\n");
@@ -45,14 +56,19 @@ fn mended(v: &[Problem], src: &str, w: &Words, now: i64, known: Known) -> String
 }
 /// Stands before a query that was corrected.
 const MENDED: &str = "If this is what you mean, run it:";
-/// Whoever asks in plain words is told which ready-made answer may be meant: an
-/// error of syntax would send them the wrong way.
-fn plain(cx: &AnalysisContext, src: &str) -> Option<Error> {
-    if src.split(|c: char| !c.is_alphanumeric()).any(|w| w == "find") || src.split_whitespace().count() < 3 { return None; }
+/// Whoever asks in plain words gets the queries and the ready-made answers that
+/// are nearest: an error of syntax would send them the wrong way.
+fn plain(cx: &AnalysisContext, src: &str) -> Option<Report> {
+    if src.split(|c: char| !c.is_alphanumeric()).any(|w| w == "find" || w == "define") || src.split_whitespace().count() < 2 { return None; }
+    let near = crate::examples::near(src, NEAR);
     let all: Vec<_> = cx.analyses.iter().map(|a| a.manifest()).collect();
-    let near = aperture_module_api::catalogue::commands(&all, src).map_or(String::new(), |t| format!(" Ready-made answers near it:\n{t}\n"));
-    Some(Error::invalid(format!("this is no query: one starts with `find`, as in `find functions f where f.lines > 100`.{near}{}`aperture ask` explains the language", if near.is_empty() { " " } else { "" })))
+    let mut r = Report::new("Queries to go by", Shape::Table { columns: vec!["finds".into(), "query".into()], rows: near.iter().map(|(what, q)| vec![json!(what), json!(q)]).collect() })
+        .note("Put your own names, code and conditions into the nearest of these, and ask that. `aperture ask` alone explains the language.");
+    if let Some(t) = aperture_module_api::catalogue::commands(&all, src) { r = r.note(format!("Ready-made answers near it:\n{t}")); }
+    Some(r)
 }
+/// How many queries are shown to those who ask in plain words.
+const NEAR: usize = 5;
 /// What a query asks with words that the language does not have may be a
 /// question that has its answer already: `f.duplicated`.
 fn made_up(cx: &AnalysisContext, src: &str, w: &Words, e: Error) -> Error {
@@ -96,7 +112,6 @@ impl Ask {
         let q = match understood(src, &w, now) {
             Ok(q) => q,
             Err((t, v)) => {
-                if let Some(e) = plain(cx, src) { return Err(e); }
                 // What is given back should run, so the project has to know the names in it.
                 let (t2, v2, w2) = (t.clone(), v.clone(), w.clone());
                 let e = self.at(cx, None, None, commits, now, move |there| Ok(refused(&t2, &v2, &w2, now, &|q| named(q, there).unwrap_or_default()))).unwrap_or_else(|_| refused(&t, &v, &w, now, &|_| vec![]));
@@ -130,6 +145,7 @@ impl Analysis for Ask {
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let src = cx.params.str("query");
         if src.trim().is_empty() { return Ok(Report::new("Query language", Shape::Table { columns: vec![], rows: vec![] }).note(page(&words(&self.suppliers)))); }
+        if let Some(r) = plain(cx, src) { return Ok(r); }
         let t = self.answer(cx, src, cx.params.usize("limit"), cx.params.usize("commits"), false)?;
         // What came and went was perhaps only moved. Git does not read dates
         // the way a query does.

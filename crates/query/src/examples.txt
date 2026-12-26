@@ -1,0 +1,119 @@
+long functions, the longest first
+find functions f where f.lines > 100 sort by f.lines show f, f.lines
+
+hard to read, complicated functions, the most complex first
+find functions f where f.complexity > 15 sort by f.complexity show f, f.complexity
+
+functions with many parameters
+find functions f where f.parameters > 5 show f, f.parameters
+
+exported and used by nothing, unused
+find functions f where f.exported and nothing uses f
+
+called from only one other function; number of callers
+find functions f where count(functions g where g calls f) = 1
+
+who calls something, directly or through other functions; reaches, reachable
+find functions f where f calls+ "save"
+
+everything that a function ends up calling, in one directory; reachable from
+find functions f where "main" calls+ f and f in "src/store"
+
+not reached by any test, untested
+find functions f where f.exported and not tests calls+ f
+
+called by nothing except code of one directory, only by
+find functions f where f in "src/util" and anything calls f and not (anything g where not g in "src/cli") calls f
+
+functions that contain some code themselves
+find functions f where `setTimeout($$$)` in f and f.exported
+
+functions that get to some code, themselves or through other functions
+find functions f where `setTimeout($$$)` in f or f calls+ (functions g where `setTimeout($$$)` in g)
+
+places with a call or other code, inside loops, not in test files
+find `readSync($$$)` x where x in loops and not x.is_test
+
+places with some code that do not stand in a try, not caught
+find `connect($$$)` x where not x in tries
+
+loops that contain some code, such as await
+find loops x where `await sleep($$$)` in x
+
+places with some code in functions that were added or changed since a branch
+find `eval($$$)` x where x.function changed since "main" show x, x.function, x.file.owner
+
+calls of functions by the beginning or part of their name
+find calls c where c.name like "old*" and not c.is_test
+
+functions that are passed, handed or given to something as a callback, listener or argument, and what they reach
+define callbacks = $F of `queue.$_($_, $F)` find functions f where f in callbacks or callbacks calls+ f
+
+functions whose signature changed, and their callers that did not change
+find functions f, functions g where f.signature changed since "main" and g calls f and not g changed since "main" show f, g
+
+functions that grew, before and now, at an old version
+find functions f where f.lines at "main" < 40 and f.lines >= 40 show f, f.lines at "main", f.lines
+
+what was found in an old version and is gone, no longer, not any more
+find functions f where f calls+ "send" gone since "main"
+
+what is found now and was not before, new
+find functions f where f calls+ "send" new since "main"
+
+functions with the same name in different files, pairs, each pair once
+find functions f, g where f.name = g.name and f.path < g.path show f, g
+
+functions with the same body or shape, duplicates, copies
+find functions f, g where f.shape = g.shape and f.file = g.file and f.line < g.line show f, g
+
+files or directories that use or import each other, pairs, each pair once
+find files a, b where a uses b and b uses a and a.path < b.path show a, b
+
+types of a directory that nothing outside their own file uses
+find types t where t in "src/api" and not (anything g where g.file != t.file) uses t
+
+files by number of functions, most first, count per file, per directory
+find functions f group by f.file sort by count limit 5 show f.file, count
+
+for each file, how many of its functions have some property, count with a condition, including zero
+find files d sort by count(functions f where f in d and f.lines > 50) show d, count(functions f where f in d and f.lines > 50)
+
+commits per author, person or month since a date
+find commits c where c touches "src/ui" and c.date > "30 days ago" group by c.author sort by count show c.author, count
+
+files with many fixes, commits that fix bugs
+find files f where count(commits c where c.is_fix and c touches f) >= 3 show f, count(commits c where c.is_fix and c touches f)
+
+people who made many commits somewhere, and own files or none there
+find people p where count(commits c where c.author = p.name and c touches "src/ui") > 5 and count(files f where f in "src/ui" and f.owner = p.name) = 0
+
+comments with some text
+find comments c where c.text like "*HACK*" and c in "src"
+
+chain of calls from one function to another
+find call path from "main" to "save"
+
+data flow, where a value ends up; a value flows into a call without passing through, unescaped, unchecked
+find data path from `req.headers` to `run($$$)` avoiding `quote($$$)`
+
+data flow into a part of a call, the first argument of a call
+find data path from `readLine($$$)` to $C of `exec($C, $$$)`
+
+data flow that ends in functions that changed, show the path, the owner; environment, configuration
+find data path from `config.$_` to `print($$$)` x where x.function changed since "main" show path, x.file.owner
+
+data flow from the parameters of some functions, exported ones
+find data path from (parameters p where p.function.exported) to `writeFile($$$)`
+
+data flow from what a function gives back, its result, to where a member of it is used, without a check
+find data path from `getItem($$$)` to $R of `$R.$_` avoiding `if ($_) $$$`
+
+never closed, released, unlocked or freed on some path to the end of the function, the same object
+find `$F.open($$$)` x where execution path from x to exit avoiding `$F.close($$$)`
+
+done without being checked first, before it, on some path from the start of the function, the same thing
+find `send($M)` x where execution path from entry to x avoiding `check($M)`
+
+functions in which something happens between two calls, while something is open
+find `fetchAll($$$)` x where execution path from `start()` to x avoiding `stop()` show x.function, x

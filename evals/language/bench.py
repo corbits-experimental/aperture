@@ -18,9 +18,10 @@ a.add_argument('--bin', default=os.path.join(here, '../../target/release/apertur
 o = a.parse_args()
 if o.show and o.set == 'held': sys.exit('the held-out set only counts')
 def ask(q, *more):
-    p = subprocess.run([o.bin, '-C', o.project, '-n', '1000', '-f', 'json', 'ask', q, *more], capture_output=True, text=True, timeout=60)
+    p = subprocess.run([o.bin, '-C', o.project, '-n', '1000', '-f', 'json', 'ask', q, *more], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
     if p.returncode: return None, (p.stderr or p.stdout).strip()
-    d = json.loads(p.stdout)['data']
+    try: d = json.loads(p.stdout)['data']
+    except ValueError: return None, p.stdout.strip() # such as --help
     return d, ''
 def rows(d):
     """What was found, without how sure and without columns that were not asked for."""
@@ -42,7 +43,7 @@ def same(got, want, wanted):
 guide = open(o.guide).read() if o.guide else subprocess.run([o.bin, '-C', o.project, 'ask'], capture_output=True, text=True).stdout
 system = 'You write queries in the query language that this page describes. Answer with one query in a code block and nothing else.\n\n' + guide
 page = subprocess.run([o.bin, '-C', o.project, 'ask'], capture_output=True, text=True).stdout
-if o.skill: system = "You answer questions about the code in the current directory. Answer each with one `aperture ask '…'` command in a code block and nothing else. To read about the language first, answer `aperture ask` alone.\n\n" + open(o.skill).read().split('---\n', 2)[2]
+if o.skill: system = "You answer questions about the code in the current directory. Answer each with one `aperture ask '…'` command in a code block and nothing else. What it prints comes back, and you can go on from there.\n\n" + open(o.skill).read().split('---\n', 2)[2]
 def model(messages):
     if o.claude:
         said = '\n\n'.join(('You answered:\n' if m['role'] == 'assistant' else '') + m['content'] for m in messages[1:])
@@ -72,6 +73,9 @@ def one(c):
             log.append('(read the page)'); talk += [{'role': 'assistant', 'content': t}, {'role': 'user', 'content': page}]; t = model(talk); x = query(t)
         if o.skill and re.match(r'aperture (?!ask)', x): # which may well be the better answer, but is not what is tried here
             log.append(x); talk += [{'role': 'assistant', 'content': t}, {'role': 'user', 'content': 'Only `aperture ask` can be run here. Write a query.'}]; t = model(talk); x = query(t)
+        if o.skill and x and not re.search(r'\b(find|define)\b', x): # plain words, or --help: also reading, which is no try the first time
+            said = subprocess.run([o.bin, '-C', o.project, 'ask', *shlex.split(x if x.startswith('-') else shlex.quote(x))], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout
+            log += [x, '(was shown queries)']; talk += [{'role': 'assistant', 'content': t}, {'role': 'user', 'content': said}]; t = model(talk); x = query(t)
         got, e = ask(x); log += [x, e]
         if got is not None: return q, (n + 1 if same(got, want, ref) else 'other rows'), log + ([] if same(got, want, ref) else ['want ' + ref, f"{len(rows(got))} rows, not {len(rows(want))}"])
         talk += [{'role': 'assistant', 'content': t}, {'role': 'user', 'content': e + '\n\nWrite the whole query again.'}]

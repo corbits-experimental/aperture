@@ -76,6 +76,8 @@ fn mistakes_lead_to_what_was_meant() {
     let new: Vec<String> = old.split("\n\n\n").filter(|t| !t.trim().is_empty()).map(|t| {
         let q = t.trim_matches('\n').split("\n---\n").next().unwrap();
         let e = read(q, &w, NOW).err().unwrap_or_else(|| panic!("this is accepted:\n{q}")).to_string();
+        // The queries shown for comparison have a test of their own.
+        let e = e.split("\n\nQueries that work").next().unwrap();
         // Whoever takes our advice must not be refused again.
         if let Some((_, t)) = e.split_once("\ntry:\n") { read(t, &w, NOW).unwrap_or_else(|e| panic!("{q}\nleads to\n{e}")); }
         format!("{q}\n---\n{}", e.split_once("\n\n").map_or(&*e, |x| x.1))
@@ -92,6 +94,16 @@ fn the_page_shows_only_what_works() {
     assert_eq!(examples.len(), 7);
     for q in examples { read(&q, &w, NOW).unwrap_or_else(|e| panic!("{q}\n{e}")); }
     for word in w.all() { assert!(p.contains(&format!("`{word}`")), "{word}"); }
+}
+/// What we show as a query that works does, and is found by what it is about.
+#[test]
+fn examples_work_and_are_found() {
+    let w = all();
+    for (what, q) in aperture_query::examples::all() {
+        read(q, &w, NOW).unwrap_or_else(|e| panic!("{what}\n{e}"));
+        assert!(aperture_query::examples::near(what, 2).iter().any(|x| x.1 == q), "{what}");
+    }
+    assert!(aperture_query::examples::near("zzz", 2).is_empty());
 }
 /// Words, signs and nonsense in any order: never a crash, and whatever is
 /// accepted can be written back.
