@@ -1,5 +1,8 @@
 # Aperture
 
+## ⚠️ WARNING: Here be dragons 🐉
+This is a highly volatile and unstable codebase that's still being molded. It already yielded great results and you're welcome to use it, but expect breaking changes often. Also, the prose is still generative, and while it has been deslopped, it might still read weird or be confusing. 
+
 Code intelligence for agents and people: a Rust library, a command line tool and an MCP server over one index.
 
 ```bash
