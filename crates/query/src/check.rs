@@ -569,7 +569,7 @@ impl Check<'_> {
                 let (from, sort) = self.prop(word, &types, rev.as_deref(), e.at)?;
                 Col::Prop { of: i, via, from, sort }
             }
-            ExprX::Count(None) => if grouped { Col::Rows } else { return Err(wrong(e.at, "`count` alone counts the rows of a group; how many there are in all is said with every answer").or("group by …   or   count(functions g where g calls f)")) },
+            ExprX::Count(None) => if grouped { Col::Rows } else { return Err(wrong(e.at, "`count` alone counts the rows of a group; how many there are in all is said with every answer. A `count(…)` that is to be sorted by or shown is written out there again").or("group by …   or   count(functions g where g calls f)")) },
             ExprX::Count(Some(s)) => {
                 if grouped && matches!(&s.x, SetX::Word(w) if self.w.kind(w).is_some() && self.var(w).is_none()) { return Err(wrong(s.at, "the rows of a group are `count`, and different things in it `count(f)`").or("count")); }
                 if grouped { return Ok(Col::Different(self.position(s).map_err(|e| { let e = wrong(e.at, "in a group, only things named in `find` can be counted"); if let SetX::Where { set, name: Some(n), .. } = &s.x { e.or(format!("find …, {} {n}   with its condition after `where`, and then   count({n})", self.text(set.at))) } else { e } })?)); }

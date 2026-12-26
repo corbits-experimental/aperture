@@ -48,7 +48,7 @@ fn made_up(cx: &AnalysisContext, src: &str, w: &Words, e: Error) -> Error {
     // What stands in quotes or backticks belongs to the project.
     let mut open = None;
     let bare: String = src.chars().map(|c| match open { Some(o) => { if c == o { open = None; } ' ' } None if matches!(c, '"' | '`') => { open = Some(c); ' ' } None => c }).collect();
-    let asked: Vec<&str> = bare.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|x| x.len() > 3 && !w.is_word(x) && !crate::syntax::GRAMMAR.contains(x)).collect();
+    let asked: Vec<&str> = bare.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|x| x.len() > 3 && !w.is_word(x) && !w.since.iter().any(|s| s.word.split(['|', ' ']).any(|y| y == *x)) && *x != "since" && !crate::syntax::GRAMMAR.contains(x)).collect();
     let all: Vec<_> = cx.analyses.iter().map(|a| a.manifest()).filter(|m| m.id != cx.id).collect();
     match aperture_module_api::catalogue::commands(&all, &asked.join(" ")) { Some(t) if !asked.is_empty() => Error::invalid(format!("{e}\n\nReady-made answers near it:\n{t}")), _ => e }
 }

@@ -261,7 +261,7 @@ where f in commits
 find functions show count
 ---
 show count
-     ^^^^^ `count` alone counts the rows of a group; how many there are in all is said with every answer
+     ^^^^^ `count` alone counts the rows of a group; how many there are in all is said with every answer. A `count(…)` that is to be sorted by or shown is written out there again
 try: group by …   or   count(functions g where g calls f)
 
 The whole query, as it is written here:
@@ -619,14 +619,14 @@ try: (functions c where c.…)
 find commits c where c touches "src/billing" show count
 ---
 find commits c where c touches "src/billing" show count
-                                                  ^^^^^ `count` alone counts the rows of a group; how many there are in all is said with every answer
+                                                  ^^^^^ `count` alone counts the rows of a group; how many there are in all is said with every answer. A `count(…)` that is to be sorted by or shown is written out there again
 try: group by …   or   count(functions g where g calls f)
 
 
 find commits c where c touches "src/billing" show author, count
 ---
 show c.author, count
-               ^^^^^ `count` alone counts the rows of a group; how many there are in all is said with every answer
+               ^^^^^ `count` alone counts the rows of a group; how many there are in all is said with every answer. A `count(…)` that is to be sorted by or shown is written out there again
 try: group by …   or   count(functions g where g calls f)
 
 The whole query, as it is written here:

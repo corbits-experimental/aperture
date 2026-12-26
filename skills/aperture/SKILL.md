@@ -87,20 +87,32 @@ Run `aperture analyze NAME`:
 
 ## Anything else: `ask`
 
-For code with certain properties, or the way from one thing to another:
+`aperture ask 'QUERY'` finds things with certain properties, or a way from one thing to another. Name what you look for, then speak of it by that name:
 
-    aperture ask 'find functions f where f.exported and f.lines > 100 sort by f.lines show f, f.lines'
-    aperture ask 'find functions f where f in "src/api" and f calls+ "query" and not tests calls+ f'
-    aperture ask 'find functions f where count(functions g where g calls f) >= 10'
-    aperture ask 'find functions f where f.name like "get*" and `eval($$$)` in f'
-    aperture ask 'find data path from `req.body` to `db.query($$$)`'
+| To find | QUERY |
+|---|---|
+| Long exported functions, longest first | `find functions f where f.exported and f.lines > 100 sort by f.lines show f, f.lines` |
+| What in a directory reaches `query`, untested | `find functions f where f in "src/api" and f calls+ "query" and not tests calls+ f` |
+| What has many callers | `find functions f where count(functions g where g calls f) >= 10` |
+| Types of an interface that nothing uses | `find types t where t implements "Store" and nothing uses t` |
+| Places in the code, by an example of it | ``find `eval($$$)` x where x in loops and not x.is_test`` |
+| Comments that say something | `find comments c where c.text like "*HACK*" and c in "src"` |
+| What has grown since a branch | `find functions f where f changed since "main" and f.lines at "main" < 50 and f.lines >= 50` |
+| How many per group | `find commits c where c.is_fix and c touches "src/api" group by c.author sort by count show c.author, count` |
+| Counts, most first: write the count again to sort by it or show it | `find files f sort by count(commits c where c touches f) show f, count(commits c where c touches f)` |
+| Pairs | `find functions f, g where f.name = g.name and f.path < g.path` |
+| Where a value ends up, unless it goes through something | ``find data path from `req.body` to `run($$$)` avoiding `clean($$$)` `` |
+| The same, only in new functions: name the end of the path | ``find data path from `req.body` to `run($$$)` x where x.function added since "main"`` |
+| What calls into code of a form | ``find functions f where f calls+ (functions g where `run($$$)` in g)`` |
+| What may never be closed | ``find `$H = open($$$)` x where execution path from x to exit avoiding `$H.close()` `` |
 
-- Clauses in this order: `find`, `where`, `group by`, `sort by` (greatest first), `limit`, `show`.
-- Names and paths in double quotes, code in backticks, the whole query in single quotes.
-- Verbs have no dot: `f calls g`, `f uses g`, `f imports g`. `+` is any number of steps. For none: `nothing calls f`.
-- Text: `=` or `like "*part*"`. Mixing `and` with `or` needs parentheses.
+- Kinds: `functions`, `types`, `files`, `directories`, `symbols`, `anything`, `comments`, `tests`, `parameters`, `calls`, `loops`, `tries`, `branches`, `commits`, `people`.
+- Verbs: `calls`, `uses`, `imports` (files and directories), `implements` (types), `touches` (commits and people). They have no dot. `+` means through any number of steps. "None" is `nothing calls f`, or `not` before the whole condition: `not x in tries`.
+- Order: `find`, `where`, `group by`, `sort by` (greatest first), `limit`, `show`. At the end, `new since "main"` keeps only results that were not there then, and `gone since "main"` gives those that no longer are.
+- Names, paths, dates and branches go in double quotes, code in backticks, the whole query in single quotes. In code, `$$$` is any arguments and `$X` any one part.
+- Text is compared with `=` or `like "*part*"`. Mixing `and` with `or` needs parentheses.
 
-If a query is refused, the message says what to write. `aperture ask` alone prints the whole language, so read that before you write any other kind of query.
+If your query is unlike all of these, run `aperture ask` alone first: it prints the whole language with every property. If a query is refused, the message says what to write.
 
 ## The answer
 

@@ -257,6 +257,12 @@ impl Parser<'_> {
     fn me(&mut self, at: At) -> P<S> {
         let here = self.scope.iter().rev().find(|s| !s.is_empty()).cloned().unwrap_or_default();
         match &here[..] {
+            // What a path ends at can have a name, and few think of giving it one.
+            [] if self.src[..at.from].contains(" path from ") => {
+                let before = self.src[..at.from].trim_end();
+                let before = before.strip_suffix("where").unwrap_or(before).trim_end();
+                Err(wrong(at, "name what the path ends at, and speak of it by that name").or(format!("{before} x where x.function {}", match self.text(at) { "changed" | "added" => self.rest(), _ => "…" })))
+            }
             [] => Err(wrong(at, "say of what").or("find functions f where f.lines > 50")),
             [x] => Ok(word(at, x)),
             more => Err(wrong(at, format!("a row has several things; say which this is about: {}", more.join(" or "))).or(format!("{}{}{}", more[0], if self.w.prop(self.text(at)).is_some() { "." } else { " " }, self.text(at)))),
