@@ -15,7 +15,7 @@ fn layer(name: &str, dir: &str) -> Option<u8> {
         "aperture-lib" => 5,
         "aperture-service" => 6,
         "aperture-mcp" => 7,
-        "aperture-cli" => 8,
+        "aperture-code" => 8,
         "aperture-testkit" | "xtask" => return None,
         _ if ["store", "vcs", "view", "lang", "analysis"].iter().any(|k| dir.contains(&format!("/crates/{k}/"))) => 3,
         _ => { eprintln!("{name} has no layer; add it to xtask"); exit(1) }

@@ -3,6 +3,9 @@ name = "aperture-module-api"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Extension ports"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 globset.workspace = true

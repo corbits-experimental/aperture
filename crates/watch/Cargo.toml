@@ -3,6 +3,9 @@ name = "aperture-watch"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Which files changed, from the operating system instead of a directory walk"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-model.workspace = true

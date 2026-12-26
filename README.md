@@ -6,7 +6,7 @@ This is a highly volatile and unstable codebase that's still being molded. It al
 Code intelligence for agents and people: a Rust library, a command line tool and an MCP server over one index.
 
 ```bash
-cargo install --path crates/cli
+cargo install aperture-code
 ```
 
 ```bash
@@ -46,3 +46,5 @@ Rust, TypeScript, JavaScript, Python and Go are understood. Every reference says
 **To extend it:** a plugin is any program that reads and writes JSON: [an analysis](examples/plugins/todo_count.py), [a check in every review](examples/plugins/risky_words.py) or [a risk signal](examples/plugins/late_commits.py). Our own reports use nothing that you cannot: [`unused` as a rule](examples/checks/dead-code.toml) and [`untested-changes` as a plugin](examples/plugins/untested_changes.py) are rebuilt from outside, and tests compare them with ours. `[compose.…]` in `aperture.toml` chooses which checks, sections and signals a project uses; see [Everything is made of parts](docs/architecture.md#everything-is-made-of-parts). `aperture.toml` declares layers, plugins and storage, and a running server takes up changes to it; [Aperture's own](aperture.toml) is an example.
 
 More: [architecture](docs/architecture.md), [plan and status](docs/build-plan.md), [design of the wish list, and what became of it](docs/design-wishlist.md).
+
+**License:** GPLv2 with the [GPLv2-AI exception](GPLv2-AI-Exception.md); see [LICENSE.md](LICENSE.md).

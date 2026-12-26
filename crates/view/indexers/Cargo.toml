@@ -3,6 +3,9 @@ name = "aperture-view-indexers"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Programs that write precise SCIP indexes, and how to start them"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-model.workspace = true

@@ -20,7 +20,7 @@ The build order is in [build-plan.md](build-plan.md). Statements marked **[teste
 ## Layers
 
 ```
-L8  cli          aperture-cli
+L8  cli          aperture-code
 L7  mcp          aperture-mcp
 L6  service      one request format; one owner per index, shared over a socket
 L5  facade       aperture-lib          composition only: picks modules, wires them

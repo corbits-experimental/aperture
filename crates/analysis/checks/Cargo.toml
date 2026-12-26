@@ -3,6 +3,9 @@ name = "aperture-analysis-checks"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Rules under one name"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-core.workspace = true

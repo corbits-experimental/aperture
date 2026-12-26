@@ -3,6 +3,9 @@ name = "aperture-analysis-layering"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Checks imports against the layers declared in aperture.toml"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-core.workspace = true

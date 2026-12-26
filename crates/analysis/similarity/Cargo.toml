@@ -3,6 +3,9 @@ name = "aperture-analysis-similarity"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Code of the same shape, whatever its names"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-core.workspace = true

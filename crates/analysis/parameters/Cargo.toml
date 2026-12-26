@@ -3,6 +3,9 @@ name = "aperture-analysis-parameters"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Parameters that could be taken away, since every call gives them the same"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-core.workspace = true

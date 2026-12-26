@@ -3,6 +3,9 @@ name = "aperture-render"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Turns reports into text for programs, terminals, documents and browsers"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-model.workspace = true

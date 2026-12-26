@@ -342,7 +342,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "aperture-cli"
+name = "aperture-code"
 version = "0.1.0"
 dependencies = [
  "aperture-lib",
