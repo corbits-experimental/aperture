@@ -5,8 +5,8 @@ one, and nothing about the query language. Two others each write a query for eve
 language, and see what Aperture answers. A question is kept if both found the
 same things, so that the reference does not rest on one reading of it. The
 questions are then split by their hash into OUT-dev.txt, to look at, and
-OUT-held.txt, of which nobody reads more than the totals. They name things of
-the project, so OUT is outside the repository unless the project is public."""
+OUT-held.txt, of which nobody reads more than the totals. Take a project that is
+public and that Aperture was not developed on."""
 import argparse, hashlib, json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 here = os.path.dirname(os.path.abspath(__file__))
@@ -18,11 +18,14 @@ def claude(model, system, said):
     env = {k: v for k, v in os.environ.items() if not k.startswith('CLAUDE')}
     return subprocess.run(['claude', '-p', said, '--model', model, '--system-prompt', system, '--tools', '', '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence'], cwd=o.project, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600).stdout
 def sh(*c): return subprocess.run(c, cwd=o.project, capture_output=True, text=True).stdout
-about = 'Files:\n' + '\n'.join(sh('git', 'ls-files').split('\n')[:400]) + '\n\nBranches and tags:\n' + sh('git', 'branch', '--format=%(refname:short)') + sh('git', 'tag') + '\nLatest commits:\n' + sh('git', 'log', '--format=%as %an: %s', '-60') + '\nSome code:\n' + sh('git', 'grep', '-hE', r'^export (async )?(function|class|interface|const) ')[:9000]
+def some(t, n):
+    """Lines from all over it, the same ones each time."""
+    l = t.strip().split('\n'); return '\n'.join(l[::max(1, -(-len(l) // n))])
+about = 'Files, some of them:\n' + some(sh('git', 'ls-files', '*.ts', '*.tsx', '*.js', '*.rs', '*.go', '*.py'), 400) + '\n\nBranches and tags:\n' + some(sh('git', 'branch', '--format=%(refname:short)') + sh('git', 'tag', '--sort=-creatordate'), 20) + '\nLatest commits:\n' + sh('git', 'log', '--format=%as %an: %s', '-60') + '\nSome code:\n' + some(sh('git', 'grep', '-hE', r'^(export (async )?(function|class|interface) |func |pub fn |def |class )', '--', ':!*test*'), 150)
 known = 'functions, types, files, directories, comments, tests, commits and people; what calls, uses, imports and implements what, directly or through others; length, complexity, parameters, whether exported or a test; the text of code and comments, and whether it is in a loop or a try block; who changed what and when, and all of this at older versions too; where a value flows; what may run before or after something else in a function'
 topics = ['one definite thing: who calls, uses or imports it, what is in it, where it is', 'things that meet two or three conditions at once', 'counts, rankings, groups and pairs', 'history: what changed, came or went between two versions or dates, and by whom', 'things that lack something, such as a test, a caller or a check', 'reaching: through any number of calls, imports or steps of a value, or before and after within a function']
 def write(t):
-    return claude('opus', 'You are a developer who asks a colleague questions about a codebase.', f'{about}\n\nWrite {o.count // len(topics)} questions about this codebase, on: {t}.\nEach must have one definite answer, which is a list of things (functions, files, places, commits, people…) that can be worked out from the code and its git history. What can be known is: {known}. A third should be easy and two thirds need thought. Name real things from above, and word them as people do. Do not repeat a kind of question. One question per line, nothing else.')
+    return claude('opus', 'You are a developer who asks a colleague questions about a codebase.', f'{about}\n\nWrite {o.count // len(topics)} questions about this codebase, on: {t}.\nEach must have one definite answer, which is a list of things (functions, files, places, commits, people…) that can be worked out from the code and its git history. What can be known is: {known}. A third should be easy and two thirds need thought. Name real things from above, and word them as people do. Ask one thing at a time, and do not repeat a kind of question. One question per line, nothing else.')
 page = sh(o.bin, 'ask')
 def solve(model, q):
     """The query and its answer, or why there is none."""
