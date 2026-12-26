@@ -442,6 +442,11 @@ pub trait FactsView: Sync {
     fn paths(&self) -> Vec<String>;
     fn facts(&self, path: &str) -> Option<Arc<FileFacts>>;
     /// Extract facts for a historical blob, using the cache.
+    /// May the whole history be read now? Fails if someone should ask for it
+    /// first, because it takes long and never was.
+    fn may_read_history(&self) -> Result<()> { Ok(()) }
+    /// It was read, down to the last version.
+    fn history_was_read(&self) -> Result<()> { Ok(()) }
     fn historical(&self, path: &str, blobs: &[BlobId]) -> Result<Vec<Option<Arc<FileFacts>>>>;
     fn source(&self, path: &str) -> Option<String>;
     /// The same, and whether the index is about this very text.
@@ -639,6 +644,9 @@ pub mod toml_value {
     #[serde(default, deny_unknown_fields)]
     pub struct Config {
         pub ignore: Vec<String>,
+        /// Index a project that has no index at the first question, instead of
+        /// asking for `aperture index`.
+        pub auto_index: bool,
         pub store: Store,
         #[serde(rename = "layer")]
         pub layers: Vec<Layer>,

@@ -50,6 +50,7 @@ pub(crate) fn turn<T>(watch: &Progress, mut take: impl FnMut() -> Option<T>) -> 
     }
 }
 
+const NO_INDEX: &str = "this project has no index yet. Make it once with `aperture index`: it takes seconds for the code of most projects, and up to minutes for a long history. Later commands keep it up to date by themselves. To have it made whenever it is missing, add --auto-index, or `auto_index = true` to aperture.toml";
 impl Service {
     pub fn new(aperture: Aperture) -> Self { Service { aperture, gate: RwLock::new(()), last: Mutex::new(None), stats: Default::default(), precise: Default::default() } }
 
@@ -110,7 +111,11 @@ impl Service {
         let from: usize = match a.opt::<String>("cursor")? { None => 0, Some(c) => c.parse().map_err(|_| Error::invalid("bad cursor"))? };
         let write = matches!(r.op.as_str(), "rebuild" | "import_view" | "backfill" | "annotate" | "annotation_remove" | "annotation_confirm");
         // Limits and rendering have nothing to do with the code.
-        if !matches!(r.op.as_str(), "rebuild" | "limits" | "render") { self.refresh(watch)?; }
+        // Neither does the list of what can be asked.
+        let lists = matches!(r.op.as_str(), "catalogue" | "analyses" | "extensions");
+        let new = self.aperture.asks_first() && !self.aperture.indexed();
+        if new && !lists && !matches!(r.op.as_str(), "refresh" | "rebuild" | "limits" | "render") { return Err(Error::invalid(NO_INDEX)); }
+        if !matches!(r.op.as_str(), "rebuild" | "limits" | "render") && !(new && lists) { self.refresh(watch)?; }
         let out = if r.op == "precise" {
             // Takes the gate itself, and only to store the result.
             a.done()?;
@@ -153,6 +158,15 @@ impl Service {
                 Ok(Out::One(json!({ "root": e.root(), "index": e.index_dir()?, "snapshot": e.generation(), "views": e.coverage(), "indexers": self.precise_status(), "languages": lang, "formats": e.modules().renderers.iter().map(|r| r.id()).collect::<Vec<_>>(), "history": e.stores().vcs.as_ref().and_then(|v| v.head().ok().flatten()) })))
             }
             "refresh" => { a.done()?; Ok(Out::One(js(&*self.stats.lock().unwrap())?)) }
+            // The same door that questions use, so that it reads what they need.
+            "read_history" => {
+                a.done()?;
+                let asks = e.asks_first();
+                e.ask_first(false);
+                let r = if e.has_history() { e.analyze_with("ask", None, json!({ "query": "find functions f sort by f.changes limit 1" }).as_object().unwrap(), watch).map(|_| true) } else { Ok(false) };
+                e.ask_first(asks);
+                Ok(Out::One(json!({ "read": r? })))
+            }
             "rebuild" => { a.done()?; Ok(Out::One(js(e.rebuild()?)?)) }
             "outline" => { let p: String = a.get("path")?; a.done()?; full(e.outline(&p)?) }
             "symbols" => {

@@ -5,7 +5,7 @@ description: Answers questions about a codebase with the `aperture` command, fro
 
 # Aperture
 
-`aperture` is an installed program: run it by that name, in the project. There is nothing to build or set up, because each command updates the index by itself. Add `-f text`, because the default is long JSON. Use only commands, options and properties that you see here or in `--help`, and write an `ask` query only if nothing else below fits.
+`aperture` is an installed program: run it by that name, in the project. A project needs `aperture index` once, which can take minutes: if a command says that there is no index, run that in the background or with a long timeout, and again if it was stopped. After that, each command updates the index by itself. Add `-f text`, because the default is long JSON. Use only commands, options and properties that you see here or in `--help`, and write an `ask` query only if nothing else below fits.
 
 ## About some code
 

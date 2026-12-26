@@ -137,6 +137,8 @@ pub fn version(s: &Setting, rev: &str, fork: bool) -> Result<String> {
     if fork { vcs.merge_base(rev, "HEAD") } else { vcs.position(rev)?; Ok(rev.into()) }
 }
 
+/// Versions of files that are read together.
+const AT_ONCE: usize = 2_000;
 /// Which commits changed the body of each function that exists now, found by
 /// comparing the file's functions before and after each commit.
 fn touched(s: &Setting, past: &Past) -> Result<Vec<(usize, u32)>> {
@@ -147,18 +149,33 @@ fn touched(s: &Setting, past: &Past) -> Result<Vec<(usize, u32)>> {
     let mut want: BTreeMap<&str, (&str, Vec<BlobId>)> = BTreeMap::new();
     let seen: Vec<_> = now.into_iter().map(|(path, names)| (path, names, past.touches(path))).collect();
     for (path, _, t) in &seen { want.entry(path.rsplit_once('.').map_or("", |x| x.1)).or_insert((path, vec![])).1.extend(t.iter().flat_map(|(_, c)| [c.old_blob, c.new_blob]).flatten()); }
-    let mut facts: FxHashMap<BlobId, Option<Arc<FileFacts>>> = FxHashMap::default();
-    for (path, blobs) in want.values_mut() { blobs.sort_unstable(); blobs.dedup(); facts.extend(blobs.iter().copied().zip(s.cx.files.historical(path, blobs)?)); }
+    for (_, blobs) in want.values_mut() { blobs.sort_unstable(); blobs.dedup(); }
+    // Of each version only what is compared below, and some at a time: a long
+    // history has gigabytes of facts. What was read stays in the index, so
+    // whoever stops this goes on from there the next time.
+    s.cx.files.may_read_history()?;
+    let mut facts: FxHashMap<BlobId, Vec<(String, u64)>> = FxHashMap::default();
+    let step = s.cx.progress.step("read earlier versions of functions (new ones only; they are kept for next time)", want.values().map(|x| x.1.len()).sum());
+    for (path, blobs) in want.values() {
+        for some in blobs.chunks(AT_ONCE) {
+            for (b, f) in some.iter().zip(s.cx.files.historical(path, some)?) {
+                step.tick()?;
+                if let Some(f) = f { facts.insert(*b, f.defs.iter().enumerate().filter(|(_, d)| d.kind.is_callable()).map(|(i, d)| (f.qualified_name(i), d.ast_hash)).collect()); }
+            }
+        }
+    }
+    drop(step);
+    s.cx.files.history_was_read()?;
     let mut out = vec![];
     for (_, names, t) in seen {
-        let of = |b: Option<BlobId>| -> FxHashMap<String, Vec<u64>> {
-            let mut m: FxHashMap<String, Vec<u64>> = FxHashMap::default();
-            if let Some(Some(f)) = b.and_then(|b| facts.get(&b)) { for (i, d) in f.defs.iter().enumerate() { if d.kind.is_callable() { m.entry(f.qualified_name(i)).or_default().push(d.ast_hash); } } }
+        let of = |b: Option<BlobId>| -> FxHashMap<&str, Vec<u64>> {
+            let mut m: FxHashMap<&str, Vec<u64>> = FxHashMap::default();
+            if let Some(f) = b.and_then(|b| facts.get(&b)) { for (n, h) in f { m.entry(n).or_default().push(*h); } }
             m
         };
         for (i, c) in t {
             let (old, new) = (of(c.old_blob), of(c.new_blob));
-            for (n, h) in &new { if old.get(n) != Some(h) && let Some(f) = names.get(n.as_str()) { out.push((i, *f)); } }
+            for (n, h) in &new { if old.get(n) != Some(h) && let Some(f) = names.get(n) { out.push((i, *f)); } }
         }
     }
     Ok(out)

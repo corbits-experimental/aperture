@@ -38,6 +38,9 @@ struct Cli {
     /// Keep the index in memory; write nothing to the project except annotations
     #[arg(long, global = true)]
     ephemeral: bool,
+    /// Index a project that has no index yet, however long that takes; `auto_index = true` in aperture.toml does the same
+    #[arg(long, global = true)]
+    auto_index: bool,
     /// Allow this project's plugins and compilers for this run
     #[arg(long, global = true)]
     trust: bool,
@@ -48,7 +51,7 @@ struct Cli {
 struct T { target: String }
 #[derive(Subcommand)]
 enum Cmd {
-    /// Bring the index up to date; --rebuild starts over from cached facts
+    /// Index the code and its history, once per project; --rebuild starts over from cached facts. Later commands keep the index up to date
     Index { #[arg(long)] rebuild: bool },
     /// What is indexed, and how precisely
     Status,
@@ -158,6 +161,8 @@ fn from_here(root: &std::path::Path, t: &str) -> String {
 
 /// Work that takes longer than this gets a line on the terminal.
 const PATIENCE: Duration = Duration::from_secs(2);
+const LOG_AFTER: Duration = Duration::from_secs(5);
+const LOG_EVERY: Duration = Duration::from_secs(20);
 /// Does the work, and tells whoever sits at a terminal how far it is.
 /// What stands before the first `name=` has no name of its own. `path` makes
 /// paths out of what was written in some directory.
@@ -170,21 +175,24 @@ fn subject(params: &[String], path: &dyn Fn(&str) -> String) -> Result<(Option<S
 }
 fn waiting<T>(work: impl FnOnce(&Progress) -> T) -> T {
     let watch = Progress::default();
-    if !std::io::stderr().is_terminal() { return work(&watch); }
+    // Whoever cannot see a line change, such as an agent, gets one now and
+    // then: silence for minutes looks like a program that hangs.
+    let seen = std::io::stderr().is_terminal();
     let (over, wait) = std::sync::mpsc::channel::<()>();
     std::thread::scope(|s| {
         let w = watch.clone();
         s.spawn(move || {
             let (from, mut told) = (Instant::now(), false);
-            while let Err(RecvTimeoutError::Timeout) = wait.recv_timeout(if told { Duration::from_millis(250) } else { PATIENCE }) {
+            while let Err(RecvTimeoutError::Timeout) = wait.recv_timeout(match (seen, told) { (true, true) => Duration::from_millis(250), (true, false) => PATIENCE, (false, false) => LOG_AFTER, (false, true) => LOG_EVERY }) {
                 let what: String = w.now().map(|n| n.to_string()).unwrap_or_default().chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+                if !seen { eprintln!("aperture: still working after {} s{}{what}", from.elapsed().as_secs(), if what.is_empty() { "" } else { ": " }); told = true; continue; }
                 // One line, and it may not wrap.
                 let line = format!("{} s  {what}", from.elapsed().as_secs());
-                let cut: String = line.chars().take(90).collect();
+                let cut: String = line.chars().take(120).collect();
                 eprint!("\r\x1b[K{cut}{}  (Ctrl-C ends it)", if cut.len() < line.len() { "…" } else { "" });
                 told = true;
             }
-            if told { eprint!("\r\x1b[K"); }
+            if told && seen { eprint!("\r\x1b[K"); }
         });
         let r = work(&watch);
         drop(over);
@@ -282,8 +290,12 @@ fn run(cli: Cli) -> Result<u8, Error> {
     let mut args = args.as_object().unwrap().clone();
     if !matches!(op, "analyze" | "read") && let Some(l) = cli.limit { args.insert("limit".into(), l.into()); }
     if let Some(c) = &cli.cursor { args.insert("cursor".into(), c.clone().into()); }
-    let c = if cli.ephemeral { Client::ephemeral(&root, cli.trust)? } else { Client::new(&root, false, cli.trust)? };
+    let c = if cli.ephemeral { Client::ephemeral(&root, cli.trust)? } else { Client::new(&root, false, cli.trust)?.auto_index(cli.auto_index) };
     let r: Reply = waiting(|w| c.call_with(&Request::new(op, args), w))?;
+    if matches!(cli.cmd, Cmd::Index { .. }) && !cli.ephemeral {
+        eprintln!("The code is indexed and can be asked about. Now its history; to stop this loses nothing, and `aperture index` goes on from there.");
+        waiting(|w| c.call_with(&Request::new("read_history", Map::new()), w))?;
+    }
     for w in &r.warnings { eprintln!("warning: {w}"); }
     // Warnings and errors count; notes are advice, wherever they stand.
     fn fails(r: &Report) -> bool { match &r.shape { Shape::Findings { items } => items.iter().any(|i| i.severity != Severity::Note), Shape::Sections { sections } => sections.iter().any(fails), _ => false } }

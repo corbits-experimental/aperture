@@ -16,7 +16,7 @@ impl P {
     fn cmd(&self, args: &[&str]) -> Command {
         let mut c = Command::new(env!("CARGO_BIN_EXE_aperture"));
         // Never read or change the real list of trusted projects.
-        c.arg("-C").arg(self.root()).args(args).env("XDG_CONFIG_HOME", self.root().join(".aperture/cfg")).stdin(Stdio::null());
+        c.arg("-C").arg(self.root()).arg("--auto-index").args(args).env("XDG_CONFIG_HOME", self.root().join(".aperture/cfg")).stdin(Stdio::null());
         c
     }
     fn raw(&self, args: &[&str]) -> (i32, String, String) {
@@ -760,13 +760,40 @@ fn a_parameter_that_never_varies() {
     assert_eq!(said, ["A.go `x` is always `1` (2 calls)", "A.go `y` is always `2` (2 calls)", "S.m `k` is always `2` (2 calls)", "g nobody gives `opts` (2 calls)", "h `deep` is always `true` (2 calls)", "n `b` is always `2` (2 calls)"], "{r}");
 }
 
+/// A new project is indexed when someone says so: a command that is waited for
+/// says at once what it lacks. After that the index follows the edits.
+#[test]
+fn a_new_project_is_indexed_when_asked_to() {
+    let p = P::new(&[("a.ts", "export function a() { return 1 }\n")]);
+    p.git(&["init", "-q", "-b", "main"]);
+    p.commit("one");
+    let run = |args: &[&str]| { let o = Command::new(env!("CARGO_BIN_EXE_aperture")).arg("-C").arg(p.root()).args(args).env("XDG_CONFIG_HOME", p.root().join(".aperture/cfg")).stdin(Stdio::null()).output().unwrap(); (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap(), String::from_utf8(o.stderr).unwrap()) };
+    let q = ["ask", "find functions f show f.name, f.changes"];
+    for c in [&q[..], &["callers", "a"], &["review"], &["status"]] { let (c, o, e) = run(c); assert!(c != 0 && o.is_empty() && e.contains("no index yet") && e.contains("aperture index") && e.contains("--auto-index"), "{o}{e}"); }
+    // What can be asked is known without one.
+    for c in [&["analyze"][..], &["analyze", "cycles", "--help"], &["analyze", "dead code"], &["limits"], &["ask"]] { let r = run(c); assert!(r.0 == 0, "{r:?}"); }
+    let (c, o, e) = run(&["index"]);
+    // Only the answer is on standard output, for whoever reads it with a program.
+    assert!(c == 0 && serde_json::from_str::<Value>(&o).unwrap()["data"]["files"] == 1 && e.contains("goes on from there"), "{o}{e}");
+    assert!(run(&q).1.contains("a  1"));
+    p.write(&[("a.ts", "export function a() { return 2 }\nexport function b() { return 1 }\n")]);
+    p.commit("two");
+    let o = run(&q).1;
+    assert!(o.contains("a  2") && o.contains("b  1"), "{o}");
+    for (setting, flag) in [("auto_index = true\n", None), ("", Some("--auto-index")), ("", Some("--ephemeral"))] {
+        let p = P::new(&[("a.ts", "export function a() {}\n"), ("aperture.toml", setting)]);
+        let o = Command::new(env!("CARGO_BIN_EXE_aperture")).arg("-C").arg(p.root()).args(flag).args(["ask", "find functions f"]).env("XDG_CONFIG_HOME", p.root().join(".aperture/cfg")).stdin(Stdio::null()).output().unwrap();
+        assert!(o.status.success(), "{setting}{flag:?}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+}
+
 /// The index may live outside the project, which then stays as it was. The
 /// setting can change under a running server, and there is still one owner.
 #[test]
 fn the_index_may_be_kept_in_the_cache() {
     let p = P::new(&[("a.ts", "export function a() {}\n"), ("aperture.toml", "[store]\nindex = 'cache'\n")]);
     let cache = tempfile::tempdir().unwrap();
-    let cmd = |args: &[&str]| { let mut c = Command::new(env!("CARGO_BIN_EXE_aperture")); c.arg("-C").arg(p.root()).args(args).env("XDG_CACHE_HOME", cache.path()).env("XDG_CONFIG_HOME", cache.path()).stdin(Stdio::null()); c };
+    let cmd = |args: &[&str]| { let mut c = Command::new(env!("CARGO_BIN_EXE_aperture")); c.arg("-C").arg(p.root()).arg("--auto-index").args(args).env("XDG_CACHE_HOME", cache.path()).env("XDG_CONFIG_HOME", cache.path()).stdin(Stdio::null()); c };
     let run = |args: &[&str]| { let o = cmd(args).output().unwrap(); (o.status.success(), String::from_utf8(o.stdout).unwrap(), String::from_utf8_lossy(&o.stderr).to_string()) };
     let names = || run(&["ask", "find functions f"]).1;
     assert!(names().contains("a.ts"));

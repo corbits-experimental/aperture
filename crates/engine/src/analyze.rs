@@ -13,6 +13,11 @@ struct Facts<'a>(&'a Engine);
 impl FactsView for Facts<'_> {
     fn paths(&self) -> Vec<String> { self.0.code_paths() }
     fn facts(&self, path: &str) -> Option<Arc<FileFacts>> { self.0.facts_of(path) }
+    fn may_read_history(&self) -> Result<()> {
+        if !self.0.asks_first() || self.0.stores.facts.meta(HISTORY)?.is_some() { return Ok(()); }
+        Err(Error::invalid("the earlier versions of the functions were not read yet, and this question needs them. Read them once with `aperture index`; with a long history it takes minutes, and it can be stopped and goes on from there. Or add --auto-index to do it now"))
+    }
+    fn history_was_read(&self) -> Result<()> { self.0.stores.facts.set_meta(&[(HISTORY, b"1")]) }
     fn historical(&self, path: &str, blobs: &[BlobId]) -> Result<Vec<Option<Arc<FileFacts>>>> {
         self.0.facts_for(&blobs.iter().map(|b| (path.to_string(), *b)).collect::<Vec<_>>())
     }
@@ -59,7 +64,14 @@ fn with_subject(m: &Manifest, subject: &str, params: &Map<String, Value>) -> Res
     Ok(params)
 }
 
+/// Kept with the facts, once those of all versions are there.
+const HISTORY: &str = "history was read";
 impl Engine {
+    /// Whether long work that nobody asked for is refused.
+    pub fn asks_first(&self) -> bool { self.asks_first.load(std::sync::atomic::Ordering::Relaxed) }
+    pub fn ask_first(&self, yes: bool) { self.asks_first.store(yes, std::sync::atomic::Ordering::Relaxed); }
+    pub fn indexed(&self) -> bool { self.state.read().unwrap().saved.generation > 0 }
+    pub fn has_history(&self) -> bool { self.stores.vcs.as_ref().is_some_and(|v| matches!(v.head(), Ok(Some(_)))) }
     pub fn analyses(&self) -> Vec<Manifest> { self.modules.analyses.iter().map(|a| a.manifest()).collect() }
     pub fn analyze(&self, id: &str, params: &Map<String, Value>) -> Result<Report> { self.analyze_with(id, None, params, &Progress::default()) }
     /// The same for someone who wants to know how far it is, or may stop it;

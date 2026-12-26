@@ -305,7 +305,7 @@ impl Engine {
         // What was made goes to the cache and is not kept, so that parsing
         // takes the same memory for any number of files.
         let unknown: Vec<usize> = (0..keys.len()).filter(|n| found[*n].is_none()).collect();
-        let read_files = watch.step("index files", unknown.len());
+        let read_files = watch.step("index files (new or changed ones; they are kept for next time)", unknown.len());
         let made: Vec<Option<usize>> = self.writing(|put| unknown.par_iter().with_max_len(1).map(|n| {
             read_files.next();
             let (s, bytes) = &items[missing[*n]];

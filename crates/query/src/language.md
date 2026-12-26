@@ -59,6 +59,7 @@ Say what to find, give it a name, and speak of it by that name.
 - People and commits: `c touches f` for either; `f.owner` is who changed it most, `c.author` who made a commit, `f.changes` how many commits touched it.
 - `f.exported`: other files can use it. `f.public`: other projects can, through what the package offers. `f.coverage`: percent of its lines that ran in tests. What is not known, such as the coverage of a file no report names, is neither true nor false, and its rows are marked `possibly`.
 <!--since-->- `changed` includes what was added. Neither an import nor a re-export is a use; `reexported` tells the latter.
+<!--property-->- `f.signature` is the text of the declaration, with types and words such as `async`: `f.signature like "*Result<*"`.
 <!--group-->- `f.body` is a function's code without comments and layout, for comparing: `group by f.name, f.body having count >= 3`.
 - Commits are those of all branches that led here. A merge (`is_merge`) touches nothing itself. A file keeps its history when it is renamed.
 - `is_test` goes by the usual names (`.test.`, `_test`, a directory `tests`…) and what `[tests]` in `aperture.toml` adds. `generated` is code that a tool wrote; reports leave it out, and a rule can say `not f.generated`.

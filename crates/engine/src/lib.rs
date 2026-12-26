@@ -73,6 +73,8 @@ pub struct Engine {
     texts: text::Texts,
     /// Held while the graph is read from the store, so it is read once.
     loading: Mutex<()>,
+    /// Refuse long work that nobody asked for.
+    asks_first: std::sync::atomic::AtomicBool,
     /// Counts store changes, so a graph read during one is not kept.
     epoch: AtomicU64,
     watcher: std::sync::OnceLock<Arc<dyn Watcher>>,
@@ -92,7 +94,7 @@ impl Engine {
         config.limits.check(&modules.limits).map_err(Error::invalid)?;
         let texts = text::Texts::new(config.limits.share(text::KEPT));
         let tests = Tests::new(&config.tests, modules.languages.clone())?;
-        Ok(Engine { root, config, modules, tests, stores, state: RwLock::new(state), graph: Mutex::new(None), kept: Default::default(), texts, loading: Mutex::new(()), epoch: AtomicU64::new(0), watcher: Default::default(), pending: Default::default(), resident: Default::default() })
+        Ok(Engine { root, config, modules, tests, stores, state: RwLock::new(state), graph: Mutex::new(None), kept: Default::default(), texts, loading: Mutex::new(()), asks_first: Default::default(), epoch: AtomicU64::new(0), watcher: Default::default(), pending: Default::default(), resident: Default::default() })
     }
     /// Let refreshes ask this instead of walking a large project. Worthwhile
     /// for processes that stay.

@@ -16,7 +16,8 @@ Install Aperture, a code intelligence tool, and learn to use it:
 
 1. Run `cargo install --locked aperture-code`. It installs a program named `aperture` and takes several minutes, so run it in the background or with a long timeout. It needs Rust 1.91 or newer and a C++ compiler; if one is missing, ask me before you install it.
 2. Save https://raw.githubusercontent.com/corbits-experimental/aperture/main/skills/aperture/SKILL.md, unchanged, as `aperture/SKILL.md` in your folder for personal skills: `~/.claude/skills/` for Claude Code, `~/.codex/skills/` for Codex. If you have no such folder, save it as `.aperture-skill.md` in this project and add a line to AGENTS.md that says to read it before answering questions about the code.
-3. Read that file, then run `aperture analyze architecture -f text` in this project and tell me in a few sentences what it says.
+3. In this project, run `aperture index`. It reads the code in seconds and then the Git history, which can take minutes, so run it in the background or with a long timeout too. If it is stopped, run it again: it goes on from there.
+4. Read the file from step 2, then run `aperture analyze architecture -f text` and tell me in a few sentences what it says.
 ```
 
 The skill tells the agent which command answers which question, and how to write a query for the rest.
@@ -29,7 +30,11 @@ You need [Rust](https://rustup.rs) 1.91 or newer and a C++ compiler.
 cargo install --locked aperture-code
 ```
 
-Then, in any project with Git:
+Then, in any project with Git, index it once. The code takes seconds and a long history minutes; to stop it loses nothing. Later commands keep the index up to date.
+
+```bash
+aperture index
+```
 
 ```bash
 aperture map -f text                      # what is in this project
@@ -38,7 +43,7 @@ aperture review main -f text              # what your branch changes, and what t
 aperture ask 'find functions f where f.lines > 80 sort by f.complexity desc limit 10'
 ```
 
-`aperture --help` lists the commands by what they answer.
+`aperture --help` lists the commands by what they answer. With `--auto-index`, or `auto_index = true` in `aperture.toml`, a project without an index gets one at the first question.
 
 ### To work on Aperture itself
 
