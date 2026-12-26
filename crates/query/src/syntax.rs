@@ -132,7 +132,7 @@ fn lex(src: &str) -> (Vec<(T, At)>, Vec<Problem>, Vec<Problem>) {
 
 const CLAUSES: &[&str] = &["define", "find", "where", "group", "having", "sort", "order", "limit", "show", "at", "new", "gone"];
 /// Words of the grammar, which cannot be names.
-const GRAMMAR: &[&str] = &["define", "find", "where", "group", "having", "sort", "order", "limit", "show", "at", "new", "gone", "and", "or", "except", "not", "of", "in", "inside", "has", "some", "no", "every", "all", "count", "sum", "max", "like", "since", "by", "it", "is", "from", "to", "through", "avoiding", "path", "paths", "that", "which", "with", "contains", "asc", "desc", "up", "down", "nothing"];
+pub(crate) const GRAMMAR: &[&str] = &["define", "find", "where", "group", "having", "sort", "order", "limit", "show", "at", "new", "gone", "and", "or", "except", "not", "of", "in", "inside", "has", "some", "no", "every", "all", "count", "sum", "max", "like", "since", "by", "it", "is", "from", "to", "through", "avoiding", "path", "paths", "that", "which", "with", "contains", "asc", "desc", "up", "down", "nothing"];
 const FOREIGN: &[&str] = &["select", "return", "match", "list", "get"];
 /// Deeper nesting than anyone writes; stops the machine's stack from ending.
 pub(crate) const DEEP: Limit = Limit::new("query_nesting", 60, "Levels of ( ), `not` and sets within sets in a query.").within(1, 200);
@@ -639,7 +639,7 @@ impl Parser<'_> {
                         if GRAMMAR.contains(&w.as_str()) { return Err(self.expected("a set, such as `functions`")); }
                         if matches!(w.as_str(), "code" | "statements" | "expressions") { return Err(wrong(from, "code is written as an example, in backticks").or("find `JSON.parse($$$)` x")); }
                         let e = wrong(from, format!("nothing is called `{w}`"));
-                        return Err(match nearest(&w, self.w.kinds.iter().flat_map(|k| k.word.split('|')).chain(self.names.iter().map(String::as_str))) { Some(n) => e.or(n), None => e.or(format!("\"{w}\" for a symbol or file of this name")) });
+                        return Err(match nearest(&w, self.w.kinds.iter().flat_map(|k| k.word.split('|')).chain(self.names.iter().map(String::as_str))) { Some(n) => e.or(n), None => { let mut all: Vec<&str> = vec![]; for k in &self.w.kinds { let k = proper(k.word); if !all.contains(&k) { all.push(k); } } wrong(from, format!("nothing is called `{w}`; there are {}", all.join(", "))).or(format!("\"{w}\" for a symbol or file of this name")) } });
                     }
                 }
             }
@@ -784,7 +784,11 @@ impl Parser<'_> {
         if matches!(self.after(1), T::Sign(".")) && self.w.kind(w).is_none() { return wrong(at, format!("nothing is called `{w}` here; name it where you say what it is")).or(format!("(functions {w} where {w}.… )").replace(" )", ")")); }
         if let Some((_, why)) = self.w.later.iter().find(|l| l.0 == w) { return wrong(at, format!("`{w}` is not available yet: {why}")); }
         let e = wrong(at, format!("nothing can be said with `{w}` here"));
-        match nearest(w, self.w.props.iter().flat_map(|p| p.word.split('|')).chain(self.w.verbs.iter().flat_map(|p| p.word.split('|')))) { Some(n) => e.or(n), None => e }
+        match nearest(w, self.w.props.iter().flat_map(|p| p.word.split('|')).chain(self.w.verbs.iter().flat_map(|p| p.word.split('|')))) {
+            Some(n) => e.or(n),
+            // Whoever made a word up needs to see which there are.
+            None => { let mut all: Vec<&str> = self.w.props.iter().map(|p| proper(p.word)).chain(self.w.verbs.iter().map(|v| proper(v.word))).collect(); all.sort_unstable(); all.dedup(); wrong(at, format!("nothing can be said with `{w}` here; there are {}", all.join(", "))) }
+        }
     }
     /// `f.complexity at main`. On a line of its own, `at main` is a clause.
     fn then(&mut self) -> P<Option<String>> { if self.is("at") && !self.first_on_line() && !matches!(self.after(1), T::Hole(_)) { self.next(); Ok(Some(self.rev()?)) } else { Ok(None) } }

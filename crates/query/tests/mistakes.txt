@@ -746,7 +746,7 @@ try: f.path = "src/db/client.ts"
 find functions f where f calls f show name, certain
 ---
 find functions f where f calls f show name, certain
-                                            ^^^^^^^ nothing is called `certain`
+                                            ^^^^^^^ nothing is called `certain`; there are functions, types, files, directories, comments, tests, symbols, anything, loops, branches, tries, calls, parameters, commits, people, entry, exit
 try: "certain" for a symbol or file of this name
 
 

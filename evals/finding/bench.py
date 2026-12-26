@@ -15,7 +15,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 a = argparse.ArgumentParser()
 a.add_argument('set', choices=['dev', 'held']); a.add_argument('--bin', required=True); a.add_argument('--project', required=True)
 a.add_argument('--url', default='http://127.0.0.1:8817'); a.add_argument('--steps', type=int, default=8); a.add_argument('--at-once', type=int, default=4)
-a.add_argument('--chars', type=int, default=16000, help='how much of an answer the model is shown'); a.add_argument('--show', action='store_true'); a.add_argument('--commands'); a.add_argument('--save')
+a.add_argument('--chars', type=int, default=16000, help='how much of an answer the model is shown'); a.add_argument('--show', action='store_true'); a.add_argument('--commands'); a.add_argument('--save'); a.add_argument('--skill', help='a SKILL.md that the model has read')
 o = a.parse_args()
 if o.show and o.set == 'held': sys.exit('the held-out set only counts')
 o.bin = os.path.abspath(o.bin)
@@ -72,6 +72,7 @@ RUN aperture ...      to run a command and see what it prints (you may look arou
 ANSWER aperture ...   when you know the one command whose output answers the question
 
 You have at most %d turns. Do not answer in prose.''' % o.steps
+if o.skill: TASK += '\n\nYou have read this about it:\n\n' + open(o.skill).read().split('---\n', 2)[2]
 def model(messages):
     b = json.dumps({'messages': messages, 'temperature': 0, 'max_tokens': 200, 'cache_prompt': True, 'chat_template_kwargs': {'enable_thinking': False}}).encode()
     r = json.load(urllib.request.urlopen(urllib.request.Request(o.url + '/v1/chat/completions', b, {'Content-Type': 'application/json'}), timeout=900))

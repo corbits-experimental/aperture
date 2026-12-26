@@ -42,6 +42,16 @@ fn plain(cx: &AnalysisContext, src: &str) -> Option<Error> {
     let near = aperture_module_api::catalogue::commands(&all, src).map_or(String::new(), |t| format!(" Ready-made answers near it:\n{t}\n"));
     Some(Error::invalid(format!("this is no query: one starts with `find`, as in `find functions f where f.lines > 100`.{near}{}`aperture ask` explains the language", if near.is_empty() { " " } else { "" })))
 }
+/// What a query asks with words that the language does not have may be a
+/// question that has its answer already: `f.duplicated`.
+fn made_up(cx: &AnalysisContext, src: &str, w: &Words, e: Error) -> Error {
+    // What stands in quotes or backticks belongs to the project.
+    let mut open = None;
+    let bare: String = src.chars().map(|c| match open { Some(o) => { if c == o { open = None; } ' ' } None if matches!(c, '"' | '`') => { open = Some(c); ' ' } None => c }).collect();
+    let asked: Vec<&str> = bare.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|x| x.len() > 3 && !w.is_word(x) && !crate::syntax::GRAMMAR.contains(x)).collect();
+    let all: Vec<_> = cx.analyses.iter().map(|a| a.manifest()).filter(|m| m.id != cx.id).collect();
+    match aperture_module_api::catalogue::commands(&all, &asked.join(" ")) { Some(t) if !asked.is_empty() => Error::invalid(format!("{e}\n\nReady-made answers near it:\n{t}")), _ => e }
+}
 fn now() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) }
 
 impl Ask {
@@ -71,7 +81,7 @@ impl Ask {
     fn answer_here(&self, cx: &AnalysisContext, src: &str, limit: usize, commits: usize, places: bool) -> Result<Table> {
         let now = now();
         let w = Words { limits: cx.config.limits.clone(), ..words(&self.suppliers) };
-        let q = read(src, &w, now).map_err(|e| plain(cx, src).unwrap_or(e))?;
+        let q = read(src, &w, now).map_err(|e| plain(cx, src).unwrap_or_else(|| made_up(cx, src, &w, e)))?;
         if q.at.is_some() && q.gone.is_some() { return Err(Error::invalid("`gone since` compares with the project as it is now, so it cannot stand with `at`")); }
         let known = { let (q, src) = (q.clone(), src.to_string()); move |w: &dyn World| -> Result<()> {
             let bad = named(&q, w)?;
