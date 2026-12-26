@@ -41,6 +41,27 @@ fn plain_words_and_pairs() {
     assert!(serde_json::to_string(&asked(twice).unwrap()).unwrap().contains("Each pair is here twice"));
     assert!(!serde_json::to_string(&asked(&format!("{twice} and f.path < g.path")).unwrap()).unwrap().contains("Each pair is here twice"));
 }
+/// An answer without rows says which condition is the reason, as far as one is.
+#[test]
+fn nothing_found_is_explained() {
+    let notes = |q: &str| asked(q).unwrap().notes.join("\n");
+    let all = asked("find functions f where f.lines >= 1").unwrap();
+    let Shape::Table { rows, .. } = &all.shape else { panic!() };
+    let n = rows.len() + all.omitted as usize;
+    assert!(notes("find functions f where f.lines >= 1 and f.lines > 100000").contains(&format!("With one condition less there would be:\n- {n} without: f.lines > 100000")), "{}", notes("find functions f where f.lines >= 1 and f.lines > 100000"));
+    let two = notes("find functions f where f.lines >= 1 and f.lines > 100000 and\n  not   f.lines >= 1");
+    assert!(two.contains("Nothing at all fits:\n- f.lines > 100000\n- not f.lines >= 1"), "{two}");
+    // There is nothing to choose from, or something was found.
+    for q in ["find functions f where f.lines > 100000", "find functions f where f.lines >= 1 and f.lines < 100000"] { assert!(!notes(q).contains("without:") && !notes(q).contains("at all"), "{q}"); }
+}
+/// Unless a query says what to show, a commit comes with who and when.
+#[test]
+fn commits_say_who_and_when() {
+    let columns = |q: &str| { let Shape::Table { columns, .. } = asked(q).unwrap().shape else { panic!() }; columns };
+    assert_eq!(columns("find commits c limit 1"), ["c", "c.author", "c.date"]);
+    assert_eq!(columns("find commits c limit 1 show c"), ["c"]);
+    assert_eq!(columns("find functions f limit 1"), ["f"]);
+}
 fn rows(q: &str) -> Vec<String> {
     let r = match asked(q) { Ok(r) => r, Err(e) => return vec![format!("! {e}")] };
     let Shape::Table { columns, rows } = r.shape else { panic!() };

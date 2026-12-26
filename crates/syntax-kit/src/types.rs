@@ -98,6 +98,9 @@ pub struct Types {
     pub gives: &'static [&'static str],
     /// The object a method runs on.
     pub this: &'static [&'static str],
+    /// Functions that bring in a module: what is bound to one is an import,
+    /// and is looked up as such.
+    pub modules: &'static [&'static str],
 }
 /// Nobody reads longer ones, and chains of calls make them grow.
 pub(crate) const LONG: Limit = Limit::new("type_bytes", 240, "Length of an expression whose type is worked out; for a longer one it stays unknown.").within(20, 10_000).indexed();
@@ -240,6 +243,7 @@ impl Reader {
             }
             return;
         }
+        if stated.is_none() && v.is_some_and(|v| self.module(v, src)) { return; }
         let to = To { weak: stated.is_none() && v.is_none(), ..to };
         let of = stated.or_else(|| v.and_then(|v| self.read(v, src, seen, 0)));
         self.bind(target, src, of, &to, 0);
@@ -455,6 +459,12 @@ impl Reader {
                 else if let Some(x) = p.child_by_field_name("pattern") { self.name_ahead(x, src, of, depth + 1); }
             }
         }
+    }
+    /// `require("a")`, or a part of it.
+    fn module(&self, v: Node, src: &str) -> bool {
+        if self.y.modules.is_empty() { return false; }
+        let v = self.y.members.iter().find(|m| m.0 == v.kind()).and_then(|m| v.child_by_field_name(m.1)).unwrap_or(v);
+        self.y.calls.iter().find(|c| c.0 == v.kind()).and_then(|c| v.child_by_field_name(c.1)).is_some_and(|f| self.y.modules.contains(&text(f, src)))
     }
     /// A name as an expression without local variables.
     fn holds(&self, name: &str, at: u32, seen: &Seen) -> Option<String> {

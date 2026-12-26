@@ -125,6 +125,9 @@ use crate::types::{At, Kind, Ty, library::Library};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Want { Call, Value }
 
+/// The name of what `module.exports = x` exports.
+const WHOLE: &str = "export=";
+
 impl Project {
     /// `prev` lets unchanged files keep their ids, and their import targets
     /// too unless `resolve` says that files or configuration changed.
@@ -356,14 +359,21 @@ impl Project {
         }
         let mut out = Vec::new();
         for t in self.targets(f, i).collect::<Vec<_>>() {
-            if name == "*" { out.push(t); continue; }
+            if name == "*" {
+                // `require` gives what a module puts in the place of itself.
+                let v = match t { Found::Module(m) if m != f => self.direct(m, WHOLE, seen), _ => vec![] };
+                if v.is_empty() { out.push(t); } else { out.extend(v); }
+                continue;
+            }
             let t = match t { Found::Module(t) => t, d => { out.extend(self.descend(vec![d], &[], name, self.deep)); continue; } };
             // `use self::x` inside the file that defines x.
             if t == f {
                 out.extend(self.named(f, name).filter(|d| self.def(f, *d).parent.is_none()).map(|d| Found::Def(f, d)));
                 continue;
             }
-            out.extend(self.export(t, name, seen));
+            let mut v = self.export(t, name, seen);
+            if v.is_empty() && name == "default" { v = self.direct(t, WHOLE, seen); }
+            out.extend(v);
         }
         if out.is_empty() && name != "*" {
             let stem = |p: &str| { let s = p.rsplit('/').next().unwrap_or(p).split('.').next().unwrap_or("").to_string(); if s == "__init__" || s == "mod" { p.rsplit('/').nth(1).unwrap_or("").to_string() } else { s } };

@@ -93,7 +93,12 @@ pub fn check(q: &Query, src: &str, w: &Words, now: i64) -> Result<Checked, Vec<P
         }
         if show.is_empty() { show = group.clone(); show.push(("count".into(), Col::Rows)); }
     } else if show.is_empty() {
-        show = c.scope.iter().enumerate().map(|(i, s)| (s.name.clone().unwrap_or_else(|| s.types.first().unwrap_or(&"it").to_string()), Col::Thing(i))).collect();
+        for (i, s) in c.scope.iter().enumerate() {
+            let name = s.name.clone().unwrap_or_else(|| s.types.first().unwrap_or(&"it").to_string());
+            let beside = if let [t] = s.types[..] { w.beside.iter().find(|b| b.0 == t).map_or(&[][..], |b| b.1) } else { &[] };
+            show.push((name.clone(), Col::Thing(i)));
+            for p in beside { if let Ok((from, sort)) = c.prop(p, &s.types, None, At::default()) { show.push((format!("{name}.{p}"), Col::Prop { of: i, via: vec![], from, sort })); } }
+        }
         if c.way.is_some() { show.push(("path".into(), Col::Route)); }
     }
     if let (Some(_), Some(_)) = (&q.new, &q.gone) { c.bad.push(wrong(At::default(), "a query is either `new since` or `gone since`")); }

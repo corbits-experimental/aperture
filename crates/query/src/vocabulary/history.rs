@@ -30,6 +30,7 @@ impl Supplier for History {
                 ("written by|made by|authored by", Was::Say("c.author = \"…\"")), ("owned by", Was::Say("f.owner = \"…\"")), ("owner", Was::Say("f.owner")), ("owns", Was::Say("f.owner = \"…\"")),
             ],
             verbs,
+            beside: vec![("commit", &["author", "date"])],
             props: vec![
                 of_commit("name|sha", Sort::Text, 1), of_commit("date|time", Sort::Date, 2), of_commit("is_fix|fix", Sort::YesNo, 3), of_commit("is_merge|merge", Sort::YesNo, 6), of_commit("author|contributor", Sort::Choice, 4), of_commit("message", Sort::Text, 5),
                 Prop { word: "name", of: &["person"], sort: Sort::Text, from: Source::new("people", 1), old: None }

@@ -4,7 +4,7 @@
 use crate::answer::{Sure, Table, World, answer, keys, named};
 use crate::check::{Checked, check};
 use crate::repair::Known;
-use crate::syntax::{At, Problem, parse, understand};
+use crate::syntax::{At, C, CondX, Problem, Query, parse, understand};
 use crate::vocabulary::{Renames, Setting, Shown, Supplier, history::version, suppliers, words};
 use crate::words::Words;
 use aperture_model::*;
@@ -140,7 +140,43 @@ impl Ask {
             return self.at(cx, Some(rev), Some(Arc::new(Renames::since(cx, &version(&Setting::new(cx, commits, now, true)?, rev, false)?)?)), commits, now, move |w| { known(w)?; answer(&b, w, Some(&then), limit, places) }).map(|t| Table { since, ..t });
         }
         let then = match &q.new { Some(rev) => Some(self.at(cx, Some(rev), if q.at.is_none() { Some(Arc::new(Renames::since(cx, &version(&Setting::new(cx, commits, now, true)?, rev, false)?)?)) } else { None }, commits, now, move |w| keys(&a, w))?), None => None };
-        self.at(cx, q.at.as_deref(), None, commits, now, move |w| { known(w)?; answer(&b, w, then.as_ref(), limit, places) }).map(|t| Table { since, ..t })
+        let mut t = self.at(cx, q.at.as_deref(), None, commits, now, move |w| { known(w)?; answer(&b, w, then.as_ref(), limit, places) }).map(|t| Table { since, ..t })?;
+        if t.rows.is_empty() && !places && q.new.is_none() && let Some(why) = self.why_nothing(cx, src, &w, now, commits) { t.notes.insert(0, why); }
+        Ok(t)
+    }
+    /// Which condition of a query that finds nothing is the one that does it:
+    /// how many there are without each, or which fits nothing at all. It is
+    /// said as far as it is known after some time, and never fails.
+    fn why_nothing(&self, cx: &AnalysisContext, src: &str, w: &Words, now: i64, commits: usize) -> Option<String> {
+        let seconds = cx.config.limits.of(&WHY);
+        if seconds == 0 { return None; }
+        let q = parse(src, w).ok()?;
+        let CondX::And(parts) = &q.keep.as_ref()?.x else { return None };
+        // Only the conditions count, not how the answer is shown.
+        let with = |keep: Vec<C>| check(&Query { define: q.define.clone(), find: q.find.clone(), keep: Some(if keep.len() == 1 { keep[0].clone() } else { C { at: q.keep.as_ref().unwrap().at, x: CondX::And(keep) } }), at: q.at.clone(), ..Default::default() }, src, w, now).ok();
+        let mut asked = vec![];
+        for (i, _) in parts.iter().enumerate() { asked.push((i, true, with(parts.iter().enumerate().filter(|(j, _)| *j != i).map(|x| x.1.clone()).collect())?)); }
+        for (i, p) in parts.iter().enumerate().filter(|_| parts.len() > 2) { asked.push((i, false, with(vec![p.clone()])?)); }
+        let known: Arc<std::sync::Mutex<Vec<(usize, bool, usize)>>> = Default::default();
+        let watch = cx.progress.within(seconds, "");
+        let cx = AnalysisContext { progress: &watch, params: cx.params.clone(), ..*cx };
+        let out = known.clone();
+        let _ = self.at(&cx, q.at.as_deref(), None, commits, now, move |there| {
+            for (i, without, c) in asked {
+                // What fits nothing by itself matters only if no one condition does it.
+                if !without && out.lock().unwrap().iter().any(|k| k.1 && k.2 > 0) { break; }
+                let n = crate::fast::run(&c.plan, there.db())?.rows.len();
+                out.lock().unwrap().push((i, without, n));
+            }
+            Ok(())
+        });
+        let known = std::mem::take(&mut *known.lock().unwrap());
+        let said = |i: usize| src.get(parts[i].at.from..parts[i].at.to).unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+        let one: Vec<String> = known.iter().filter(|k| k.1 && k.2 > 0).map(|k| format!("- {} without: {}", k.2, said(k.0))).collect();
+        if !one.is_empty() { return Some(format!("With one condition less there would be:\n{}", one.join("\n"))); }
+        // Of two conditions, the one that is left is the other by itself.
+        let alone: Vec<String> = known.iter().filter(|k| k.2 == 0 && (!k.1 || parts.len() == 2)).map(|k| format!("- {}", said(if k.1 { 1 - k.0 } else { k.0 }))).collect();
+        (!alone.is_empty()).then(|| format!("Nothing at all fits:\n{}", alone.join("\n")))
     }
 }
 /// Pairs of which each is there both ways round: seldom what was asked for.
@@ -151,6 +187,7 @@ fn both_ways(columns: &[String], rows: &[Vec<Value>]) -> Option<String> {
     (!all.is_empty() && name(a) && name(b) && all.iter().all(|(x, y)| x != y && all.contains(&(y.clone(), x.clone())))).then(|| format!("Each pair is here twice, once each way round. For each pair once, add `and {a}.path < {b}.path`."))
 }
 pub(crate) const SECONDS: Limit = Limit::new("query_seconds", 0, "Seconds that one query may take, also as part of a report; 0 is no limit.").within(0, 1_000_000);
+pub(crate) const WHY: Limit = Limit::new("query_why_seconds", 5, "Seconds to spend on telling which condition of a query that finds nothing leaves nothing; 0 is not to tell.").within(0, 1_000_000);
 /// Stack for one level of a query, more than a build without optimization takes.
 const LEVEL: usize = 160 << 10;
 impl Analysis for Ask {

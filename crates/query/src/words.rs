@@ -88,6 +88,9 @@ pub struct Holds { pub of: Type, pub gives: Type, pub rel: &'static str }
 #[derive(Default)]
 pub struct Words { pub kinds: Vec<Kind>, pub verbs: Vec<Verb>, pub props: Vec<Prop>, pub since: Vec<Since>, pub holds: Vec<Holds>, pub within: Vec<Within>, pub along: Vec<Along>, pub named: Vec<Named>,
     pub was: Vec<(&'static str, Was)>,
+    /// What a thing of this type is shown with unless a query says what to
+    /// show: a commit without who and when says little.
+    pub beside: Vec<(Type, &'static [&'static str])>,
     /// Words that will mean something one day, and what is missing.
     pub later: Vec<(&'static str, &'static str)>,
     pub limits: Limits }
@@ -96,7 +99,7 @@ pub fn proper(word: &'static str) -> &'static str { word.split('|').next().unwra
 impl Words {
     pub fn add(&mut self, o: Words) {
         self.kinds.extend(o.kinds); self.verbs.extend(o.verbs); self.props.extend(o.props); self.since.extend(o.since); self.holds.extend(o.holds); self.within.extend(o.within); self.along.extend(o.along); self.named.extend(o.named);
-        self.was.extend(o.was); self.later.extend(o.later);
+        self.was.extend(o.was); self.beside.extend(o.beside); self.later.extend(o.later);
         // What one module lacks another may bring.
         let mut later = std::mem::take(&mut self.later);
         later.retain(|l| !self.is_word(l.0) && !self.along.iter().any(|a| a.word == l.0));

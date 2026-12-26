@@ -33,4 +33,4 @@ pub use relation::{Database, Relation, Val};
 pub use sets::Found;
 
 /// What `[limits]` can set here.
-pub const LIMITS: &[&aperture_model::Limit] = &[&fast::ROWS, &syntax::DEEP, &ask::SECONDS];
+pub const LIMITS: &[&aperture_model::Limit] = &[&fast::ROWS, &syntax::DEEP, &ask::SECONDS, &ask::WHY];
