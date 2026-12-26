@@ -69,12 +69,13 @@ impl<'a> View<'a> {
     /// Is what the query says about the project still there? Only the place of
     /// the mistake may say something else, such as a name that was mistyped.
     fn keeps(&self, new: &str) -> bool {
-        // A name that the query gives to something is neither a name in the project
+        // Things that may be told in another way, such as calls by their code, are
+        // the ones left out below. A name that the query gives to something is neither a name in the project
         // nor code.
         let named = |k: &usize| (self.kind(*k).is_some() || matches!(self.t[*k].0, T::Code(_))) && self.word(k + 1);
         if (0..self.t.len()).filter(named).any(|k| [format!("\"{}\"", self.at(k + 1)), format!("`{}(", self.at(k + 1))].iter().any(|n| new.contains(n) && !self.src.contains(n))) { return false; }
         let (all, new) = (new, plain(new));
-        self.t.iter().filter(|t| t.1.to <= self.p.at.from || t.1.from >= self.p.at.to).all(|t| match &t.0 { T::Text(s) | T::Code(s) => new.contains(&plain(s)), T::Number(n) => new.contains(&n.to_string()), T::Word(w) if self.w.kind(w).is_some() && !matches!(self.w.kind(w).map(|k| k.word), Some("anything" | "calls" | "functions" | "people")) => new.contains(w.trim_end_matches('s')), _ => true })
+        self.t.iter().filter(|t| t.1.to <= self.p.at.from || t.1.from >= self.p.at.to).all(|t| match &t.0 { T::Text(s) | T::Code(s) => new.contains(&plain(s)), T::Number(n) => new.contains(&n.to_string()), T::Word(w) if self.w.kind(w).is_some_and(|k| !matches!(crate::words::proper(k.word), "anything" | "calls" | "functions" | "people")) => new.contains(w.trim_end_matches('s')), _ => true })
             && self.invents_nothing(all)
     }
     /// Text and code in what is given back come from the query, not from an
@@ -343,7 +344,7 @@ fn code_as_condition(v: &View) -> Vec<String> {
         let and = v.at(9) == "and";
         return vec![v.put(1, 9 + usize::from(and), &format!("`{s}($$$)` {}{}", v.at(2), if and { " where" } else { "" }))];
     }
-    if v.at(0) != "find" || v.at(3) != "where" || v.at(4) != v.at(2) || !v.is(5, &["like", "matches", "is", "=", "calls"]) || !matches!(v.t.get(6), Some((T::Code(_), _))) { return vec![]; }
+    if v.at(0) != "find" || !matches!(v.kind(1), Some("calls" | "anything")) || v.at(3) != "where" || v.at(4) != v.at(2) || !v.is(5, &["like", "matches", "is", "=", "calls"]) || !matches!(v.t.get(6), Some((T::Code(_), _))) { return vec![]; }
     let and = v.at(7) == "and";
     vec![v.put(1, 7 + usize::from(and), &format!("{} {}{}", v.at(6), v.at(2), if and { " where" } else { "" }))]
 }

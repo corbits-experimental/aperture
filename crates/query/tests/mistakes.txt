@@ -708,7 +708,9 @@ where f in call path from "handler" to "save"
 ---
 where f in call path from "handler" to "save"
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a path is found by itself, which shows every step
-try: find call path from "handler" to "save"
+
+If this is what you mean, run it:
+find call path from "handler" to "save"
 
 
 find functions f
