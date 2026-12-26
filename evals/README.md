@@ -27,11 +27,15 @@ Queries that agents wrote and Aperture refused are in
   `--commands FILE` grades choices made elsewhere. The project is a clone of
   react-ui with a branch `before`; elsewhere the names in the questions have to
   be changed. The questions were worded by a model that did not know the tool.
-  Tune on `dev` only; of `held` look at the totals.
+  Tune on `dev` only; of `held` look at the totals. `agent.py` asks real Claude
+  Code sessions instead, in a clone, with the skill, without it, or with one
+  sentence in its place (`--told`); `--quick` ends each session at the first
+  right command, which is enough to try a wording.
 - `language/`: 75 questions in plain words, and the queries that answer them.
   `bench.py` asks a model behind an OpenAI-style server, tells it what Aperture
   answered and lets it try again; `--answers FILE` grades queries written
-  elsewhere. Tune on `dev.txt` only; of `held.txt` look at the totals.
+  elsewhere. `--skill FILE` gives the model the skill instead of the page, and
+  `--claude MODEL` asks a model through Claude Code. Tune on `dev.txt` only; of `held.txt` look at the totals.
 - `references/truth_surface*`: what a package makes public, according to the
   compiler, `go doc`, Python itself or rustdoc.
 - `speed.py PROJECT BINARY…`: instructions, time and peak memory of builds on

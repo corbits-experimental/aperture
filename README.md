@@ -5,13 +5,53 @@ This is a highly volatile and unstable codebase that's still being molded. It al
 
 Code intelligence for agents and people: a Rust library, a command line tool and an MCP server over one index.
 
-```bash
-cargo install aperture-code
+## Get started
+
+### With an AI agent
+
+Paste this into your agent, in the project you want it to know:
+
+```text
+Install Aperture, a code intelligence tool, and learn to use it:
+
+1. Run `cargo install --locked aperture-code`. It installs a program named `aperture` and takes several minutes, so run it in the background or with a long timeout. It needs Rust 1.91 or newer and a C++ compiler; if one is missing, ask me before you install it.
+2. Save https://raw.githubusercontent.com/corbits-experimental/aperture/main/skills/aperture/SKILL.md, unchanged, as `aperture/SKILL.md` in your folder for personal skills: `~/.claude/skills/` for Claude Code, `~/.codex/skills/` for Codex. If you have no such folder, save it as `.aperture-skill.md` in this project and add a line to AGENTS.md that says to read it before answering questions about the code.
+3. Read that file, then run `aperture analyze architecture -f text` in this project and tell me in a few sentences what it says.
 ```
 
+The skill tells the agent which command answers which question, and how to write a query for the rest.
+
+### By hand
+
+You need [Rust](https://rustup.rs) 1.91 or newer and a C++ compiler.
+
 ```bash
-aperture outline src/lib.rs
+cargo install --locked aperture-code
 ```
+
+Then, in any project with Git:
+
+```bash
+aperture map -f text                      # what is in this project
+aperture callers chargeCard -f text       # who calls a function
+aperture review main -f text              # what your branch changes, and what to look at
+aperture ask 'find functions f where f.lines > 80 sort by f.complexity desc limit 10'
+```
+
+`aperture --help` lists the commands by what they answer.
+
+### To work on Aperture itself
+
+```bash
+git clone https://github.com/corbits-experimental/aperture.git
+cd aperture
+cargo test --workspace
+cargo run --release -p aperture-code -- outline crates/cli/src/main.rs
+```
+
+[Architecture](docs/architecture.md) says how the crates are layered; `cargo xtask layers` checks it.
+
+## What it does
 
 There is no setup step: the first command builds the index in `.aperture/`, and later ones update it. Output is JSON, or `text`, `markdown`, `csv`, `mermaid`, `dot`, `svg` or `sarif` with `-f`; `ask` answers in `compact`, plain rows for agents.
 
