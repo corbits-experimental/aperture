@@ -13,5 +13,5 @@ aperture-store-api.workspace = true
 tsink = "=1.0.0"
 
 [dev-dependencies]
-aperture-testkit.workspace = true
+aperture-testkit = { path = "../../testkit" }
 tempfile.workspace = true

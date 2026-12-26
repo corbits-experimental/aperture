@@ -13,5 +13,5 @@ aperture-store-api.workspace = true
 duckdb = { version = "1", features = ["bundled"] }
 
 [dev-dependencies]
-aperture-testkit.workspace = true
+aperture-testkit = { path = "../../testkit" }
 tempfile.workspace = true

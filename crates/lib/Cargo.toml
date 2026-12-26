@@ -75,5 +75,5 @@ serde_json.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
-aperture-watch.workspace = true
-aperture-testkit.workspace = true
+aperture-watch = { path = "../watch" }
+aperture-testkit = { path = "../testkit" }

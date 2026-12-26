@@ -13,5 +13,5 @@ aperture-store-api.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-aperture-testkit.workspace = true
+aperture-testkit = { path = "../../testkit" }
 tempfile.workspace = true

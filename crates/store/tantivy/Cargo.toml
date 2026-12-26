@@ -15,5 +15,5 @@ tantivy = "0.27"
 libc = "0.2"
 
 [dev-dependencies]
-aperture-testkit.workspace = true
+aperture-testkit = { path = "../../testkit" }
 tempfile.workspace = true

@@ -16,4 +16,4 @@ rustc-hash.workspace = true
 ureq = { version = "3", features = ["rustls"], default-features = false }
 
 [dev-dependencies]
-aperture-testkit.workspace = true
+aperture-testkit = { path = "../../testkit" }

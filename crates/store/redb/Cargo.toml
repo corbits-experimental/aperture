@@ -14,5 +14,5 @@ redb = "5"
 zstd = "0.13"
 
 [dev-dependencies]
-aperture-testkit.workspace = true
+aperture-testkit = { path = "../../testkit" }
 tempfile.workspace = true

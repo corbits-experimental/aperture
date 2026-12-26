@@ -18,5 +18,5 @@ parquet = { version = "55", default-features = false, features = ["arrow"] }
 arrow = { version = "55", default-features = false, features = ["ffi"] }
 
 [dev-dependencies]
-aperture-testkit.workspace = true
+aperture-testkit = { path = "../../testkit" }
 tempfile.workspace = true
