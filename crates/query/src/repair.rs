@@ -110,7 +110,7 @@ impl<'a> View<'a> {
 
 /// Other ways to write a query, for one kind of mistake.
 type Rule = fn(&View) -> Vec<String>;
-const RULES: &[Rule] = &[kind_in_quotes, code_as_condition, ends, other_name, lifted, suggested, quoted, exists, set, early_end, code, so_long_ago, reachable, truth, elsewhere, parameters, end_of_path, changed_ones, function_like, counted, count_again, by_count, then_not_now, not_later, inner_find, many_steps, other_file, contains, named_code, taken_name, owns, uses, by_name, same_place, some, one_too_many];
+const RULES: &[Rule] = &[kind_in_quotes, code_as_condition, ends, other_name, lifted, suggested, quoted, exists, set, early_end, code, so_long_ago, reachable, truth, elsewhere, parameters, end_of_path, changed_ones, function_like, counted, count_again, by_count, then_not_now, not_later, inner_find, many_steps, other_file, contains, named_code, taken_name, owns, uses, by_name, same_place, some, one_too_many, avoided, any_name];
 
 /// What the message says to write there.
 fn suggested(v: &View) -> Vec<String> {
@@ -402,9 +402,40 @@ fn same_place(v: &View) -> Vec<String> {
 }
 /// `where count(…)` alone: there are some.
 fn some(v: &View) -> Vec<String> { if v.p.say.contains("a comparison") && v.before(v.i, 1) == ")" { vec![v.put(v.i, v.i, " > 0")] } else { vec![] } }
-/// Letters and digits only.
-fn plain(s: &str) -> String { s.chars().filter(|c| c.is_alphanumeric()).collect() }
+/// Letters and digits only, all small.
+fn plain(s: &str) -> String { s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() }
 /// `f in (functions g where …) calls f`: the set does it, and `f` is not in it.
 fn one_too_many(v: &View) -> Vec<String> {
     (1..v.t.len()).filter(|i| v.at(*i) == "in" && v.word(i - 1) && v.before(*i, 2) != "." && v.at(i + 1) == "(").filter_map(|i| { let c = v.closes(i + 1)?; v.verb(c + 1).then(|| v.put(i - 1, i + 1, "")) }).collect()
+}
+/// `… to `run($$$)` x avoiding `check($$$)`` and `not path contains `check($$$)``.
+fn avoided(v: &View) -> Vec<String> {
+    let Some(to) = (1..v.t.len()).find(|i| v.at(*i) == "to") else { return vec![] };
+    // Before the name of the end.
+    let at = if v.at(to + 1) == "(" { v.closes(to + 1).map_or(to + 2, |c| c + 1) } else { to + 2 };
+    let mut out = vec![];
+    if v.word(at) && v.at(at + 1) == "avoiding" { out.push(v.put(at, at + 3, &format!("avoiding {} {}", v.at(at + 2), v.at(at)))); }
+    for i in (at..v.t.len()).filter(|i| v.at(*i) == "not") {
+        let Some(c) = (match () { () if v.at(i + 1) == "path" && v.is(i + 2, &["contains", "has", "includes"]) => Some(i + 3), () if v.at(i + 2) == "in" && v.is(i + 3, &["path", "x"]) => Some(i + 1), () => None }).filter(|c| matches!(v.t.get(*c).map(|t| &t.0), Some(T::Code(_)))) else { continue };
+        let e = i + 4;
+        // With the `and` or the `where` that led to it.
+        let (a, e) = if v.at(e) == "and" { (i, e + 1) } else { (i - 1, e) };
+        let rest = v.put(a, e, "");
+        let from = v.t[at].1.from;
+        out.push(format!("{}avoiding {} {}", &rest[..from], v.at(c), &rest[from..]));
+    }
+    out
+}
+/// `router.<anything>(x)`: `$X` stands for any one part.
+fn any_name(v: &View) -> Vec<String> {
+    let mut t = v.src.to_string();
+    for (_, at) in v.t.iter().rev().filter(|t| matches!(t.0, T::Code(_))) {
+        let mut code = v.src[at.from..at.to].to_string();
+        while let Some((a, b)) = code.find('<').and_then(|a| Some((a, a + code[a..].find('>')?))).filter(|(a, b)| b > &(a + 1) && code[a + 1..*b].chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
+            let name = code[a + 1..b].to_ascii_uppercase();
+            code.replace_range(a..=b, &format!("${name}"));
+        }
+        t.replace_range(at.from..at.to, &code);
+    }
+    if t == v.src { vec![] } else { vec![t] }
 }

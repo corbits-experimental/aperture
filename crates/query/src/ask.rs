@@ -4,7 +4,7 @@
 use crate::answer::{Sure, Table, World, answer, keys, named};
 use crate::check::{Checked, check};
 use crate::repair::Known;
-use crate::syntax::{Problem, parse, understand};
+use crate::syntax::{At, Problem, parse, understand};
 use crate::vocabulary::{Renames, Setting, Shown, Supplier, history::version, suppliers, words};
 use crate::words::Words;
 use aperture_model::*;
@@ -106,6 +106,20 @@ impl Ask {
         })
     }
     fn answer_here(&self, cx: &AnalysisContext, src: &str, limit: usize, commits: usize, places: bool) -> Result<Table> {
+        self.answered(cx, src, limit, commits, places).map_err(|e| self.bad_code(cx, src, commits, &e).unwrap_or(e))
+    }
+    /// Whether code is code is known only when it is looked for, as it depends on
+    /// the languages of the project. Then too the query comes back whole.
+    fn bad_code(&self, cx: &AnalysisContext, src: &str, commits: usize, e: &Error) -> Option<Error> {
+        const BAD: &str = "is not valid code";
+        let say = e.to_string();
+        let code = say.split_once(&format!("` {BAD}"))?.0.split_once('`')?.1;
+        let from = src.find(code)?;
+        let v = vec![Problem { at: At { from, to: from + code.len() }, say: format!("this {}", say.split_once(BAD).map(|x| format!("{BAD}{}", x.1))?), instead: None }];
+        let (w, src, now) = (Words { limits: cx.config.limits.clone(), ..words(&self.suppliers) }, src.to_string(), now());
+        self.at(cx, None, None, commits, now, move |there| Ok(refused(&src, &v, &w, now, &|q| match named(q, there) { Ok(v) if v.is_empty() => answer(q, there, None, 1, false).err().map(|e| Problem { at: At { from: 0, to: 0 }, say: e.to_string(), instead: None }).into_iter().collect(), Ok(v) => v, Err(_) => vec![] }))).ok()
+    }
+    fn answered(&self, cx: &AnalysisContext, src: &str, limit: usize, commits: usize, places: bool) -> Result<Table> {
         let now = now();
         let w = Words { limits: cx.config.limits.clone(), ..words(&self.suppliers) };
         let w = Arc::new(w);

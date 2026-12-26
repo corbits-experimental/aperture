@@ -22,6 +22,8 @@ def ask(q, *more):
     if p.returncode: return None, (p.stderr or p.stdout).strip()
     try: d = json.loads(p.stdout)['data']
     except ValueError: return None, p.stdout.strip() # such as --help
+    # Queries to go by are no answer yet.
+    if d.get('columns') == ['finds', 'query']: return None, '\n'.join(f'{a}\n  {b}' for a, b in d['rows'])
     return d, ''
 def rows(d):
     """What was found, without how sure and without columns that were not asked for."""
@@ -54,6 +56,7 @@ def model(messages):
     return json.load(r)['choices'][0]['message']['content'] or ''
 def query(t):
     m = re.findall(r'```[a-z]*\n(.*?)\n\s*```', t, re.S)
+    m = m or re.findall(r'^```(?:[a-z]+ (?=aperture))?(.*?)```', t, re.S | re.M)
     t = (m[-1] if m else t).strip()
     if t.startswith('aperture '):
         # What a shell would hand over; anything but `ask` is left as it is, and refused.
