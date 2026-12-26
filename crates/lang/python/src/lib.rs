@@ -162,14 +162,15 @@ impl Rules for PyRules {
         }
     }
     fn locals<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, out: &mut Vec<Local>) {
-        let fun = ancestor(at, n, VOCAB.functions);
+        // Only for the few nodes that declare something.
+        let fun = || ancestor(at, n, VOCAB.functions);
         let (p, s) = match n.kind() {
             "parameters" | "lambda_parameters" => (Some(n), at.parent(n)),
-            "assignment" | "augmented_assignment" => (n.child_by_field_name("left").filter(|l| matches!(l.kind(), "identifier" | "pattern_list" | "tuple_pattern" | "list_pattern")), fun),
-            "for_statement" => (n.child_by_field_name("left"), fun),
-            "named_expression" => (n.child_by_field_name("name"), fun),
+            "assignment" | "augmented_assignment" => (n.child_by_field_name("left").filter(|l| matches!(l.kind(), "identifier" | "pattern_list" | "tuple_pattern" | "list_pattern")), fun()),
+            "for_statement" => (n.child_by_field_name("left"), fun()),
+            "named_expression" => (n.child_by_field_name("name"), fun()),
             "for_in_clause" => (n.child_by_field_name("left"), at.parent(n)),
-            "as_pattern_target" => (Some(n), fun),
+            "as_pattern_target" => (Some(n), fun()),
             _ => return,
         };
         let (Some(p), Some(s)) = (p, s) else { return };

@@ -102,12 +102,13 @@ pub fn children(n: Node) -> impl Iterator<Item = Node> {
     n.named_children(&mut c).collect::<Vec<_>>().into_iter()
 }
 pub fn ancestor<'t>(at: Path<'_, 't>, n: Node<'t>, kinds: &[&str]) -> Option<Node<'t>> {
-    let mut p = at.parent(n);
-    while let Some(x) = p {
+    let mut x = n;
+    loop {
+        // From here on the way up is known.
+        if let Some(i) = at.0.iter().rposition(|y| y.id() == x.id()) { return at.0[..i].iter().rev().find(|y| kinds.contains(&y.kind())).copied(); }
+        x = x.parent()?;
         if kinds.contains(&x.kind()) { return Some(x); }
-        p = at.parent(x);
     }
-    None
 }
 /// Every identifier leaf below `n` whose kind is listed.
 pub fn leaves<'t>(n: Node<'t>, kinds: &[&str], out: &mut Vec<Node<'t>>) {
@@ -215,21 +216,22 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
             rules.lifts(at, n, src, &mut ls);
             lifted.extend(ls.drain(..).map(|l| (l.name, l.scope)));
             if rules.skip(n) { descend = false; }
-            if n.child_count() == 0 || rules.is_literal(kind) || rules.is_identifier(kind) {
+            let (literal, identifier) = (rules.is_literal(kind), rules.is_identifier(kind));
+            if n.child_count() == 0 || literal || identifier {
                 let t = stable_hash(text(n, src).as_bytes());
                 let is_name = def_names.contains(&n.start_byte());
-                let norm = if rules.is_identifier(kind) { 1 } else if rules.is_literal(kind) { 2 } else { t };
+                let norm = if identifier { 1 } else if literal { 2 } else { t };
                 if n.end_byte() > n.start_byte() {
                     toks.push(Tok { start: n.start_byte() as u32, text: t, norm, comment: false, name: is_name });
                 }
-                if rules.is_literal(kind) {
+                if literal {
                     rules.spelled(at, n, src, &mut spelled);
                     raw_refs.extend(spelled.drain(..).map(|(s, r)| (s, r, None, open.last().map_or(NONE, |o| o.0))));
                 }
                 // Interpolated strings contain code: still look inside them.
                 descend &= n.child_count() > 0;
-                if rules.is_identifier(kind) && f.imports.last().is_some_and(|i| i.span.contains(&span(n))) { import_leaves.push(span(n)); }
-                if rules.is_identifier(kind) && (!is_name || rules.is_use(at, n))
+                if identifier && f.imports.last().is_some_and(|i| i.span.contains(&span(n))) { import_leaves.push(span(n)); }
+                if identifier && (!is_name || rules.is_use(at, n))
                     && let Some(mut r) = rules.reference(at, n, src) {
                         if r.qualifier.as_deref() == Some("?") && let Some(q) = reader.object(at, n, src, &locals) { r.qualifier = Some(q); }
                         // `K::width()` asks the bound of `K`.

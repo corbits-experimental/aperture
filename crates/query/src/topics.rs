@@ -51,6 +51,8 @@ fn place(src: &str, at: At, w: &Words) -> (&'static str, Option<Type>) {
     let inside = |name: &str| { let mut open = 0; (0..i.min(t.len())).rev().any(|k| match word(k) { ")" => { open += 1; false } "(" if open > 0 => { open -= 1; false } "(" => k > 0 && word(k - 1) == name, _ => false }) };
     if let Some((T::Code(_), a)) = t.get(i) && at.from > a.from { return ("code", None); }
     if word(i) == "." || back(1) == "." { let n = if word(i) == "." { back(1) } else { back(2) }; return ("property", of(n)); }
+    // `f.name in [`: a list of values, and no place.
+    if matches!(back(1), "in" | "not") && back(3) == "." { return ("property", of(back(4))); }
     if verb(back(1)) || back(1) == "+" { return ("verb", None); }
     if verb(word(i)) { return ("verb", of(back(1))); }
     // Back to where this condition or clause begins.

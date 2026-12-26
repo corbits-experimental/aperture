@@ -113,7 +113,7 @@ fn the_page_is_explained_by_topic() {
     for s in ["define ", "where ", "group by ", "having ", "sort by ", "limit ", "show ", "changed since", "added since", "new since", "gone since", "nothing calls", "calls+", "call path from", "data path from", "execution path from", "avoiding", "`entry`", "`exit`", "like ", "count(SET)", "$X of"] { assert!(said.contains(s), "no topic explains {s}"); }
     // A mistake gets the part that it is in, and what such a thing has.
     for (q, topic, has) in [("find commits c where c is large", "properties", "`message`"), ("find functions f where f.lines > 50 and f.complexity is high", "properties", "`complexity`"), ("find functions f where f calls+ `lock($$$)` x", "code", "in a condition"), ("find data path from `a` x to `b`", "data paths", "avoiding"),
-        ("find functions f where count(x) > 3", "counts", "count(SET)"), ("find widgets w", "sets", "`functions`"), ("find functions f where f changed since", "versions and dates", "REV")] {
+        ("find functions f where count(x) > 3", "counts", "count(SET)"), ("find functions f where f.name in [\"a\", \"b\"]", "properties", "One of several"), ("find widgets w", "sets", "`functions`"), ("find functions f where f changed since", "versions and dates", "REV")] {
         let e = understand(q, &w).unwrap_err();
         let s = about(&e[0], q, raw, &w);
         assert!(s.starts_with(&format!("About {topic}:")) && s.contains(has), "{q}\n{s}");
