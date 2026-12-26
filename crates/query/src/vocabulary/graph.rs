@@ -35,13 +35,13 @@ impl Supplier for Symbols {
             ].into_iter().chain(["function", "type", "symbol"].into_iter().flat_map(|gives| ["symbols|members", "anything"].map(|word| Kind { word, gives, set: Set::from("things", vec![(8, on())], 0) })))
             .chain([Kind { word: "anything", gives: "file", set: kind("file") }]).collect(),
             props: vec![
-                prop("name", ALL, Sort::Text, "things", 2), prop("qname", ALL, Sort::Text, "things", 3), prop("path", &["function", "type", "symbol", "file", "directory", "comment"], Sort::Path, "things", 4),
-                prop("file", &["function", "type", "symbol", "file", "comment"], Sort::Path, "things", 4), prop("directory", &["function", "type", "symbol", "file", "comment", "directory"], Sort::Path, "things", 5), prop("language", &["function", "type", "symbol", "file", "comment"], Sort::Choice, "things", 6),
+                prop("name", ALL, Sort::Text, "things", 2), prop("qname", ALL, Sort::Text, "things", 3), prop("path|filepath|filename", &["function", "type", "symbol", "file", "directory", "comment"], Sort::Path, "things", 4),
+                prop("file", &["function", "type", "symbol", "file", "comment"], Sort::Path, "things", 4), prop("directory|dir|folder", &["function", "type", "symbol", "file", "comment", "directory"], Sort::Path, "things", 5), prop("language", &["function", "type", "symbol", "file", "comment"], Sort::Choice, "things", 6),
                 prop("generated|is_generated", CODE, Sort::YesNo, "generated", 1), prop("function", &["function", "type", "symbol", "comment"], Sort::Text, "enclosing", 1), prop("line", &["function", "type", "symbol", "comment"], Sort::Number, "things", 10), prop("kind", ALL, Sort::Choice, "things", 12), prop("reexported", &["function", "type", "symbol"], Sort::YesNo, "reexported", 1), prop("body", &["function"], Sort::Text, "bodies", 1),
                 old(prop("exported|is_exported", &["function", "type", "symbol"], Sort::YesNo, "things", 7), "exported"), prop("public|is_public", &["function", "type", "symbol"], Sort::YesNo, "public", 1), prop("is_test|test", &["function", "type", "symbol", "file", "comment"], Sort::YesNo, "things", 9),
-                old(prop("lines", CODE, Sort::Number, "things", 11), "lines"), prop("text", &["comment"], Sort::Text, "texts", 1), prop("shape", &["function"], Sort::Number, "shapes", 1),
-                old(prop("signature", &["function", "type", "symbol"], Sort::Text, "signatures", 1), "signature"),
-                measure("complexity", "complexity", true), measure("cognitive", "cognitive", true), measure("nesting", "nesting", true), measure("parameters", "parameters", true),
+                old(prop("lines|loc|line_count", CODE, Sort::Number, "things", 11), "lines"), prop("text|content", &["comment"], Sort::Text, "texts", 1), prop("shape", &["function"], Sort::Number, "shapes", 1),
+                old(prop("signature|sig", &["function", "type", "symbol"], Sort::Text, "signatures", 1), "signature"),
+                measure("complexity|cyclomatic", "complexity", true), measure("cognitive", "cognitive", true), measure("nesting", "nesting", true), measure("parameters|params|param_count|arity", "parameters", true),
             ],
             was: vec![
                 ("members", Was::Inner("symbols")), ("symbols", Was::Inner("symbols")), ("file", Was::Outer("files")), ("files", Was::Inner("files")), ("function|functions|methods", Was::Inner("functions")), ("type|types", Was::Inner("types")), ("comments", Was::Inner("comments")),

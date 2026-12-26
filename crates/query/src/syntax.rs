@@ -668,7 +668,7 @@ impl Parser<'_> {
                         if w == "now" { return Err(wrong(from, "a time that is so long ago is text").or("\"90 days ago\"")); }
                         if matches!(self.after(1), T::Sign(".")) && matches!(self.after(2), T::Word(p) if p == "parameters") { return Err(wrong(from, format!("nothing is called `{w}` here; say which parameters")).or("(parameters p where p.function.exported)")); }
                         let e = wrong(from, format!("nothing is called `{w}`"));
-                        return Err(match nearest(&w, self.w.kinds.iter().flat_map(|k| k.word.split('|')).chain(self.names.iter().map(String::as_str))) { Some(n) => e.or(n), None => { let mut all: Vec<&str> = vec![]; for k in &self.w.kinds { let k = proper(k.word); if !all.contains(&k) { all.push(k); } } wrong(from, format!("nothing is called `{w}`; there are {}", all.join(", "))).or(format!("\"{w}\" for a symbol or file of this name")) } });
+                        return Err(match nearest(&w, self.w.kinds.iter().flat_map(|k| k.word.split('|')).chain(self.names.iter().map(String::as_str))) { Some(n) => e.or(self.w.right(n)), None => { let mut all: Vec<&str> = vec![]; for k in &self.w.kinds { let k = proper(k.word); if !all.contains(&k) { all.push(k); } } wrong(from, format!("nothing is called `{w}`; there are {}", all.join(", "))).or(format!("\"{w}\" for a symbol or file of this name")) } });
                     }
                 }
             }
@@ -815,7 +815,7 @@ impl Parser<'_> {
         if w == "exists" { return wrong(at, "that there is one is said with a verb, or with a count").or("(functions g where …) calls f   or   count(functions g where …) > 0"); }
         let e = wrong(at, format!("nothing can be said with `{w}` here"));
         match nearest(w, self.w.props.iter().flat_map(|p| p.word.split('|')).chain(self.w.verbs.iter().flat_map(|p| p.word.split('|')))) {
-            Some(n) => e.or(n),
+            Some(n) => e.or(self.w.right(n)),
             // Whoever made a word up needs to see which there are.
             None => { let mut all: Vec<&str> = self.w.props.iter().map(|p| proper(p.word)).chain(self.w.verbs.iter().map(|v| proper(v.word))).collect(); all.sort_unstable(); all.dedup(); wrong(at, format!("nothing can be said with `{w}` here; there are {}", all.join(", "))) }
         }
@@ -911,7 +911,7 @@ impl Parser<'_> {
         let Some(p) = self.w.prop(&w) else {
             if let Some((_, why)) = self.w.later.iter().find(|l| l.0 == w) { return Err(wrong(at, format!("`{w}` is not available yet: {why}"))); }
             let e = wrong(at, format!("there is no property `{w}`"));
-            return Err(match nearest(&w, self.w.props.iter().flat_map(|p| p.word.split('|'))) { Some(n) => e.or(n), None => e });
+            return Err(match nearest(&w, self.w.props.iter().flat_map(|p| p.word.split('|'))) { Some(n) => e.or(self.w.right(n)), None => e });
         };
         self.next();
         self.better(at, p);

@@ -109,10 +109,12 @@ impl<'a> View<'a> {
 }
 
 /// Other ways to write the same query, for one kind of mistake. A rule belongs
-/// here only if it says the same thing in our notation. What would be a guess at
-/// what was meant is left to the explanation of the language in the message.
+/// here only if the new form follows from the syntax alone. Other names for a word
+/// stand with the word itself, in the vocabulary; no query is kept for a known
+/// question. What would be a guess at what was meant is left to the explanation
+/// of the language in the message.
 type Rule = fn(&View) -> Vec<String>;
-const RULES: &[Rule] = &[code_as_condition, ends, other_name, suggested, quoted, exists, set, early_end, code, so_long_ago, reachable, truth, elsewhere, parameters, end_of_path, changed_ones, function_like, counted, count_again, not_later, inner_find, many_steps, contains, named_code, taken_name, some];
+const RULES: &[Rule] = &[code_as_condition, suggested, quoted, exists, set, early_end, so_long_ago, truth, elsewhere, changed_ones, function_like, counted, count_again, not_later, inner_find, many_steps, contains, named_code, taken_name, some];
 
 /// What the message says to write there.
 fn suggested(v: &View) -> Vec<String> {
@@ -152,15 +154,6 @@ fn early_end(v: &View) -> Vec<String> {
     let at = v.t[v.i].1.from;
     vec![format!("{}) {}", t[..at].trim_end(), &t[at..])]
 }
-/// `f calls+ "fetch($$$)"`: code that the function has, or one that it reaches.
-fn code(v: &View) -> Vec<String> {
-    let written = |i: usize| match &v.t.get(i)?.0 { T::Text(s) | T::Code(s) if !s.contains(['*', '/', '#', '`', ' ']) || s.contains('(') => Some(if let Some(s) = s.strip_suffix("()") { format!("{s}($$$)") } else if s.contains('(') { s.clone() } else { format!("{s}($$$)") }), _ => None };
-    let (i, many) = (v.i, v.before(v.i, 1) == "+");
-    let s = i.wrapping_sub(2 + usize::from(many));
-    if !matches!(v.before(i, 1 + usize::from(many)), "calls" | "uses") || !v.word(s) || v.before(s, 1) == "." { return vec![]; }
-    let (Some(c), f, g) = (written(i), v.at(s), v.name("g")) else { return vec![] };
-    vec![v.put(s, i + 1, &if many { format!("(`{c}` in {f} or {f} calls+ (functions {g} where `{c}` in {g}))") } else { format!("`{c}` in {f}") })]
-}
 /// `now - 90 days`.
 fn so_long_ago(v: &View) -> Vec<String> {
     (0..v.t.len()).filter_map(|i| {
@@ -168,20 +161,6 @@ fn so_long_ago(v: &View) -> Vec<String> {
         if !v.is(i, &["now", "date", "today"]) || v.before(n, 1) != "-" || !matches!(v.t.get(n), Some((T::Number(_), _))) || !v.word(n + 1) { return None; }
         let ago = format!("\"{} {} ago\"", v.at(n), v.at(n + 1));
         Some(if v.before(i, 1) == "(" && v.at(n + 2) == ")" { v.put(i - 1, n + 3, &ago) } else { v.put(i, n + 2, &ago) })
-    }).collect()
-}
-/// `f is reachable from "main"`, `f reaches "save"`.
-fn reachable(v: &View) -> Vec<String> {
-    (1..v.t.len()).filter_map(|i| {
-        let is = usize::from(matches!(v.before(i, 1), "is" | "are"));
-        let s = i.checked_sub(1 + is)?;
-        let thing = |i: usize| if v.at(i) == "(" { v.closes(i).map(|c| c + 1) } else { (v.word(i) || matches!(v.t.get(i), Some((T::Text(_), _)))).then_some(i + 1) };
-        if !v.word(s) && !matches!(v.t[s].0, T::Text(_)) { return None; }
-        match v.at(i) {
-            "reachable" | "reached" if v.is(i + 1, &["from", "by"]) => { let e = thing(i + 2)?; Some(v.put(s, e, &format!("{} calls+ {}", v.text(i + 2, e), v.at(s)))) }
-            "reaches" | "reach" => Some(v.put(i, i + 1, "calls+")),
-            _ => None,
-        }
     }).collect()
 }
 /// `… is false`, `… = true`.
@@ -197,73 +176,6 @@ fn elsewhere(v: &View) -> Vec<String> {
     let Some(i) = (v.i..v.t.len().min(v.i + 4)).find(|i| *i > 0 && v.before(*i, 1) == "." && v.w.prop(v.at(*i)).is_some()) else { return vec![] };
     if !v.p.say.contains("known of") { return vec![]; }
     ["file", "function"].iter().map(|w| v.put(i, i + 1, &format!("{w}.{}", v.at(i)))).collect()
-}
-/// Names that other tools have for our properties.
-const NAMES: &[(&str, &str)] = &[("params", "parameters"), ("param_count", "parameters"), ("arity", "parameters"), ("loc", "lines"), ("length", "lines"), ("line_count", "lines"), ("size", "lines"), ("dir", "directory"), ("folder", "directory"), ("filename", "path"), ("filepath", "path"),
-    ("test", "is_test"), ("contributor", "author"), ("cyclomatic", "complexity"), ("commits", "changes"), ("churn", "changes"), ("content", "text"), ("comment", "text"), ("bugfix", "is_fix"), ("sig", "signature")];
-fn other_name(v: &View) -> Vec<String> {
-    // All at once, from the last to the first.
-    let mut t = v.src.to_string();
-    for i in (2..v.t.len()).rev().filter(|i| v.before(*i, 1) == "." && v.word(*i)) {
-        let (w, of) = (v.at(i), v.before(i, 2));
-        let mut put = |b: usize, new: &str| t.replace_range(v.t[i].1.from..v.t[b - 1].1.to, new);
-        if matches!(w, "caller" | "callee") {
-            // Of a function, these are other things.
-            if !(1..v.t.len()).any(|k| v.kind(k) == Some("calls") && v.at(k + 1) == of) { continue; }
-            if w == "caller" { put(i + 1, "function"); } else { put(if v.at(i + 1) == "." && v.at(i + 2) == "name" { i + 3 } else { i + 1 }, "name"); }
-        } else if let Some((_, ours)) = NAMES.iter().find(|n| n.0 == w) { put(i + 1, ours); }
-        // `f.complexity_at_main`
-        else if let Some((p, rev)) = w.split_once("_at_") && v.w.prop(p).is_some() { put(i + 1, &format!("{p} at \"{rev}\"")); }
-        else if let Some(p) = w.strip_suffix("_changed") { put(i + 1, &format!("{p} changed")); }
-    }
-    if t == v.src { vec![] } else { vec![t] }
-}
-/// The ends of an execution path: `f.start`, `function entry`, `the end`.
-fn ends(v: &View) -> Vec<String> {
-    let mut out = vec![];
-    for i in (0..v.t.len()).filter(|i| v.at(*i) == "path" && v.before(*i, 1) == "execution" && v.at(i + 1) == "from") {
-        let Some(to) = (i + 2..v.t.len()).find(|t| v.at(*t) == "to") else { continue };
-        let says = |a: usize, b: usize, any: &[&str]| b > a + 1 && (a..b).all(|i| !matches!(v.t[i].0, T::Code(_) | T::Text(_))) && (a..b).any(|i| v.is(i, any));
-        let function = |a: usize| (0..v.t.len()).any(|k| v.kind(k) == Some("functions") && v.at(k + 1) == v.at(a));
-        if to == i + 3 && function(i + 2) || says(i + 2, to, &["start", "entry", "beginning", "function", "begin"]) { out.push(v.put(i + 2, to, "entry")); }
-        let e = (to + 1..v.t.len()).find(|e| v.is(*e, &["avoiding", "and", "or", "where", ")", "show", "sort", "limit", ""])).unwrap_or(v.t.len() - 1);
-        if says(to + 1, e, &["end", "exit", "return", "function"]) { out.push(v.put(to + 1, e, "exit")); }
-    }
-    out
-}
-/// A path from `f.parameters`, or from `parameters of functions f where …`.
-fn parameters(v: &View) -> Vec<String> {
-    let Some(from) = (1..v.t.len()).find(|i| v.at(*i) == "from" && v.before(*i, 1) == "path") else { return vec![] };
-    let Some(to) = (from + 1..v.t.len()).find(|t| v.at(*t) == "to") else { return vec![] };
-    let Some(i) = (from + 1..to).find(|i| v.is(*i, &["parameter", "parameters", "params"])) else { return vec![] };
-    let p = v.name("p");
-    let of = |f: &str, c: &str| format!("({} where {})", format_args!("parameters {p}"), c.replace(&format!("{f}."), &format!("{p}.function.")));
-    // The condition stands with the functions, or at the end of the query.
-    if v.at(i + 1) == "of" && let Some(w) = (i + 2..to).find(|w| v.at(*w) == "where") { return vec![v.put(from + 1, to, &of(v.at(w - 1), v.text(w + 1, v.end(w + 1).min(to))))]; }
-    if v.before(i, 1) == "." && i == from + 3 && let Some(w) = (to..v.t.len()).find(|w| v.at(*w) == "where") {
-        let e = v.end(w + 1);
-        let t = v.put(w, e, "");
-        return vec![format!("{}{}{}", &t[..v.t[from + 1].1.from], of(v.at(from + 1), v.text(w + 1, e)), &t[v.t[to - 1].1.to..])];
-    }
-    vec![]
-}
-/// `data path from A to B where path.end in …`, `… to B in functions f where …`:
-/// what it ends at needs a name.
-fn end_of_path(v: &View) -> Vec<String> {
-    if !(v.at(0) == "find" && v.at(2) == "path") { return vec![]; }
-    let x = v.name("x");
-    let Some(w) = (3..v.t.len()).find(|i| v.is(*i, &["where", "in"])) else { return vec![] };
-    if v.word(w - 1) { return vec![]; }
-    if v.at(w) == "in" { return vec![v.put(w, w, &format!("{x} where {x}"))]; }
-    // From the last to the first, so that the places before stay where they are.
-    let mut t = v.src.to_string();
-    for i in (w + 1..v.t.len()).rev().filter(|i| v.at(*i) == "path" && !matches!(v.before(*i, 1), "call" | "data" | "execution" | ".")) {
-        let e = if v.at(i + 1) == "." && v.is(i + 2, &["end", "target", "last", "to", "sink", "destination"]) { i + 3 } else { i + 1 };
-        t = format!("{}{x}{}{}", &t[..v.t[i].1.from], if v.is(e, &["changed", "added"]) { ".function" } else { "" }, &t[v.t[e - 1].1.to..]);
-    }
-    if t == v.src { return vec![]; }
-    let at = v.t[w].1.from;
-    vec![format!("{}{x} {}", &t[..at], &t[at..])]
 }
 /// `functions changed since "main"`, `functions that changed since "main"`.
 fn changed_ones(v: &View) -> Vec<String> {
@@ -315,12 +227,6 @@ fn contains(v: &View) -> Vec<String> {
 }
 /// `find calls c where c matches `code` and …`: the code is what is looked for.
 fn code_as_condition(v: &View) -> Vec<String> {
-    // `c.name = "JSON.parse"`
-    if v.at(0) == "find" && v.kind(1) == Some("calls") && v.at(3) == "where" && v.at(4) == v.at(2) && v.at(5) == "." && v.is(6, &["name", "text"]) && v.is(7, &["=", "like"]) && let Some((T::Text(s), _)) = v.t.get(8)
-        && let s = s.trim_matches('*') && s.contains('.') && s.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$')) {
-        let and = v.at(9) == "and";
-        return vec![v.put(1, 9 + usize::from(and), &format!("`{s}($$$)` {}{}", v.at(2), if and { " where" } else { "" }))];
-    }
     if v.at(0) != "find" || !matches!(v.kind(1), Some("calls" | "anything")) || v.at(3) != "where" || v.at(4) != v.at(2) || !v.is(5, &["like", "matches", "is", "=", "calls"]) || !matches!(v.t.get(6), Some((T::Code(_), _))) { return vec![]; }
     let and = v.at(7) == "and";
     vec![v.put(1, 7 + usize::from(and), &format!("{} {}{}", v.at(6), v.at(2), if and { " where" } else { "" }))]

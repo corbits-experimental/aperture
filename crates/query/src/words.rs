@@ -112,6 +112,13 @@ impl Words {
     }
     /// Does no other kind hold what this one does? Then all of its sort are one.
     pub fn only(&self, w: &str) -> bool { self.kind(w).is_some_and(|k| self.kinds.iter().filter(|o| o.gives == k.gives).count() == 1) }
+    /// The word to say for this one. Other names only help to find it: they are
+    /// never shown.
+    pub fn right<'a>(&self, w: &'a str) -> &'a str {
+        let mut all = self.kinds.iter().map(|k| k.word).chain(self.props.iter().map(|p| p.word)).chain(self.verbs.iter().map(|v| v.word)).filter(|x| spelled(x, w)).map(proper);
+        let first = all.next();
+        if first.is_none() || first == Some(w) || all.any(|x| x == w) { w } else { first.unwrap_or(w) }
+    }
     /// The property that this word names; a word that is right for some types
     /// is taken as it is.
     pub fn prop(&self, w: &str) -> Option<&'static str> { let all = || self.props.iter().filter(|p| spelled(p.word, w)).map(|p| proper(p.word)); all().find(|p| *p == w).or_else(|| all().next()) }

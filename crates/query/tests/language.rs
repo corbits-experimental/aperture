@@ -119,6 +119,40 @@ fn the_page_is_explained_by_topic() {
         assert!(s.starts_with(&format!("About {topic}:")) && s.contains(has), "{q}\n{s}");
     }
 }
+/// Another name for a word is refused with the right one as advice, never
+/// quietly taken: there is one way to say each thing.
+#[test]
+fn other_names_are_only_advice() {
+    let w = all();
+    let mut tried = 0;
+    let mut refused = |q: String, right: &str| {
+        let e = read(&q, &w, NOW).err().unwrap_or_else(|| panic!("this is accepted:\n{q}")).to_string();
+        assert!(e.contains(&format!("`{right}`")), "{q}\n{e}");
+        tried += 1;
+    };
+    // A word may be another name in one place and the right one in another.
+    let names = |word: &'static str, right: &[&str]| -> Vec<&'static str> { word.split('|').skip(1).filter(|n| !right.contains(n)).collect() };
+    let first = |v: Vec<&'static str>| -> Vec<&'static str> { v.into_iter().map(|x| x.split('|').next().unwrap()).collect() };
+    let (kinds, props, verbs) = (first(w.kinds.iter().map(|k| k.word).collect()), first(w.props.iter().map(|p| p.word).collect()), first(w.verbs.iter().map(|v| v.word).collect()));
+    for k in &w.kinds { for n in names(k.word, &kinds) { refused(format!("find {n} x"), k.word.split('|').next().unwrap()); } }
+    for p in &w.props { for n in names(p.word, &props) { refused(format!("find anything x show x.{n}"), p.word.split('|').next().unwrap()); } }
+    for v in &w.verbs { for n in names(v.word, &verbs) { refused(format!("find anything x, anything y where x {n} y"), v.word.split('|').next().unwrap()); } }
+    assert!(tried > 20, "{tried}");
+    // Nor are they shown to anyone: not on the page, not for a slip of the pen.
+    let right = |n: &str| [&kinds, &props, &verbs].iter().any(|v| v.contains(&n));
+    // `find call path` is a form of its own.
+    let page = page(&w).replace("find call path", "");
+    let say = |word: &'static str, q: &dyn Fn(&str) -> String| for n in word.split('|').skip(1).filter(|n| !right(n)) {
+        for form in [format!("`{n}`"), format!(".{n} "), format!(".{n}`"), format!("find {n} ")] { assert!(!page.contains(&form), "the page shows {form}"); }
+        let slip = format!("{}{}", &n[..2], &n[3..]);
+        let Err(e) = read(&q(&slip), &w, NOW) else { continue };
+        let e = e.to_string();
+        assert!(!e.split(|c: char| !c.is_alphanumeric() && c != '_').any(|x| x == n), "{n} is shown:\n{e}");
+    };
+    for k in &w.kinds { say(k.word, &|n| format!("find {n} x")); }
+    for p in &w.props { say(p.word, &|n| format!("find anything x show x.{n}")); say(p.word, &|n| format!("find anything x where x.{n} = 1")); }
+    for v in &w.verbs { say(v.word, &|n| format!("find anything x, anything y where x {n} y")); }
+}
 /// Words, signs and nonsense in any order: never a crash, and whatever is
 /// accepted can be written back.
 #[test]

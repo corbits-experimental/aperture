@@ -297,10 +297,6 @@ find functions where some path from it to exit avoiding `x()`
 where execution path from f to exit avoiding `x()`
                           ^ an execution path needs code, a part, a call, a loop, a branch, a try, an entry or an exit, and this is a function
 
-If this is what you mean, run it:
-find functions f
-where execution path from entry to exit avoiding `x()`
-
 
 find notes
 ---
@@ -412,10 +408,6 @@ find functions where calls `db.query($$$)`
 where f calls `db.query($$$)`
               ^^^^^^^^^^^^^^^ `calls` needs something of the project, and this is code
 try: `db.query($$$)` in f
-
-If this is what you mean, run it:
-find functions f
-where `db.query($$$)` in f
 
 
 find functions f where f != "main"
@@ -790,9 +782,6 @@ find functions f where f calls+ `fetch($$$)`
                                 ^^^^^^^^^^^^ `calls` needs something of the project, and this is code
 try: f calls+ (functions h where `fetch($$$)` in h)
 
-If this is what you mean, run it:
-find functions f where (`fetch($$$)` in f or f calls+ (functions g where `fetch($$$)` in g))
-
 
 find comments c where c.text like "TODO"
 ---
@@ -879,7 +868,9 @@ find calls c where c.text like "Date.now" and not c.is_test
                                ^^^^^^^^^^ in `like` a `*` stands for any text; text as it is takes `=`
 
 If this is what you mean, run it:
-find `Date.now($$$)` c where not c.is_test
+find calls c
+where c.text like "*Date.now*"
+  and not c.is_test
 
 
 find `send(...)` x where x in loops

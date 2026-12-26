@@ -31,7 +31,7 @@ impl Supplier for History {
             ],
             verbs,
             props: vec![
-                of_commit("name|sha", Sort::Text, 1), of_commit("date|time", Sort::Date, 2), of_commit("is_fix|fix", Sort::YesNo, 3), of_commit("is_merge|merge", Sort::YesNo, 6), of_commit("author", Sort::Choice, 4), of_commit("message", Sort::Text, 5),
+                of_commit("name|sha", Sort::Text, 1), of_commit("date|time", Sort::Date, 2), of_commit("is_fix|fix", Sort::YesNo, 3), of_commit("is_merge|merge", Sort::YesNo, 6), of_commit("author|contributor", Sort::Choice, 4), of_commit("message", Sort::Text, 5),
                 Prop { word: "name", of: &["person"], sort: Sort::Text, from: Source::new("people", 1), old: None }
             ].into_iter().chain(props).collect(),
             since: vec![Since { word: "changed", of: ALL_DEFINED, rel: "changed", tests: vec![(2, is("changed"))] }, Since { word: "added", of: ALL_DEFINED, rel: "changed", tests: vec![(2, is("added"))] }, Since { word: "signature changed", of: DEFINED, rel: "changed", tests: vec![(2, is("signature"))] }],
