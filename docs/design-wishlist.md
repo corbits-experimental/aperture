@@ -15,7 +15,7 @@
 | Compiler questions for whole folders, floating promises, constant parameters | built |
 | Slow queries, index outside the project | built |
 | Shared constants (20), casts (22) | tried, not shipped |
-| The second benchmark, in users' words | **not done.** So it is not measured whether people and agents find things sooner now. The language score holds: 9B 57% at the first try and 73% after messages, Haiku 80% |
+| The second benchmark, in users' words | done ([evals/finding](../evals/finding)). On the 30 held-out questions the right command was found for 23 before the redesign and 28 now by Haiku, and for 5 and 10 by a 9B model. Three of the 30 have an answer only now; on the other 27 it is 23 and 25 for Haiku, which may be chance, and 5 and 10 for the 9B model. One run each. The language score was 57% at the first try and 73% after messages for the 9B model, and 80% for Haiku |
 
 This answers the 30 wishes from the TypeScript and Rust refactor, and the question behind wish 30: how do people and agents find what is already there?
 

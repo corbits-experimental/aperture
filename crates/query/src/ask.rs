@@ -34,6 +34,14 @@ pub fn read(src: &str, w: &Words, now: i64) -> Result<Checked> {
         }
     }
 }
+/// Whoever asks in plain words is told which ready-made answer may be meant: an
+/// error of syntax would send them the wrong way.
+fn plain(cx: &AnalysisContext, src: &str) -> Option<Error> {
+    if src.split(|c: char| !c.is_alphanumeric()).any(|w| w == "find") || src.split_whitespace().count() < 3 { return None; }
+    let all: Vec<_> = cx.analyses.iter().map(|a| a.manifest()).collect();
+    let near = aperture_module_api::catalogue::commands(&all, src).map_or(String::new(), |t| format!(" Ready-made answers near it:\n{t}\n"));
+    Some(Error::invalid(format!("this is no query: one starts with `find`, as in `find functions f where f.lines > 100`.{near}{}`aperture ask` explains the language", if near.is_empty() { " " } else { "" })))
+}
 fn now() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) }
 
 impl Ask {
@@ -63,7 +71,7 @@ impl Ask {
     fn answer_here(&self, cx: &AnalysisContext, src: &str, limit: usize, commits: usize, places: bool) -> Result<Table> {
         let now = now();
         let w = Words { limits: cx.config.limits.clone(), ..words(&self.suppliers) };
-        let q = read(src, &w, now)?;
+        let q = read(src, &w, now).map_err(|e| plain(cx, src).unwrap_or(e))?;
         if q.at.is_some() && q.gone.is_some() { return Err(Error::invalid("`gone since` compares with the project as it is now, so it cannot stand with `at`")); }
         let known = { let (q, src) = (q.clone(), src.to_string()); move |w: &dyn World| -> Result<()> {
             let bad = named(&q, w)?;
@@ -84,7 +92,7 @@ pub(crate) const SECONDS: Limit = Limit::new("query_seconds", 0, "Seconds that o
 const LEVEL: usize = 160 << 10;
 impl Analysis for Ask {
     fn manifest(&self) -> Manifest {
-        Manifest::new("ask", "Answers a question in Aperture's own query language (experimental); without a query, explains the language").group("search").words("query,language,data flow,call path,any question")
+        Manifest::new("ask", "Answers a question in Aperture's own query language (experimental); without a query, explains the language").group("search").words("query,language,data flow,call path,chain of calls,any question,filter,longer than,more than")
             .param("query", "such as: find functions f where f.complexity > 15 and not tests calls+ f", "").about().param("explain", "also list the steps taken", false)
             .param("commits", "how much history to know", 20_000u64).param("limit", "rows, if the query sets no limit", 100u64)
     }

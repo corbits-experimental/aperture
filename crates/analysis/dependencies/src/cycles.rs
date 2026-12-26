@@ -17,7 +17,7 @@ pub const LIMITS: &[&Limit] = &[&STARTS, &EXACT];
 pub struct Cycles;
 impl Analysis for Cycles {
     fn manifest(&self) -> Manifest {
-        let mut m = common(Manifest::new("cycles", "Which files or directories depend on each other in a circle, and which dependency to cut?").group("structure").words("circular,import loop,cut,break apart,feedback arc set,strongly connected"))
+        let mut m = common(Manifest::new("cycles", "Which files or directories depend on each other in a circle, and (with view=cuts) which dependency to cut?").group("structure").words("circular,import loop,cut,break apart,feedback arc set,strongly connected"))
             .param("view", "findings, or cuts for what to cut in each cycle", "findings").param("limit", "cycles to show cuts for, the largest first", 3u64)
             .param("without", "as if these dependencies were gone: `a.rs -> b.rs`, several with commas between", "")
             .param("move", "as if a file or directory stood in another group, with `depth`: `core/event.rs -> api`", "").part_of("problems");
@@ -60,7 +60,7 @@ fn findings(cx: &AnalysisContext, l: &Links, adj: &Adjacency, circles: &[Vec<u32
     }
     items.sort_by(|a, b| a.at.path.cmp(&b.at.path).then(a.message.cmp(&b.message)));
     let mut r = Report::new("Dependency cycles", Shape::Findings { items });
-    if let Some(c) = circles.iter().max_by_key(|c| c.len()).filter(|c| c.len() > 2) {
+    if let Some(c) = circles.iter().max_by_key(|c| c.len()) {
         let depth = cx.params.usize("depth").to_string();
         let mut params = vec![("view", "cuts")];
         if depth != "0" { params.push(("depth", &depth)); }

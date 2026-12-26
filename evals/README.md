@@ -21,6 +21,13 @@ Queries that agents wrote and Aperture refused are in
 
 # Other measures
 
+- `finding/`: 60 questions in users' words, and the commands that answer them.
+  Does someone who has only the question find the command? `bench.py` lets a
+  model try commands and read what they print, and grades the one it settles on;
+  `--commands FILE` grades choices made elsewhere. The project is a clone of
+  react-ui with a branch `before`; elsewhere the names in the questions have to
+  be changed. The questions were worded by a model that did not know the tool.
+  Tune on `dev` only; of `held` look at the totals.
 - `language/`: 75 questions in plain words, and the queries that answer them.
   `bench.py` asks a model behind an OpenAI-style server, tells it what Aperture
   answered and lets it try again; `--answers FILE` grades queries written

@@ -46,13 +46,17 @@ pub fn page(m: &Manifest) -> String {
 
 /// Entries that answer to these words, the best first.
 pub fn find<'m>(all: &'m [Manifest], text: &str) -> Vec<&'m Manifest> {
-    let want = words(text);
-    let mut v: Vec<(f64, &Manifest)> = all.iter().map(|m| {
-        let (id, other, question) = (words(&m.id), words(&m.words.join(" ")), words(&m.question));
-        let score = want.iter().map(|w| {
-            let in_ = |v: &[String]| v.contains(w);
-            let near = || aperture_model::nearest(w, id.iter().map(String::as_str)).is_some();
-            if in_(&id) { 4.0 } else if in_(&other) { 3.0 } else if near() { 2.5 } else if in_(&question) { 1.0 } else { 0.0 }
+    let mut want = words(text);
+    want.sort_unstable();
+    want.dedup();
+    let said: Vec<[Vec<String>; 3]> = all.iter().map(|m| [words(&m.id), words(&m.words.join(" ")), words(&m.question)]).collect();
+    // A word that many entries share says little about which is meant.
+    let tells: Vec<f64> = want.iter().map(|w| ((all.len() + 1) as f64 / said.iter().filter(|e| e.iter().any(|v| v.contains(w))).count().max(1) as f64).ln().max(0.1)).collect();
+    let mut v: Vec<(f64, &Manifest)> = all.iter().zip(&said).map(|(m, [id, other, question])| {
+        let score = want.iter().zip(&tells).map(|(w, tells)| {
+            // Short words are near to anything.
+            let near = || w.len() > 3 && aperture_model::nearest(w, id.iter().filter(|x| x.len() > 3).map(String::as_str)).is_some();
+            tells * if id.contains(w) { 4.0 } else if other.contains(w) { 3.0 } else if question.contains(w) { 1.5 } else if near() { 1.0 } else { 0.0 }
         }).sum();
         (score, m)
     }).filter(|x: &(f64, _)| x.0 > 0.0).collect();
@@ -68,14 +72,27 @@ pub fn unknown(all: &[Manifest], name: &str) -> String {
     format!("analysis `{name}`. Near it:\n{}", near.iter().map(|m| line(m, wide)).collect::<String>().trim_end())
 }
 
+/// What answers to these words, each with the command that runs it; nothing if
+/// nothing does.
+pub fn commands(all: &[Manifest], text: &str) -> Option<String> {
+    let near = find(all, text);
+    let run = |m: &Manifest| if m.group == COMMAND { format!("aperture {}", m.id) } else { format!("aperture analyze {}", m.id) };
+    let wide = near.iter().map(|m| run(m).len()).max()?;
+    Some(near.iter().map(|m| format!("  {:wide$}  {}\n", run(m), m.question)).collect::<String>().trim_end().to_string())
+}
+/// The group of entries that are commands of their own and no analyses.
+pub const COMMAND: &str = "command";
+
 /// Words without endings, and without those that say nothing.
 fn words(t: &str) -> Vec<String> {
-    const EMPTY: &[&str] = &["the", "and", "are", "for", "that", "this", "with", "what", "which", "where", "who", "how", "does", "should", "can", "code", "file", "from", "most", "have", "has", "did", "its", "project", "their", "use"];
+    const EMPTY: &[&str] = &["the", "and", "are", "for", "that", "this", "with", "what", "which", "where", "who", "how", "does", "should", "can", "code", "file", "from", "most", "have", "has", "did", "its", "project", "their", "use", "any", "there", "all", "one", "each", "every", "been", "like", "them", "our", "since", "just", "thing", "give", "show", "find", "tell", "you", "but", "not", "than", "then", "was", "were", "when", "will", "would", "could", "about", "into", "some", "really", "basically", "actually"];
     t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 2 && !EMPTY.contains(w)).map(|w| {
-        let w = ["ing", "ed", "es", "s", "e"].iter().find_map(|e| w.strip_suffix(e).filter(|r| r.len() > 2)).unwrap_or(w);
+        let w = ["ing", "ers", "er", "ed", "es", "s", "e"].iter().find_map(|e| w.strip_suffix(e).filter(|r| r.len() > 2)).unwrap_or(w);
         // `cutting`, `cut`
         let b = w.as_bytes();
-        if b.len() > 3 && b[b.len() - 1] == b[b.len() - 2] && w.is_ascii() { w[..w.len() - 1].to_string() } else { w.to_string() }
+        let w = if b.len() > 3 && b[b.len() - 1] == b[b.len() - 2] && w.is_ascii() { &w[..w.len() - 1] } else { w };
+        // Two everyday words for what we call by one.
+        match w { "folder" => "directory", "directori" => "directory", "library" | "librari" => "packag", _ => w }.to_string()
     }).collect()
 }
 #[cfg(test)]

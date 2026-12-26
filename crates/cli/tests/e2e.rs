@@ -361,7 +361,7 @@ fn what_can_be_asked_is_found() {
     p.git(&["init", "-q", "-b", "main"]);
     p.commit("one");
     let run = |a: &[&str]| p.raw(a);
-    assert!(String::from_utf8(Command::new(env!("CARGO_BIN_EXE_aperture")).output().unwrap().stdout).unwrap().contains("What did my change do?"));
+    assert!(String::from_utf8(Command::new(env!("CARGO_BIN_EXE_aperture")).output().unwrap().stdout).unwrap().contains("What did my change do, what may it break?"));
     let list = run(&["analyze"]).1;
     // A project's own check stands in the list like any other.
     for s in ["What did my change do?\n", "\n  cycles ", "This project's own\n  logs "] { assert!(list.contains(s), "{s}: {list}"); }
@@ -371,6 +371,16 @@ fn what_can_be_asked_is_found() {
         let (c, _, e) = run(&["analyze", words]);
         assert!(c == 3 && e.contains(&format!("\n  {id} ")), "{words}: {e}");
     }
+    // So is a command that does not exist, or a question where one belongs.
+    for (words, line) in [("who_calls", "aperture callers "), ("cycels", "aperture analyze cycles "), ("Is there duplicated code?", "aperture analyze clones "), ("printing", "aperture analyze logs ")] {
+        let (c, _, e) = run(&[words]);
+        assert!(c == 2 && e.contains(&format!("\n  {line}")), "{words}: {e}");
+    }
+    let (c, _, e) = run(&["ask", "Is there duplicated code?"]);
+    assert!(c == 2 && e.contains("aperture analyze clones ") && e.contains("starts with `find`"), "{e}");
+    // A slip in a query is still a slip in a query.
+    assert!(run(&["ask", "find functions f were f.lines > 3"]).2.contains("this query cannot be run"));
+    assert!(run(&["--help"]).1.starts_with("What did my change do"));
     // Rules can be tried on what they say of themselves.
     assert!(run(&["-f", "text", "analyze", "logs", "examples=true"]).1.contains("All 1 examples hold."));
     // An edit to the check counts at once, and its findings belong to a review.
