@@ -15,6 +15,8 @@ pub const LEAST: usize = 50;
 /// Share of a function's token sequences that are unlike each other, below
 /// which it repeats itself, as a table does. Its shape then says little.
 const VARIED: f64 = 0.5;
+/// Unlike sequences below which this holds for any function, however short.
+const FEW: f64 = 30.0;
 /// Share of the words of two functions that repeat themselves which both must
 /// have for one to be a copy of the other.
 const COMMON: f64 = 0.3;
@@ -35,7 +37,7 @@ impl Form<'_> {
     /// Estimated from the smallest hashes: the more there are, the smaller.
     fn varied(&self) -> bool {
         let sum: f64 = self.prints.iter().map(|p| *p as f64 / u32::MAX as f64).sum();
-        (self.prints.len() as f64 - 1.0) / sum >= VARIED * self.size as f64
+        (self.prints.len() as f64 - 1.0) / sum >= FEW.max(VARIED * self.size as f64)
     }
     fn words(&self, cx: &AnalysisContext) -> &FxHashSet<u64> {
         self.words.get_or_init(|| {

@@ -22,6 +22,12 @@ fn tables_of_other_things_are_no_copies() {
     let paint = table("paint", "Color", &[("Red", "red"), ("Green", "green"), ("Blue", "blue"), ("White", "white"), ("Black", "black"), ("Pink", "pink"), ("Gray", "grey"), ("Cyan", "cyan")]);
     assert_eq!(copied(&[("Cargo.toml", "[package]\nname = \"p\"\n"), ("src/lib.rs", &format!("{color}{shape}"))]), Vec::<String>::new());
     assert_eq!(copied(&[("Cargo.toml", "[package]\nname = \"p\"\n"), ("src/lib.rs", &format!("{color}{paint}"))]), ["color = paint"]);
+    // So short that what is around the rows is half of it.
+    let short = "pub struct Outcome; pub struct Takes;
+impl Outcome { pub fn as_str(self) -> &'static str { match self { Outcome::Right => \"right\", Outcome::Guess => \"guess\", Outcome::Missing => \"missing\", Outcome::WrongGuess => \"wrong-guess\", Outcome::Wrong => \"wrong\" } } }
+impl Takes { pub fn word(self) -> &'static str { match self { Takes::Text => \"text\", Takes::Path => \"a path\", Takes::Symbol => \"a symbol or file\", Takes::Revision => \"a revision\" } } }
+";
+    assert_eq!(copied(&[("Cargo.toml", "[package]\nname = \"p\"\n"), ("src/lib.rs", short)]), Vec::<String>::new());
 }
 #[test]
 fn new_names_do_not_hide_a_copy() {
