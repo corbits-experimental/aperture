@@ -35,7 +35,7 @@ REV is the branch, tag or commit you were asked to compare with: for "since `v2`
 | Question | Command |
 |---|---|
 | Everything about the change | `aperture review REV` |
-| What was `added`, `removed`, `moved` or `renamed`, or got another `signature` | `aperture diff REV --only moved,renamed`; `-p DIR` narrows it. A moved file is one row; `-k function` lists every function, those in moved files too |
+| What was `added`, `removed`, `moved` or `renamed`, or got another `signature` | `aperture diff REV --only moved,renamed`; `-p DIR` narrows it, and what moved out of DIR counts as `removed`. A moved file is one row; `-k function` lists every function, those in moved files too |
 | Better or worse than before, in numbers | `aperture review REV --only measures` |
 | How risky it is | `aperture review REV --only change-risk` |
 | What breaks for users of the package | `aperture review REV --only api-changes` |

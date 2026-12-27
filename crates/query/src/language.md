@@ -29,7 +29,7 @@ Say what to find, give it a name, and speak of it by that name.
 <!--property-->- `f.lines > 100`, with `= != < <= > >=`, a number, "text", or another property such as `g.lines`, also with `+ 25` or `- 25` after it; `f.name like "get*"`, `c.text like "*TODO*"` (`*` is any text, so `"*.ts"` is what ends so; capitals matter). One of several: `(f.name = "a" or f.name = "b")`; there are no lists
 <!--property-->- `f.exported`: a yes/no property alone
 <!--count-->- `count(SET) >= 10`, and for "there is none" `count(SET) = 0`; a count that depends on `f` names it: `count(functions g where g calls f)`
-<!--since-->- `f changed since REV`, `f added since REV`, `f.signature changed since REV`, `f.complexity at REV < 5`
+<!--since-->- `f changed since REV`, `f added since REV`, `f.signature changed since REV`, `f.complexity at REV < 5`, and what moved: `f.path != f.path at REV`
 <!--pair-->- `f != g`: another thing, even if it has the same name
 <!--condition-->- a PATH: there is one, as in `where data path from `form.data` to f`
 <!--condition-->- `not CONDITION`, and several joined by `and` or `or`; mixing the two needs ( )

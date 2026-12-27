@@ -50,7 +50,9 @@ Queries that agents wrote and Aperture refused are in
   `facts.cjs` print what Go's type checker and the TypeScript compiler know of a
   project, for two versions of it. `questions.py` derives questions and answers
   from that and from Git, and keeps a question only if every fair way to read it
-  has the same answer. `run.py` asks Claude Code sessions with Aperture and
+  has the same answer. Without the packages of others the type checker cannot
+  tell what some calls lead to: it lists their names, and no question is asked
+  whose answer one of them could change. `run.py` asks Claude Code sessions with Aperture and
   without, and compares the lists. Any project of these languages will do, and
   its packages need not be installed. The kinds were tuned on hugo and eslint;
   prometheus and supabase are held out, so look at their totals only.

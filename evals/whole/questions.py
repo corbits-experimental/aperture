@@ -79,7 +79,7 @@ idle = G(set)
 for i in now.fn:
     d = defs[i]
     if d[KIND] != 'function' or not d[EXPORTED] or d[TEST] or not here(d[FILE]) or i in now.inner or d[NAME] in ('main', 'init') or '/' not in d[FILE]: continue
-    users = {defs[x][FILE] for x in now.uses[i] if not defs[x][TEST]} | {f for f in now.loose.get(i, ()) if f and not re.search(r'(^|/)(tests?|__tests__|e2e)/|\.(test|spec)\.', f)}
+    users = {defs[x][FILE] for x in now.uses[i] if not defs[x][TEST]} | {f for f in now.loose.get(i, ()) if f and not re.search(r'(^|/)(tests?|__tests__|e2e)/|\.(test|spec)\.|_test\.go$', f)}
     if '' in now.loose.get(i, ()): continue
     if not users: idle[folder(d[FILE]) if o.lang == 'go' else '/'.join(d[FILE].split('/')[:4])].add(i)
 for d, v in idle.items():

@@ -101,8 +101,13 @@ impl Supplier for History {
         }));
         db.add(Asked::new("before", &["revision", "thing", "what", "value"], move |rev| {
             let c = (cx.changes)(&version(s, rev, false)?, None)?;
-            let by: FxHashMap<usize, &SymbolChange> = c.symbols.iter().filter_map(|x| Some((g.idx(x.id?)?, x))).collect();
+            let by: FxHashMap<usize, &SymbolChange> = c.symbols.iter().chain(&c.along).filter_map(|x| Some((g.idx(x.id?)?, x))).collect();
             let mut out: Facts = vec![];
+            fn stood(out: &mut Facts, i: usize, path: &str) { for (what, v) in [("path", path), ("directory", above(path).next().unwrap_or("."))] { out.push((vec![id(i), Val::text(what), Val::text(v)], true)); } }
+            let files: FxHashMap<&str, &aperture_store_api::FileChange> = c.files.iter().map(|f| (f.path.as_str(), f)).collect();
+            for (i, n) in g.files() {
+                match files.get(n.path()) { Some(f) if f.old_path.is_none() && f.old_blob.is_none() => {} f => stood(&mut out, i, f.and_then(|f| f.old_path.as_deref()).unwrap_or(n.path())) }
+            }
             // Files: as long as now, unless they changed.
             let mut was: BTreeMap<&str, (&str, Vec<(u32, BlobId)>)> = BTreeMap::new();
             let other: FxHashSet<&str> = c.files.iter().map(|f| f.path.as_str()).collect();
@@ -115,6 +120,7 @@ impl Supplier for History {
                 let x = by.get(&i);
                 // What is new had no value then.
                 if x.is_some_and(|x| x.change == "added") { continue; }
+                stood(&mut out, i, x.and_then(|x| x.old_path.as_deref()).unwrap_or(n.path()));
                 let known: Vec<(String, f64)> = match x { Some(x) => x.measured.clone(), None => serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(n.attrs()).unwrap_or_default().into_iter().filter_map(|(k, v)| Some((k, v.as_f64()?))).chain([("lines".into(), (n.end_line.saturating_sub(n.line) + 1) as f64)]).collect() };
                 for (k, v) in known { if MEASURED.contains(&k.as_str()) { out.push((vec![id(i), Val::text(&k), Val::Int(v.round() as i64)], true)); } }
                 out.push((vec![id(i), Val::text("exported"), yes(x.map_or(n.exported, |x| x.was_exported))], true));

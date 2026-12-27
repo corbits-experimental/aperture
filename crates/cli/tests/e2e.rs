@@ -105,6 +105,11 @@ fn history_follows_renames_and_moves() {
     let moved = |k: &[&str]| p.json(&[&["diff", "HEAD~1", "--only", "moved"], k].concat()).as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     assert_eq!(moved(&[]), ["m.rs"]);
     assert!(moved(&["-k", "function"]).contains(&"gamma".to_string()));
+    // What left a directory is gone from there, as with `git diff -- DIR`.
+    let left = |only: &str, path: &str| p.json(&["diff", "HEAD~1", "--only", only, "-p", path]).as_array().unwrap().iter().map(|x| x["change"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!((left("removed", "src/m.rs"), left("added", "src/deep"), left("removed", "src")), (vec!["moved".to_string()], vec!["moved".to_string()], vec![]));
+    let gamma = p.json(&["diff", "HEAD~1", "-k", "function"]).as_array().unwrap().iter().find(|x| x["name"] == "gamma").unwrap().clone();
+    assert!(gamma.get("before").is_none() && gamma["after"].as_str().unwrap().contains("gamma"), "{gamma}");
 }
 
 /// `line, from, to, symbol, definition`

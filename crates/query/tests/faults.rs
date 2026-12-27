@@ -245,4 +245,7 @@ fn moves_are_followed_between_versions() {
     assert_eq!(ask("find functions f new since \"v1\" show f.name"), ["fresh"]);
     assert_eq!(ask("find functions f where f.cognitive at \"v1\" < f.cognitive show f.name, f.cognitive at \"v1\""), ["long 3"]);
     assert_eq!(ask("find functions f where f.lines at \"v1\" < f.lines show f.name, f.lines at \"v1\", f.lines"), ["long 6 7"]);
+    // Where it was, also of what a file that moved took along.
+    assert_eq!(ask("find functions f where f.path != f.path at \"v1\" show f.name, f.path at \"v1\", f.directory at \"v1\""), ["long src/a.ts src", "tiny src/a.ts src", "tinyThing src/whole.ts src", "whole src/whole.ts src"]);
+    assert_eq!(ask("find files f where f.directory != f.directory at \"v1\" show f.path, f.path at \"v1\""), ["src/new/b.ts src/a.ts", "src/new/whole.ts src/whole.ts"]);
 }
