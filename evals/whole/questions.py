@@ -24,6 +24,8 @@ class Facts:
         s.fn = [i for i, x in enumerate(s.defs) if x[KIND] in ('function', 'method')]
         # Functions in functions, and what only another machine builds.
         s.inner = {i for i in s.fn if not s.defs[i][7] and (o.lang == 'go' or s.defs[i][KIND] == 'function')}
+        # Methods that a call may mean whose receiver the oracle cannot tell.
+        odd = set(d.get('unknown', [])); s.odd = {i for i in s.fn if s.defs[i][KIND] == 'method' and s.defs[i][NAME].split('.')[-1] in odd}
         s.count = collections.Counter((x[FILE], x[NAME].split('.')[-1]) for x in s.defs)
     def show(s, i): return s.defs[i][FILE] + '#' + s.defs[i][NAME]
     def reach(s, i, back, via):
@@ -37,7 +39,7 @@ class Facts:
     def sure(s, i):
         """What reaches `i` in every reading, or None if they differ."""
         r = s.reach(i, s.calls, False)
-        return r if all(r == s.reach(i, *w) for w in ((s.uses, False), (s.calls, True), (s.uses, True))) and not s.loose.get(i) and not any(s.loose.get(x) for x in r) and not (r | {i}) & s.inner else None
+        return r if all(r == s.reach(i, *w) for w in ((s.uses, False), (s.calls, True), (s.uses, True))) and not s.loose.get(i) and not any(s.loose.get(x) for x in r) and not (r | {i}) & (s.inner | s.odd) else None
 now = Facts(o.facts[0]); old, rev = (Facts(o.facts[1]), o.facts[2]) if len(o.facts) > 2 else (None, None)
 def git(*x): return subprocess.run(['git', '-C', o.project, *x], capture_output=True, text=True, check=True).stdout
 def text(rev, path, cache={}):

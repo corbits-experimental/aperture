@@ -1,7 +1,7 @@
 // What Go's own type checker knows of a project: facts.go ROOT. Prints JSON:
 // `defs` [file, line, end, name, kind, exported, test, built here], `calls` and `uses`
 // [def, def] by their place in `defs`, `dispatch` the calls that an interface
-// lets happen, `implements` [type, interface], `imports` [file, directory].
+// lets happen, `unknown` the names of members that it cannot tell, `implements` [type, interface], `imports` [file, directory].
 // What is imported from outside need not be there. ROOT is only read.
 package main
 
@@ -255,6 +255,9 @@ func main() {
 		return -1
 	}
 	calls, uses := map[[2]int]bool{}, map[[2]int]bool{}
+	// Members of a value whose type comes from a package that is not here, by
+	// name: what they are is not known.
+	unknowns := map[string]bool{}
 	for i, info := range infos {
 		for _, f := range checked[i] {
 			for _, d := range f.Decls {
@@ -277,6 +280,15 @@ func main() {
 							called[x] = true
 						case *ast.SelectorExpr:
 							called[x.Sel] = true
+						}
+					}
+					if x, ok := n.(*ast.SelectorExpr); ok && info.Uses[x.Sel] == nil {
+						q, ok := x.X.(*ast.Ident)
+						if ok {
+							_, ok = info.Uses[q].(*types.PkgName)
+						}
+						if !ok {
+							unknowns[x.Sel.Name] = true
 						}
 					}
 					if x, ok := n.(*ast.Ident); ok {
@@ -380,9 +392,14 @@ func main() {
 		sort.Slice(out, func(a, b int) bool { return out[a][0] < out[b][0] || out[a][0] == out[b][0] && out[a][1] < out[b][1] })
 		return out
 	}
+	names := []string{}
+	for n := range unknowns {
+		names = append(names, n)
+	}
+	sort.Strings(names)
 	rows := [][]any{}
 	for _, d := range defs {
 		rows = append(rows, []any{d.file, d.line, d.end, d.name, d.kind, d.exported, d.test, d.here})
 	}
-	json.NewEncoder(os.Stdout).Encode(map[string]any{"defs": rows, "calls": list(calls), "uses": list(uses), "dispatch": dispatch, "implements": implements, "imports": imports})
+	json.NewEncoder(os.Stdout).Encode(map[string]any{"defs": rows, "calls": list(calls), "uses": list(uses), "dispatch": dispatch, "unknown": names, "implements": implements, "imports": imports})
 }
