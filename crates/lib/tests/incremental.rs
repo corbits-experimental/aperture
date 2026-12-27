@@ -426,3 +426,19 @@ fn a_broken_first_line_is_told() {
     let f = all.iter().find(|n| n.path == "a.ts" && n.kind == NodeKind::File).unwrap();
     assert!(f.attrs.contains("parse_errors"), "{}", f.attrs);
 }
+/// The cache may have lost what linking needs, or have it only in the form
+/// of another version: then a later process reads the files again.
+#[test]
+fn an_index_goes_on_without_its_cache() {
+    let d = tempfile::tempdir().unwrap();
+    let write = |p: &str, s: &str| std::fs::write(d.path().join(p), s).unwrap();
+    write("a.ts", "export class Klass1 { m1() {} }\nexport function f1() {}\n");
+    write("b.ts", "import { f1, Klass1 } from './a'\nexport function f2() { f1(); new Klass1().m1() }\n");
+    let again = || aperture_lib::Aperture::open(d.path(), Default::default()).unwrap();
+    again().refresh().unwrap();
+    assert!(again().stores().facts.retain(&|_| false).unwrap() > 0);
+    write("c.ts", "import { f2 } from './b'\nf2()\n");
+    let a = again();
+    a.refresh().unwrap();
+    check(&a, d.path(), "without the cache");
+}

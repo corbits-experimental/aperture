@@ -147,7 +147,24 @@ impl Outline {
     fn read(of: &Arc<Part<u32>>, at: usize) -> Option<Outline> {
         let head: Head = *bytemuck::from_bytes(cast_slice(of.get(at..at + wide::<Head>())?));
         let end = at + Outline::text_at(&head) + (head.text as usize).div_ceil(4);
-        (end <= of.len()).then(|| Outline { of: of.clone(), at: at..end, head })
+        (end <= of.len()).then(|| Outline { of: of.clone(), at: at..end, head }).filter(Outline::is_sound)
+    }
+    /// Whether everything in it that refers to a definition refers to one that
+    /// is there, and no definition is around itself: who follows the parents
+    /// of a damaged outline would never arrive.
+    fn is_sound(&self) -> bool {
+        let n = self.head.defs;
+        let lines = self.lines();
+        // Most parents come before what is in them; only others can form a circle.
+        let arrives = |i: usize| {
+            let (mut at, mut steps) = (lines[i].parent, 0);
+            while at != NONE && steps <= n { let Some(l) = lines.get(at as usize) else { return false }; (at, steps) = (l.parent, steps + 1); }
+            at == NONE
+        };
+        lines.iter().enumerate().all(|(i, l)| l.parent == NONE || (l.parent as usize) < i || arrives(i))
+            && self.some::<u32>(wide::<Head>() + self.len() * wide::<Line>(), n).iter().all(|i| *i < n)
+            && self.hold_lines().iter().all(|h| h.of < n || h.of == NONE)
+            && self.import_lines().iter().all(|i| i.in_def < n || i.in_def == NONE)
     }
     fn after_defs(h: &Head) -> usize { wide::<Head>() + h.defs as usize * (wide::<Line>() + 1) }
     fn after_bases(h: &Head) -> usize { Outline::after_defs(h) + h.holds as usize * wide::<HoldLine>() + h.bases as usize * wide::<BaseLine>() }
@@ -200,8 +217,9 @@ impl Outline {
     pub fn qualified_name(&self, i: u32) -> String { qualified_name(i, |i| { let d = self.def(i); (d.name, d.parent, d.owner) }) }
 }
 
-/// Bump when the shape of [`Outline`] changes.
-const OUTLINES: u64 = 0x0720;
+/// Bump when the shape of [`Outline`] changes. The sizes of its records are
+/// part of the key, so that a field more or less is never read as another.
+const OUTLINES: u64 = 0x0721 << 32 | (wide::<Head>() << 24 | wide::<Line>() << 18 | wide::<HoldLine>() << 12 | wide::<BaseLine>() << 6 | wide::<ImportLine>()) as u64;
 fn outline_key(k: &FactKey) -> FactKey { beside(k, OUTLINES) }
 /// Files of an earlier version that are larger are left out.
 pub(crate) const LARGEST: usize = 3 << 20;
@@ -370,5 +388,14 @@ mod tests {
     fn a_cut_outline_is_none() {
         let whole = Outline::write(&facts());
         for n in 0..whole.len() { assert!(Outline::read(&Arc::new(Part::from(whole[..n].to_vec())), 0).is_none(), "{n}"); }
+    }
+    #[test]
+    fn a_damaged_outline_is_none() {
+        let read = |at: usize, to: u32| { let mut w = Outline::write(&facts()); w[at] = to; Outline::read(&Arc::new(Part::from(w)), 0) };
+        let parent = |i: usize| wide::<Head>() + i * wide::<Line>() + std::mem::offset_of!(Line, parent) / 4;
+        assert!(read(parent(0), 2).is_some(), "a parent may come later");
+        for (what, at, to) in [("is around itself", parent(1), 1), ("a circle of two", parent(0), 1), ("no such parent", parent(1), 1_919_905_893), ("no such name", wide::<Head>() + 4 * wide::<Line>(), 97)] {
+            assert!(read(at, to).is_none(), "{what}");
+        }
     }
 }
