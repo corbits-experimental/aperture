@@ -143,6 +143,18 @@ fn few_guesses() {
     let names: Vec<&str> = r["rows"].as_array().unwrap().iter().map(|r| r[0].as_str().unwrap()).collect();
     assert!(names[..40].iter().all(|n| n.starts_with('t')) && names[40..].iter().all(|n| n.starts_with('u')) && names.len() == 60, "{names:?}");
 }
+/// Calls that only names hold together are no path, unless that is asked for.
+#[test]
+fn paths_of_known_calls() {
+    let mut many = String::from("export function low() {}\nexport class Real { step() { low() } }\nexport function sure() { new Real().step() }\nexport function loose(x: any) { x.step() }\n");
+    for i in 0..5 { many.push_str(&format!("export class Other{i} {{ step() {{}} }}\n")); }
+    let (_d, a) = project(&[("a.ts", &many)]);
+    let ask = |q: &str| serde_json::to_value(a.analyze("ask", serde_json::json!({ "query": q }).as_object().unwrap()).unwrap()).unwrap();
+    assert_eq!(ask("find call path from \"sure\" to \"low\"")["rows"][0][1], "sure → Real.step → low");
+    let r = ask("find call path from \"loose\" to \"low\"");
+    assert!(r["rows"].as_array().unwrap().is_empty() && r["notes"].to_string().contains("No known calls lead there. 1 would"), "{r:#}");
+    assert_eq!(ask("find call path from \"loose\" to \"low\" limit 1000")["rows"][0][2], "possibly");
+}
 /// Who sees no more must not take what is shown for all.
 #[test]
 fn callers_say_if_there_are_more() {

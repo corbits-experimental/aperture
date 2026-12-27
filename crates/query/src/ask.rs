@@ -150,6 +150,20 @@ impl Ask {
             let near = self.at_with(cx, q.at.as_deref(), None, commits, now, false, move |w| keys(&a, w))?;
             t = Table { since: t.since, ..self.at(cx, q.at.as_deref(), None, commits, now, move |w| answer(&b, w, None, Some(&near), limit, guesses, places))? };
         }
+        // A chain of calls that only names hold together is most likely none.
+        if guesses.is_some() && q.limit.is_none() && q.new.is_none() && q.way.as_ref().is_some_and(|y| y.guess.is_none()) && t.sure.iter().any(|s| *s != Sure::Yes) {
+            let (a, b) = (q.clone(), q.clone());
+            let all = self.at(cx, q.at.as_deref(), None, commits, now, move |w| keys(&a, w))?;
+            let known = self.at_with(cx, q.at.as_deref(), None, commits, now, false, move |w| answer(&b, w, None, None, limit, None, true))?;
+            // Without the names, `not … calls …` may seem more certain than it is.
+            let sure = if known.found.is_empty() { known.sure } else { known.found.iter().zip(&known.sure).map(|(f, s)| if *s == Sure::Yes && all.get(&f.things.iter().map(|t| t.1.key.clone()).collect::<Vec<_>>()) != Some(&true) { Sure::Possibly } else { *s }).collect() };
+            let left = all.len().saturating_sub(known.rows.len() + known.more);
+            t = Table { since: t.since, sure, found: if places { known.found } else { vec![] }, ..known };
+            if left > 0 {
+                t.notes.push(format!("{} would be reached if calls that could not be linked meant any function of the same name. With `limit 1000` in the query those are shown too.", if t.rows.is_empty() { format!("No known calls lead there. {left}") } else { format!("These paths follow known calls. {left} more") }));
+                return Ok(t);
+            }
+        }
         if t.rows.is_empty() && !places && q.new.is_none() && let Some(why) = self.why_nothing(cx, src, &w, now, commits) { t.notes.insert(0, why); }
         Ok(t)
     }
