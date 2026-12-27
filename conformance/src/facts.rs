@@ -29,15 +29,18 @@ pub fn family(kind: &str) -> &str {
     }
 }
 
-pub fn of(root: &Path, history: bool) -> Facts {
+pub fn open(root: &Path) -> Aperture {
     let ap = Aperture::with(root, Default::default(), aperture_lib::modules(), aperture_lib::memory_stores(root)).unwrap();
     ap.refresh().unwrap();
+    ap
+}
+pub fn of(root: &Path) -> Facts {
+    let ap = open(root);
     let g = ap.code_graph().unwrap();
     let mut texts: HashMap<String, String> = HashMap::new();
     let mut text = |p: &str| texts.entry(p.into()).or_insert_with(|| std::fs::read_to_string(root.join(p)).unwrap_or_default()).clone();
     let mut line = |n: &Node<'_>| if n.kind == NodeKind::Symbol { text(n.path())[..n.name_start() as usize].matches('\n').count() + 1 } else { 1 };
     let mut out = Facts::new();
-    if history { crate::history::add(&ap, &g, &mut out); return out; }
     for (_, n) in g.symbols() {
         if n.sub() == "impl" { continue }
         let at = format!("{}:{}:{}", n.path(), line(&n), n.name());

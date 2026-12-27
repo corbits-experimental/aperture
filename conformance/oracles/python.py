@@ -124,15 +124,6 @@ def type_checked(path):
                         m = importlib.import_module('.' * n.level + n.module, mods[path].__package__); v = home(getattr(m, x.name))
                         if v: got[x.asname or x.name] = v
     return got
-def scopes(path):
-    """Of each function, by its first line: names that are its own or its parents'."""
-    got = {}
-    def go(t, up):
-        own = {s.get_name() for s in t.get_symbols() if t.get_type() == 'function' and s.is_local()} if t.get_type() != 'module' else set()
-        glob = {s.get_name() for s in t.get_symbols() if s.is_global()}
-        got.setdefault(t.get_lineno(), []).append((t, own, glob))
-        for c in t.get_children(): go(c, t)
-    go(symtable.symtable(open(os.path.join(root, path)).read(), path, 'exec'), None); return got
 def is_local(path, line, col, name):
     """Whether a name that is read there is a variable of a function."""
     chain = []

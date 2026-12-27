@@ -109,7 +109,7 @@ pub fn check(language: &str) -> (Vec<Case>, Vec<Checked>) {
     let d = tempfile::tempdir().unwrap();
     let roots = if language == "git" { history::lay_out(&cases, d.path()) } else { cases::lay_out(&cases, d.path(), false) };
     let mut facts = Facts::new();
-    for r in roots { facts.extend(facts::of(&r, language == "git")); }
+    for r in roots { facts.extend(if language == "git" { history::of(&r) } else { facts::of(&r) }); }
     let mut out: Vec<Checked> = expected.into_iter().map(|e| { let (outcome, said) = judge(&e, &facts); Checked { expected: e, outcome, said } }).collect();
     // What is said where the oracle says nothing: only where it says all.
     // Who calls is asked where the call itself is understood.

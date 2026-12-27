@@ -3,8 +3,7 @@
 //! the rest is what it always was, so it is left out where that helps. The
 //! tree says so by its included ranges, and all positions stay the same.
 
-use crate::Tree;
-use aperture_module_api::tree_sitter::{Node, Parser, Point, Range};
+use aperture_module_api::tree_sitter::{Node, Parser, Point, Range, Tree};
 use rustc_hash::FxHashSet;
 
 /// Parses that one file may cost, and how long it may be for that.
