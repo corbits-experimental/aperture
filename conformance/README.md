@@ -58,3 +58,9 @@ An answer is *right*, *guess* (right, but Aperture says it is not sure),
   `typescript` package, Python at least 3.14 (`PYTHON` names another one).
 - **A gap was closed:** `-- accept rust`, and look at the diff of `known/`: lines
   may only go away.
+
+Builds may differ: where the compiler finds a name here in one build and outside
+the project in another, the oracle adds `either`, and an answer that Aperture
+calls certain is then wrong; it must be a guess. An answer `path:file` is a file
+where a function was asked for, which would otherwise pass for what stands on
+its first line.

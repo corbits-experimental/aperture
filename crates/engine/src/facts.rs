@@ -50,7 +50,8 @@ const fn wide<T>() -> usize { size_of::<T>() / 4 }
 /// that tell linking something: what a type is made for, as in `Store<T>`, and
 /// default exports.
 #[derive(Clone, Copy)]
-pub(crate) struct Def<'a> { pub name: &'a str, pub signature: &'a str, pub owner: Option<&'a str>, pub name_span: Span, pub parent: Option<u32>, pub params_hash: u32, pub kind: SymbolKind }
+pub(crate) struct Def<'a> { pub name: &'a str, pub signature: &'a str, pub owner: Option<&'a str>, pub name_span: Span, pub parent: Option<u32>, pub params_hash: u32, pub kind: SymbolKind, /// Not for those who take all there is, as `use x::*` does.
+    pub hidden: bool }
 /// See [`HoldFact`].
 #[derive(Clone, Copy)]
 pub(crate) struct Hold<'a> { pub of: u32, pub name: &'a str, pub holds: &'a str }
@@ -66,6 +67,8 @@ impl<'a> Import<'a> {
     pub fn specifier(self) -> &'a str { self.x.text(self.line.specifier) }
     pub fn mechanism(self) -> ImportMechanism { ImportMechanism::from_code(self.line.mechanism as u8) }
     pub fn exported(self) -> bool { self.line.exported & 1 != 0 }
+    /// See [`ImportFact::hidden`].
+    pub fn hidden(self) -> bool { self.line.exported & 4 != 0 }
     pub fn in_def(self) -> Option<u32> { (self.line.in_def != NONE).then_some(self.line.in_def) }
     pub fn names(self) -> impl Iterator<Item = Name<'a>> {
         let (from, n) = (self.line.names as usize, self.line.count as usize);
@@ -73,7 +76,7 @@ impl<'a> Import<'a> {
     }
     pub fn fact(self) -> ImportFact {
         let names = self.names().map(|n| ImportedName { name: n.name().into(), alias: n.alias().into() }).collect();
-        ImportFact { specifier: self.specifier().into(), mechanism: self.mechanism(), names, span: Span { start: self.line.start, end: self.line.end }, in_def: self.in_def(), exported: self.exported(), public: self.line.exported & 2 != 0 }
+        ImportFact { specifier: self.specifier().into(), mechanism: self.mechanism(), names, span: Span { start: self.line.start, end: self.line.end }, in_def: self.in_def(), exported: self.exported(), public: self.line.exported & 2 != 0, hidden: self.hidden() }
     }
 }
 impl<'a> Name<'a> {
@@ -101,7 +104,7 @@ impl Outline {
         let telling = |d: &DefFact| d.signature.starts_with("export default") || d.signature.split_once(d.name.as_str()).is_some_and(|x| x.1.starts_with(['<', '[']));
         let defs: Vec<Line> = f.defs.iter().map(|d| Line {
             name: put(&d.name), signature: put(if telling(d) { &d.signature } else { "" }), owner: d.owner.as_deref().map_or(NO_TEXT, &mut put),
-            name_start: d.name_span.start, name_end: d.name_span.end, parent: d.parent.unwrap_or(NONE), params_hash: d.params_hash, kind: d.kind as u32,
+            name_start: d.name_span.start, name_end: d.name_span.end, parent: d.parent.unwrap_or(NONE), params_hash: d.params_hash, kind: d.kind as u32 | (!d.exported as u32) << 16,
         }).collect();
         let mut by_name: Vec<u32> = (0..f.defs.len() as u32).collect();
         by_name.sort_by(|a, b| f.defs[*a as usize].name.cmp(&f.defs[*b as usize].name).then(a.cmp(b)));
@@ -112,7 +115,7 @@ impl Outline {
         let imports: Vec<ImportLine> = f.imports.iter().map(|i| {
             let at = names.len() as u32;
             names.extend(i.names.iter().map(|n| [put(&n.name), put(&n.alias)]));
-            ImportLine { specifier: put(&i.specifier), start: i.span.start, end: i.span.end, in_def: i.in_def.unwrap_or(NONE), names: at, count: i.names.len() as u32, mechanism: i.mechanism as u16, exported: i.exported as u16 | (i.public as u16) << 1 }
+            ImportLine { specifier: put(&i.specifier), start: i.span.start, end: i.span.end, in_def: i.in_def.unwrap_or(NONE), names: at, count: i.names.len() as u32, mechanism: i.mechanism as u16, exported: i.exported as u16 | (i.public as u16) << 1 | (i.hidden as u16) << 2 }
         }).collect();
         let mut says: Vec<u32> = f.names.iter().flat_map(|n| std::iter::once(said(n)).chain(words(n).filter(|w| w.len() < n.len()).map(said))).collect();
         says.sort_unstable();
@@ -153,7 +156,7 @@ impl Outline {
     pub fn len(&self) -> usize { self.head.defs as usize }
     fn lines(&self) -> &[Line] { self.some(wide::<Head>(), self.head.defs) }
     fn def_of(&self, d: &Line) -> Def<'_> {
-        Def { name: self.text(d.name), signature: self.text(d.signature), owner: self.maybe(d.owner), name_span: Span { start: d.name_start, end: d.name_end }, parent: (d.parent != NONE).then_some(d.parent), params_hash: d.params_hash, kind: SymbolKind::from_code(d.kind as u8) }
+        Def { name: self.text(d.name), signature: self.text(d.signature), owner: self.maybe(d.owner), name_span: Span { start: d.name_start, end: d.name_end }, parent: (d.parent != NONE).then_some(d.parent), params_hash: d.params_hash, kind: SymbolKind::from_code(d.kind as u8), hidden: d.kind >> 16 & 1 != 0 }
     }
     pub fn def(&self, i: u32) -> Def<'_> { self.def_of(&self.lines()[i as usize]) }
     pub fn defs(&self) -> impl Iterator<Item = (u32, Def<'_>)> { self.lines().iter().enumerate().map(|(i, d)| (i as u32, self.def_of(d))) }
@@ -316,9 +319,9 @@ mod tests {
             defs: vec![def("Store", "class Store<T>", None, None), def("get", "get(k: string): T", Some(0), None), def("Again", "class Again", None, Some("")), def("get", "get()", Some(0), Some("Trait"))],
             refs: vec![reference(0, NONE, RefKind::Extends, 0), reference(1, 0, RefKind::Implements, 2), reference(3, NONE, RefKind::Call, 1), reference(0, NONE, RefKind::Extends, NONE)],
             imports: vec![
-                ImportFact { specifier: "./a".into(), mechanism: ImportMechanism::ReExport, names: vec![named("*", "")], span: Span { start: 4, end: 5 }, in_def: None, exported: true, public: true },
-                ImportFact { specifier: "ünï".into(), mechanism: ImportMechanism::Dynamic, names: vec![], span: Span { start: 6, end: 7 }, in_def: Some(1), exported: false, public: false },
-                ImportFact { specifier: "./b".into(), mechanism: ImportMechanism::Static, names: vec![named("a", "b"), named("default", "x")], span: Span { start: 8, end: 9 }, in_def: None, exported: false, public: false },
+                ImportFact { specifier: "./a".into(), mechanism: ImportMechanism::ReExport, names: vec![named("*", "")], span: Span { start: 4, end: 5 }, in_def: None, exported: true, public: true, hidden: false },
+                ImportFact { specifier: "ünï".into(), mechanism: ImportMechanism::Dynamic, names: vec![], span: Span { start: 6, end: 7 }, in_def: Some(1), exported: false, public: false, hidden: false },
+                ImportFact { specifier: "./b".into(), mechanism: ImportMechanism::Static, names: vec![named("a", "b"), named("default", "x")], span: Span { start: 8, end: 9 }, in_def: None, exported: false, public: false, hidden: false },
             ],
             holds: vec![HoldFact { of: 0, name: "a".into(), holds: "Base".into() }, HoldFact { of: 0, name: "b".into(), holds: "x.y".into() }, HoldFact { of: NONE, name: "a".into(), holds: "ünï".into() }],
             ..Default::default()

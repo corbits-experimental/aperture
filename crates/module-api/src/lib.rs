@@ -53,6 +53,9 @@ pub trait ImportResolver: Send + Sync {
     /// comes before what is in it (`m::run`), a name that stands alone is
     /// something else.
     fn modules_are_values(&self) -> bool { true }
+    /// Does code in `inner` see what `outer` keeps to itself, when it takes
+    /// all that `outer` has?
+    fn within(&self, _outer: &str, _inner: &str) -> bool { true }
     /// Files that share a namespace with `path` without importing each other.
     fn same_scope(&self, _path: &str, _project: &dyn ProjectView) -> Vec<String> {
         vec![]

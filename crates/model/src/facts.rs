@@ -138,6 +138,8 @@ pub struct ImportFact {
     pub exported: bool,
     /// Passed on to other packages too, if they can reach this place.
     pub public: bool,
+    /// Only for those who ask for it by name: `use x::*` elsewhere leaves it out.
+    pub hidden: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

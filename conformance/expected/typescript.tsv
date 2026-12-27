@@ -1,4 +1,4 @@
-# 51583c3775736fc5
+# 1821dcdbd83aa882
 abstract_method	call	abstract_method/main.ts:1:72	areaOf	abstract_method/main.ts:1
 abstract_method	def	abstract_method/main.ts:1:Shape	Shape	class
 abstract_method	def	abstract_method/main.ts:1:areaOf	areaOf	function
@@ -379,6 +379,15 @@ commonjs_whole	use	commonjs_whole/a.js:1:7	exports	maybe=commonjs_whole/a.js:1
 commonjs_whole	use	commonjs_whole/main.js:1:14	*	maybe=commonjs_whole/a.js:1
 commonjs_whole	use	commonjs_whole/main.js:1:22	*	maybe=commonjs_whole/a.js:1
 commonjs_whole	use	commonjs_whole/main.js:1:6	hello	maybe=commonjs_whole/a.js:1
+commonjs_whole_anonymous	call	commonjs_whole_anonymous/main.js:2:18	hello	commonjs_whole_anonymous/a.js:1
+commonjs_whole_anonymous	def	commonjs_whole_anonymous/main.js:2:main	main	function
+commonjs_whole_anonymous	export	commonjs_whole_anonymous/main.js:2:main	main	no
+commonjs_whole_anonymous	import	commonjs_whole_anonymous/main.js:1	./a	commonjs_whole_anonymous/a.js
+commonjs_whole_anonymous	use	commonjs_whole_anonymous/a.js:1:0	module	maybe=commonjs_whole_anonymous/a.js:1
+commonjs_whole_anonymous	use	commonjs_whole_anonymous/a.js:1:7	exports	maybe=commonjs_whole_anonymous/a.js:1
+commonjs_whole_anonymous	use	commonjs_whole_anonymous/main.js:1:14	*	maybe=commonjs_whole_anonymous/a.js:1
+commonjs_whole_anonymous	use	commonjs_whole_anonymous/main.js:1:22	*	maybe=commonjs_whole_anonymous/a.js:1
+commonjs_whole_anonymous	use	commonjs_whole_anonymous/main.js:1:6	hello	maybe=commonjs_whole_anonymous/a.js:1
 conditional_value	call	conditional_value/main.ts:2:62	open	conditional_value/main.ts:1
 conditional_value	call	conditional_value/main.ts:2:79	open	conditional_value/main.ts:1
 conditional_value	def	conditional_value/main.ts:1:Box	Box	class

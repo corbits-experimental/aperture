@@ -1,6 +1,6 @@
 //! Links names to definitions using only per-file facts.
 
-use crate::{Engine, facts::{Def, Hold, Outline, said, words}, state::Stamp};
+use crate::{Engine, facts::{Def, Hold, Import, Outline, said, words}, state::Stamp};
 use aperture_model::*;
 use aperture_module_api::*;
 use rayon::prelude::*;
@@ -50,6 +50,9 @@ pub(crate) struct Project {
     pub configs: Vec<String>,
     /// What each `ImportTarget::Within` leads to.
     within: FxHashMap<(u32, Vec<String>), Vec<Found>>,
+    /// Definitions that stand in for something outside of the project, which
+    /// other builds use instead.
+    stand_ins: FxHashSet<(u32, u32)>,
     /// Answers of `export`, by file and name.
     memo: Vec<std::sync::Mutex<FxHashMap<(u32, u64), Vec<Found>>>>,
 }
@@ -70,6 +73,8 @@ impl ProjectView for View<'_> {
 
 pub(crate) fn file_id(path: &str) -> NodeId { NodeId::of(&["file", path]) }
 fn h(s: &str) -> u64 { stable_hash(s.as_bytes()) }
+/// A name as a key, apart for those who see only what is open to them.
+fn asked(name: &str, open: bool) -> u64 { h(name) ^ open as u64 }
 
 impl File {
     /// Where a module is a file, a precise index defines it over the whole
@@ -101,7 +106,23 @@ pub(crate) fn symbol_ids(path: &str, f: &Outline) -> Vec<NodeId> {
 
 thread_local! {
     /// What names meant in the file that this thread looked at last.
-    static LAST: std::cell::RefCell<(u64, u32, FxHashMap<Box<str>, Vec<Found>>)> = Default::default();
+    static LAST: std::cell::RefCell<Last> = Default::default();
+}
+
+#[derive(Default)]
+struct Last {
+    project: u64,
+    file: u32,
+    /// Definitions that have imports of their own.
+    homes: Vec<u32>,
+    names: FxHashMap<u32, FxHashMap<Box<str>, Vec<Found>>>,
+}
+
+/// The module or function whose names an import adds to. None for the file.
+fn home(x: &Outline, i: Import) -> Option<u32> {
+    // `module.exports = function () {}` is of the file, though it is in what it exports.
+    if i.mechanism() == ImportMechanism::ReExport { return None; }
+    std::iter::successors(i.in_def(), |d| x.def(*d).parent).find(|d| matches!(x.def(*d).kind, SymbolKind::Module | SymbolKind::Function | SymbolKind::Method | SymbolKind::Constructor))
 }
 
 /// Files that see each other's names without importing them, as those of a Go
@@ -175,10 +196,11 @@ impl Project {
         let configs = view.read.into_inner().unwrap().into_iter().collect::<Vec<_>>();
         let configs = if configs.is_empty() { prev.map(|p| p.configs.clone()).unwrap_or_default() } else { configs };
         let l = |l| e.config.limits.size(l);
-        let mut p = Project { ready: 0, rounds: l(&ROUNDS), guesses: l(&GUESSES), deep: l(&super::types::DEEP) as u8, memo: (0..64).map(|_| Default::default()).collect(), within: Default::default(), configs, files, index, members: Default::default(), owned: Default::default(), holders: Default::default(), bases: Default::default(), libraries: e.modules.languages.iter().map(|l| Library::new(l.library())).collect(), methods: Default::default(), monikers: Default::default(), shared, resolvers, root: e.root().into(), paths };
+        let mut p = Project { ready: 0, rounds: l(&ROUNDS), guesses: l(&GUESSES), deep: l(&super::types::DEEP) as u8, memo: (0..64).map(|_| Default::default()).collect(), within: Default::default(), stand_ins: Default::default(), configs, files, index, members: Default::default(), owned: Default::default(), holders: Default::default(), bases: Default::default(), libraries: e.modules.languages.iter().map(|l| Library::new(l.library())).collect(), methods: Default::default(), monikers: Default::default(), shared, resolvers, root: e.root().into(), paths };
         p.link_tables();
         p.link_within();
         p.link_owners();
+        p.link_stand_ins();
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         p.ready = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         p
@@ -194,8 +216,40 @@ impl Project {
             self.memo.iter().for_each(|m| m.lock().unwrap().clear());
         }
     }
+    /// No build can use an import that leads to two places at once, or two of
+    /// one name side by side: each has one of them. Where that may be something
+    /// outside of the project, what is here only stands in for it.
+    fn link_stand_ins(&mut self) {
+        let outside = |t: &[ImportTarget]| !t.is_empty() && t.iter().all(|t| matches!(t, ImportTarget::Package { .. }));
+        let found: Vec<(u32, u32)> = (0..self.files.len() as u32).into_par_iter().flat_map_iter(|f| {
+            let (Some(x), targets) = (self.facts(f), &self.files[f as usize].targets) else { return vec![] };
+            let mut out = vec![];
+            for t in targets.iter().filter(|t| t.len() > 1).flatten() {
+                if let ImportTarget::Within { file, path } = t && let (Some(i), Some(n)) = (self.index.get(file), path.first()) { out.extend(self.follow(*i, std::slice::from_ref(n))); }
+            }
+            let mut from_outside: FxHashSet<(Option<u32>, &str)> = Default::default();
+            for (i, imp) in x.imports().enumerate() { if targets.get(i).is_some_and(|t| outside(t)) { from_outside.extend(imp.names().filter(|n| !n.alias().is_empty()).map(|n| (home(x, imp), n.alias()))); } }
+            if !from_outside.is_empty() {
+                for (i, imp) in x.imports().enumerate().filter(|(i, _)| targets.get(*i).is_some_and(|t| !outside(t))) {
+                    for n in imp.names().filter(|n| from_outside.contains(&(home(x, imp), n.alias()))) { out.extend(self.import_name(f, i, n.name())); }
+                }
+            }
+            out.into_iter().filter_map(|v| match v { Found::Def(f, d) => Some((f, d)), _ => None }).collect()
+        }).collect();
+        let held: Vec<(u32, u32)> = found.iter().flat_map(|(file, def)| self.holders(Kind { file: *file, def: *def })).copied().collect();
+        self.stand_ins = found.into_iter().chain(held).collect();
+    }
+    /// How sure it is that a name in definition `at` of file `f` means `found`.
+    pub fn trust(&self, f: u32, at: Option<u32>, found: &[Found]) -> Confidence {
+        if self.stand_ins.is_empty() { return Confidence::Scoped; }
+        let around = |f: u32, d: Option<u32>| std::iter::successors(d, move |d| self.def(f, *d).parent);
+        // Beside it, or in it, there is nothing else that could be meant.
+        let near = |g: u32, m: u32| f == g && around(f, at).any(|a| a == m || Some(a) == self.def(g, m).parent);
+        let may = |x: &Found| matches!(x, Found::Def(g, d) if around(*g, Some(*d)).find(|d| self.stand_ins.contains(&(*g, *d))).is_some_and(|m| !near(*g, m)));
+        if found.iter().any(may) { Confidence::Heuristic } else { Confidence::Scoped }
+    }
     fn follow(&self, file: u32, path: &[String]) -> Vec<Found> {
-        path.iter().fold(vec![Found::Module(file)], |cur, s| self.descend(cur, &[], s, self.deep))
+        path.iter().fold(vec![Found::Module(file)], |cur, s| self.descend(cur, &[], s, self.deep, &mut Seen::default()))
     }
     /// What an import statement names before its individual names are looked up.
     pub(crate) fn targets<'a>(&'a self, f: u32, i: usize) -> impl Iterator<Item = Found> + 'a {
@@ -300,23 +354,28 @@ impl Project {
     }
     /// What `name` means to someone importing from `f`: its own definitions and
     /// named re-exports first, then glob re-exports, nearest first.
-    fn export(&self, f: u32, name: &str, seen: &mut Seen) -> Vec<Found> {
-        let (key, whole) = ((f, h(name)), seen.is_empty());
+    fn export(&self, f: u32, name: &str, seen: &mut Seen) -> Vec<Found> { self.offered(f, name, false, seen) }
+    /// As [`Self::export`]; `open` leaves out what `f` keeps to itself.
+    fn offered(&self, f: u32, name: &str, open: bool, seen: &mut Seen) -> Vec<Found> {
+        let (key, whole) = ((f, asked(name, open)), seen.is_empty());
         let shard = &self.memo[(key.1 % self.memo.len() as u64) as usize];
         // A nested search must not look: whether another thread has already
         // stored the full answer would then decide the result.
         if whole && let Some(v) = shard.lock().unwrap().get(&key) { return v.clone(); }
-        let mut out = self.direct(f, name, seen);
-        let (mut visited, mut level) = (FxHashSet::from_iter([f]), vec![f]);
+        let mut out = self.direct(f, name, open, seen);
+        let (mut visited, mut level) = (FxHashSet::from_iter([(f, open)]), vec![(f, open)]);
         while out.is_empty() && !level.is_empty() {
             let mut next = Vec::new();
-            for m in level {
+            for (m, open) in level {
                 let Some(x) = self.facts(m) else { continue };
-                for (i, _) in x.imports().enumerate().filter(|(_, i)| i.exported() && i.names().any(|n| n.is_all())) {
+                for (i, imp) in x.imports().enumerate().filter(|(_, i)| i.exported() && !(open && i.hidden()) && i.names().any(|n| n.is_all()) && home(x, *i).is_none()) {
                     for t in self.targets(m, i).collect::<Vec<_>>() {
                         match t {
-                            Found::Module(t) => if visited.insert(t) { out.extend(self.direct(t, name, seen)); next.push(t); },
-                            d => out.extend(self.descend(vec![d], &[], name, self.deep)),
+                            Found::Module(t) => {
+                                let open = open || !self.within_file(t, m);
+                                if visited.insert((t, open)) { out.extend(self.direct(t, name, open, seen)); next.push((t, open)); }
+                            }
+                            d => out.extend(self.all_of(d, name, m, imp.in_def(), open, seen)),
                         }
                     }
                 }
@@ -329,10 +388,43 @@ impl Project {
         if whole { shard.lock().unwrap().insert(key, out.clone()); }
         out
     }
-    fn direct(&self, f: u32, name: &str, seen: &mut Seen) -> Vec<Found> {
-        if !seen.insert((f, h(name))) { return vec![]; }
+    /// Does `inner` see what `outer` keeps to itself?
+    fn within_file(&self, outer: u32, inner: u32) -> bool {
+        let file = |f: u32| &self.files[f as usize];
+        outer == inner || file(inner).lang.is_none_or(|l| self.resolvers[l].within(&file(outer).path, &file(inner).path))
+    }
+    /// What `name` is to code in `by` that takes all there is in `d`, which is
+    /// no file. `open` if it is to be passed on.
+    fn all_of(&self, d: Found, name: &str, by: u32, in_def: Option<u32>, open: bool, seen: &mut Seen) -> Vec<Found> {
+        match d {
+            Found::Def(f, m) if self.def(f, m).kind == SymbolKind::Module => {
+                let within = f == by && std::iter::successors(in_def, |i| self.def(f, *i).parent).any(|i| i == m);
+                self.inside(f, m, name, open || !within, seen)
+            }
+            d => self.descend(vec![d], &[], name, self.deep, seen),
+        }
+    }
+    /// What `name` is in a module written in place, as [`Self::offered`] says
+    /// it of a file.
+    fn inside(&self, f: u32, module: u32, name: &str, open: bool, seen: &mut Seen) -> Vec<Found> {
+        if !seen.insert((f, asked(name, open) ^ (module as u64 + 1) << 1)) { return vec![]; }
         let Some(x) = self.facts(f) else { return vec![] };
-        let mut out: Vec<Found> = self.named(f, name).filter(|d| { let d = x.def(*d); d.parent.is_none() && d.owner.is_none() && d.kind != SymbolKind::Impl }).map(|d| Found::Def(f, d)).collect();
+        let mut out: Vec<Found> = self.named(f, name).filter(|c| { let c = x.def(*c); c.parent == Some(module) && c.kind != SymbolKind::Impl && !(open && c.hidden) }).map(|c| Found::Def(f, c)).collect();
+        if !out.is_empty() { return out; }
+        let own = || x.imports().enumerate().filter(|(_, i)| i.exported() && !(open && i.hidden()) && home(x, *i) == Some(module));
+        for (i, imp) in own() { for n in imp.names().filter(|n| n.is_known_as(name)) { out.extend(self.imported(f, i, n.name(), seen)); } }
+        if !out.is_empty() { return out; }
+        for (i, imp) in own().filter(|(_, i)| i.names().any(|n| n.is_all())) {
+            for t in self.targets(f, i).collect::<Vec<_>>() {
+                out.extend(match t { Found::Module(t) => self.offered(t, name, open || !self.within_file(t, f), seen), d => self.all_of(d, name, f, imp.in_def(), open, seen) });
+            }
+        }
+        out
+    }
+    fn direct(&self, f: u32, name: &str, open: bool, seen: &mut Seen) -> Vec<Found> {
+        if !seen.insert((f, asked(name, open))) { return vec![]; }
+        let Some(x) = self.facts(f) else { return vec![] };
+        let mut out: Vec<Found> = self.named(f, name).filter(|d| { let d = x.def(*d); d.parent.is_none() && d.owner.is_none() && d.kind != SymbolKind::Impl && !(open && d.hidden) }).map(|d| Found::Def(f, d)).collect();
         if name == "default" && out.is_empty() {
             out.extend(x.defs().filter(|(_, d)| d.parent.is_none() && d.signature.starts_with("export default")).map(|(i, _)| Found::Def(f, i)));
         }
@@ -341,7 +433,7 @@ impl Project {
             && let Some(m) = x.imports().position(|i| i.mechanism() == ImportMechanism::Mod && i.names().any(|n| n.is_known_as(name))).and_then(|i| self.target_files(f, i).next())
         { return vec![Found::Module(m)]; }
         if !out.is_empty() { return out; }
-        for (i, imp) in x.imports().enumerate().filter(|(_, i)| i.exported() && !name.is_empty()) {
+        for (i, imp) in x.imports().enumerate().filter(|(_, i)| i.exported() && !(open && i.hidden()) && !name.is_empty() && home(x, *i).is_none()) {
             for n in imp.names().filter(|n| n.is_known_as(name)) { out.extend(self.imported(f, i, n.name(), seen)); }
         }
         out
@@ -361,18 +453,19 @@ impl Project {
         for t in self.targets(f, i).collect::<Vec<_>>() {
             if name == "*" {
                 // `require` gives what a module puts in the place of itself.
-                let v = match t { Found::Module(m) if m != f => self.direct(m, WHOLE, seen), _ => vec![] };
+                let v = match t { Found::Module(m) if m != f => self.direct(m, WHOLE, false, seen), _ => vec![] };
                 if v.is_empty() { out.push(t); } else { out.extend(v); }
                 continue;
             }
-            let t = match t { Found::Module(t) => t, d => { out.extend(self.descend(vec![d], &[], name, self.deep)); continue; } };
+            let t = match t { Found::Module(t) => t, d => { out.extend(self.descend(vec![d], &[], name, self.deep, seen)); continue; } };
             // `use self::x` inside the file that defines x.
             if t == f {
-                out.extend(self.named(f, name).filter(|d| self.def(f, *d).parent.is_none()).map(|d| Found::Def(f, d)));
+                let own: Vec<Found> = self.named(f, name).filter(|d| self.def(f, *d).parent.is_none()).map(|d| Found::Def(f, d)).collect();
+                out.extend(if own.is_empty() { self.direct(f, name, false, seen) } else { own });
                 continue;
             }
             let mut v = self.export(t, name, seen);
-            if v.is_empty() && name == "default" { v = self.direct(t, WHOLE, seen); }
+            if v.is_empty() && name == "default" { v = self.direct(t, WHOLE, false, seen); }
             out.extend(v);
         }
         if out.is_empty() && name != "*" {
@@ -384,7 +477,7 @@ impl Project {
         // `use a::Type::Variant`.
         if out.is_empty() && let Some(last) = specifier.rsplit("::").next().filter(|l| l.starts_with(char::is_uppercase)) {
             let of = self.targets(f, i).collect::<Vec<_>>();
-            let v = self.descend(of, &[], name, self.deep);
+            let v = self.descend(of, &[], name, self.deep, seen);
             out.extend(if v.is_empty() { self.member(last, name, f).into_iter().map(|(f, d)| Found::Def(f, d)).collect() } else { v });
         }
         out
@@ -419,36 +512,53 @@ impl Project {
             }
             return v;
         }
-        // The rest is the same all over the file, and names repeat.
-        if self.ready == 0 { return self.scope_beyond(f, x, name); }
-        LAST.with_borrow_mut(|c| {
-            if (c.0, c.1) != (self.ready, f) { *c = (self.ready, f, Default::default()); }
-            c.2.get(name).cloned()
-        }).unwrap_or_else(|| {
-            let v = self.scope_beyond(f, x, name);
-            LAST.with_borrow_mut(|c| if (c.0, c.1) == (self.ready, f) { c.2.insert(name.into(), v.clone()); });
+        // The rest is the same wherever the same imports hold, and names repeat.
+        if self.ready == 0 { return self.scope_beyond(f, x, name, &chain); }
+        let (at, known) = LAST.with_borrow_mut(|c| {
+            if (c.project, c.file) != (self.ready, f) { *c = Last { project: self.ready, file: f, homes: x.imports().filter_map(|i| home(x, i)).collect(), names: Default::default() }; }
+            // `chain` is empty where it is not known from where the name is asked.
+            let at = if c.homes.is_empty() { NONE } else { chain.iter().find(|d| c.homes.contains(d)).copied().unwrap_or(if chain.is_empty() { NONE } else { NONE - 1 }) };
+            (at, c.names.get(&at).and_then(|n| n.get(name)).cloned())
+        });
+        known.unwrap_or_else(|| {
+            let v = self.scope_beyond(f, x, name, &chain);
+            LAST.with_borrow_mut(|c| if (c.project, c.file) == (self.ready, f) { c.names.entry(at).or_default().insert(name.into(), v.clone()); });
             v
         })
     }
     /// What a name means that a file does not define: by imports, by files
-    /// that share names with this one, then by globs.
-    fn scope_beyond(&self, f: u32, x: &Outline, name: &str) -> Vec<Found> {
+    /// that share names with this one, then by globs. `chain` is what the name
+    /// stands in, innermost first; an import holds only where it is written.
+    fn scope_beyond(&self, f: u32, x: &Outline, name: &str, chain: &[u32]) -> Vec<Found> {
         let mut out = Vec::new();
-        for (i, imp) in x.imports().enumerate() {
-            for n in imp.names().filter(|n| n.is_known_as(name)) {
-                if imp.specifier().is_empty() && imp.mechanism() != ImportMechanism::Use { continue; }
-                out.extend(self.imported(f, i, n.name(), &mut Seen::default()));
-            }
+        let far = |i: Import| match home(x, i) { None => Some(chain.len()), Some(_) if chain.is_empty() => Some(0), Some(d) => chain.iter().position(|c| *c == d) };
+        let nearest = |want: &dyn Fn(Import) -> bool| {
+            let mut v: Vec<(usize, usize)> = x.imports().enumerate().filter(|(_, i)| want(*i)).filter_map(|(k, i)| Some((far(i)?, k))).collect();
+            v.sort_unstable();
+            v
+        };
+        let mut at = None;
+        for (d, i) in nearest(&|i| i.names().any(|n| n.is_known_as(name)) && !(i.specifier().is_empty() && i.mechanism() != ImportMechanism::Use)) {
+            if !out.is_empty() && at != Some(d) { break; }
+            at = Some(d);
+            for n in x.import(i).names().filter(|n| n.is_known_as(name)) { out.extend(self.imported(f, i, n.name(), &mut Seen::default())); }
         }
         if out.is_empty() {
             let all = self.shared.names.get(&(self.shared.of[f as usize], h(name)));
             out.extend(all.into_iter().flatten().filter(|x| x.0 != f).map(|x| Found::Def(x.0, x.1)));
         }
         if out.is_empty() {
-            for (i, imp) in x.imports().enumerate() {
-                if imp.names().any(|n| n.is_all()) {
-                    for t in self.targets(f, i).collect::<Vec<_>>() { match t { Found::Module(t) if t == f => {} Found::Module(t) => out.extend(self.export(t, name, &mut Seen::default())), d => out.extend(self.descend(vec![d], &[], name, self.deep)) } }
-                }
+            for (d, i) in nearest(&|i| i.names().any(|n| n.is_all())) {
+                if !out.is_empty() && at != Some(d) { break; }
+                at = Some(d);
+                for t in self.targets(f, i).collect::<Vec<_>>() { match t {
+                    Found::Module(t) if t == f => {}
+                    Found::Module(t) => {
+                        let v = self.export(t, name, &mut Seen::default());
+                        out.extend(if v.is_empty() || self.within_file(t, f) { v } else { self.offered(t, name, true, &mut Seen::default()) });
+                    }
+                    d => out.extend(self.all_of(d, name, f, x.import(i).in_def(), false, &mut Seen::default())),
+                } }
             }
         }
         out.sort();
@@ -509,7 +619,9 @@ impl Project {
 
     /// `x` has all facts of file `f`.
     pub fn resolve_ref(&self, f: u32, x: &FileFacts, r: &RefFact) -> (Vec<Found>, Confidence) {
-        self.resolve(f, r, x.name(r.name), (r.qualifier != NONE).then(|| x.name(r.qualifier)), 0)
+        let (v, c) = self.resolve(f, r, x.name(r.name), (r.qualifier != NONE).then(|| x.name(r.qualifier)), 0);
+        let c = if c == Confidence::Scoped { self.trust(f, (r.in_def != NONE).then_some(r.in_def), &v) } else { c };
+        (v, c)
     }
     /// Whether an expression starts with something that is not of this
     /// project, `strings` or `JSON`, and nothing of ours is handed to it.
@@ -559,33 +671,33 @@ impl Project {
         let mut rest = &segs[1..];
         // Dotted module names bind whole (`import a.b` then `a.b.c()`).
         if cur.is_empty() && segs.len() > 1 { cur = self.scope(f, q, in_def); if !cur.is_empty() { rest = &[]; } }
-        let v = self.descend(cur, rest, name, depth);
+        let v = self.descend(cur, rest, name, depth, &mut Seen::default());
         if !v.is_empty() { return Some(v); }
         if !(q.contains("::") || x.lang() == "rust" && !q.contains('.')) { return None; }
         if *first == "Self" { return None; }
         // `f64::from_key(x)` by an `impl Key for f64`.
         if segs.len() == 1 { let v = self.member(first, name, f); if !v.is_empty() { return Some(v.into_iter().map(|(f, d)| Found::Def(f, d)).collect()); } }
         let l = self.files[f as usize].lang?;
-        let imp = ImportFact { specifier: self.resolvers[l].from_top(q, nesting(x, (in_def != NONE).then_some(in_def))), mechanism: ImportMechanism::Use, names: vec![], span: Span { start: 0, end: 0 }, in_def: None, exported: false, public: false };
+        let imp = ImportFact { specifier: self.resolvers[l].from_top(q, nesting(x, (in_def != NONE).then_some(in_def))), mechanism: ImportMechanism::Use, names: vec![], span: Span { start: 0, end: 0 }, in_def: None, exported: false, public: false, hidden: false };
         let view = View { facts: &[], index: &self.index, root: &self.root, paths: &self.paths, read: Default::default() };
         for t in self.resolvers[l].resolve(&self.files[f as usize].path, &imp, &view) {
             if let ImportTarget::Within { file, path } = &t {
                 let Some(i) = self.index.get(file) else { continue };
-                let v = self.descend(self.follow(*i, path), &[], name, depth);
+                let v = self.descend(self.follow(*i, path), &[], name, depth, &mut Seen::default());
                 if !v.is_empty() { return Some(v); }
                 continue;
             }
             let ImportTarget::File(p) = t else { return Some(vec![]) };
             let Some(t) = self.index.get(&p).copied() else { continue };
             let last = segs[segs.len() - 1];
-            let v = if last.starts_with(char::is_uppercase) { let t = self.export(t, last, &mut Seen::default()); self.descend(t, &[], name, depth) } else { self.export(t, name, &mut Seen::default()) };
+            let v = if last.starts_with(char::is_uppercase) { let t = self.export(t, last, &mut Seen::default()); self.descend(t, &[], name, depth, &mut Seen::default()) } else { self.export(t, name, &mut Seen::default()) };
             if !v.is_empty() { return Some(v); }
         }
         q.contains("::").then(Vec::new)
     }
     /// From things to what they contain, step by step. `depth` says how many
     /// questions about types this one is part of.
-    fn descend(&self, mut cur: Vec<Found>, rest: &[&str], name: &str, depth: u8) -> Vec<Found> {
+    fn descend(&self, mut cur: Vec<Found>, rest: &[&str], name: &str, depth: u8, seen: &mut Seen) -> Vec<Found> {
         for s in rest.iter().copied().chain([name]) {
             let mut next = Vec::new();
             for c in cur {
@@ -594,7 +706,7 @@ impl Project {
                     Found::Def(f, d) => {
                         let x = self.facts(f).unwrap();
                         let k = x.def(d).kind;
-                        if k == SymbolKind::Module { next.extend(self.named(f, s).filter(|c| x.def(*c).parent == Some(d)).map(|c| Found::Def(f, c))); }
+                        if k == SymbolKind::Module { next.extend(self.inside(f, d, s, false, seen)); }
                         else if k.is_type() { next.extend(self.inherited(Kind { file: f, def: d }, s, Want::Call, 6, false).into_iter().map(|(f, d)| Found::Def(f, d))); }
                         // What a constant is said to be tells more than what is in it.
                         else if let Some(t) = self.held(f, x.def(d).parent.unwrap_or(NONE), x.def(d).name).filter(|h| h.starts_with(':') && !h.starts_with(":{")) {
@@ -646,7 +758,7 @@ impl Project {
             // What a type is made for counts too: `Store<T>`.
             let made = |d: &Def| d.signature.split_once(d.name).filter(|x| d.kind.is_type() && x.1.starts_with(['<', '['])).map_or(0, |x| h(x.1));
             let sig = |f: Option<&File>| -> FxHashSet<(NodeId, String, bool, u64)> {
-                f.iter().filter_map(|f| Some((f, f.facts.as_ref()?))).flat_map(|(f, x)| x.defs().zip(f.ids.iter())).map(|((_, d), i)| (*i, d.name.to_string(), d.signature.starts_with("export default"), made(&d))).collect()
+                f.iter().filter_map(|f| Some((f, f.facts.as_ref()?))).flat_map(|(f, x)| x.defs().zip(f.ids.iter())).map(|((_, d), i)| (*i, d.name.to_string(), d.signature.starts_with("export default"), made(&d) ^ d.hidden as u64)).collect()
             };
             let (x, y) = (sig(a), sig(b));
             for (_, n, d, _) in x.symmetric_difference(&y) {
@@ -656,9 +768,9 @@ impl Project {
             let facts = |f: Option<&'_ File>| f.and_then(|f| f.facts.clone());
             let (fa, fb) = (facts(a), facts(b));
             let (fa, fb) = (fa.as_deref().unwrap_or(&none), fb.as_deref().unwrap_or(&none));
-            let exports = |x: &Outline| x.imports().filter(|i| i.exported()).map(|i| i.fact()).map(|i| (i.specifier, i.names)).collect::<Vec<_>>();
+            let exports = |x: &Outline| x.imports().filter(|i| i.exported()).map(|i| i.fact()).map(|i| (i.specifier, i.names, i.hidden)).collect::<Vec<_>>();
             let (ea, eb) = (exports(fa), exports(fb));
-            for (_, n) in ea.iter().filter(|e| !eb.contains(e)).chain(eb.iter().filter(|e| !ea.contains(e))) {
+            for (_, n, _) in ea.iter().filter(|e| !eb.contains(e)).chain(eb.iter().filter(|e| !ea.contains(e))) {
                 // `export *` passes on names that are written nowhere here.
                 if n.iter().any(|n| n.name == "*") { return all(); }
                 names.extend(n.iter().flat_map(|n| [n.name.clone(), n.alias.clone()]));

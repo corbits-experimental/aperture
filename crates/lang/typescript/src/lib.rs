@@ -25,7 +25,7 @@ const EXTS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 
 impl LanguageModule for TypeScript {
     fn id(&self) -> &'static str { "typescript" }
-    fn version(&self) -> u32 { 10 }
+    fn version(&self) -> u32 { 11 }
     fn extension(&self, name: &str) -> Option<&'static str> { match name { "typescript" | "ts" => Some("ts"), "tsx" => Some("tsx"), "javascript" | "js" => Some("js"), _ => None } }
     fn matches(&self, path: &str) -> bool {
         path.rsplit_once('.').is_some_and(|(_, e)| EXTS.contains(&e))
@@ -285,7 +285,7 @@ impl Rules for TsRules {
         let t = |n: Node| kit::text(n, src).to_string();
         let source = n.child_by_field_name("source").map(|s| unquote(kit::text(s, src)).to_string());
         let type_kw = |n: Node| (0..n.child_count()).filter_map(|i| n.child(i)).any(|c| c.kind() == "type");
-        let mk = |specifier: String, mechanism, names, exported| ImportFact { specifier, mechanism, names, span: span(n), in_def: None, exported, public: exported };
+        let mk = |specifier: String, mechanism, names, exported| ImportFact { specifier, mechanism, names, span: span(n), in_def: None, exported, public: exported, hidden: false };
         match n.kind() {
             "import_statement" => {
                 let mut names = Vec::new();
@@ -332,6 +332,10 @@ impl Rules for TsRules {
                     }
                     // `export { a, b as c }`: a re-export of this file's own names.
                     None if clause.is_some() => out.push(mk(String::new(), ImportMechanism::ReExport, names, true)),
+                    // `export = foo;`
+                    None if n.child(1).is_some_and(|c| c.kind() == "=") => if let Some(v) = n.named_child(0).filter(|v| v.kind() == "identifier") {
+                        out.push(mk(String::new(), ImportMechanism::ReExport, vec![ImportedName { name: t(v), alias: WHOLE.into() }], true));
+                    },
                     // `export default foo;`
                     None => if let Some(v) = n.child_by_field_name("value").filter(|v| v.kind() == "identifier") {
                         out.push(mk(String::new(), ImportMechanism::ReExport, vec![ImportedName { name: t(v), alias: "default".into() }], true));
@@ -344,7 +348,7 @@ impl Rules for TsRules {
                 let Some(as_) = exports(left, src).filter(|_| top_level(n)) else { return };
                 while right.kind() == "assignment_expression" { let Some(r) = right.child_by_field_name("right") else { return }; right = r; }
                 // Each covers only the name, so that the code around stays visible.
-                let mut pass = |name: String, alias: &str, at: Node| out.push(ImportFact { specifier: String::new(), mechanism: ImportMechanism::ReExport, names: vec![ImportedName { name, alias: alias.into() }], span: span(at), in_def: None, exported: true, public: true });
+                let mut pass = |name: String, alias: &str, at: Node| out.push(ImportFact { specifier: String::new(), mechanism: ImportMechanism::ReExport, names: vec![ImportedName { name, alias: alias.into() }], span: span(at), in_def: None, exported: true, public: true, hidden: false });
                 // `const app = module.exports = {}`.
                 let mut up = n.parent();
                 while let Some(x) = up.filter(|x| x.kind() == "assignment_expression") { up = x.parent(); }
@@ -380,7 +384,7 @@ impl Rules for TsRules {
                 } None => vec![] };
                 if !passed.is_empty() {
                     let names = passed.into_iter().map(|a| ImportedName { name: part.clone(), alias: a.into() }).collect();
-                    out.push(ImportFact { specifier: unquote(kit::text(arg, src)).into(), mechanism: ImportMechanism::ReExport, names, span: span(arg), in_def: None, exported: true, public: true });
+                    out.push(ImportFact { specifier: unquote(kit::text(arg, src)).into(), mechanism: ImportMechanism::ReExport, names, span: span(arg), in_def: None, exported: true, public: true, hidden: false });
                     return;
                 }
                 if let Some(d) = up.filter(|p| p.kind() == "variable_declarator") && let Some(b) = d.child_by_field_name("name") {
@@ -398,7 +402,7 @@ impl Rules for TsRules {
                 // `run(require("a").b)`: used without a name of its own.
                 if names.is_empty() && part != "*" { names.push(ImportedName { name: part.clone(), alias: String::new() }); }
                 // Cover only the specifier, so other identifiers stay visible.
-                out.push(ImportFact { specifier: unquote(kit::text(arg, src)).into(), mechanism: mech, names, span: span(arg), in_def: None, exported: false, public: false });
+                out.push(ImportFact { specifier: unquote(kit::text(arg, src)).into(), mechanism: mech, names, span: span(arg), in_def: None, exported: false, public: false, hidden: false });
             }
             _ => {}
         }

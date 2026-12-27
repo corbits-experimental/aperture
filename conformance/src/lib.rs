@@ -58,22 +58,25 @@ pub fn known(language: &str) -> BTreeSet<String> { lines("known", language).into
 /// `outside` is a definition that is not in the project, and `unknown` one
 /// that the oracle cannot know, so nothing may be said to be certain. `local=`
 /// begins a variable or parameter and `maybe=` what is a definition only in a
-/// way: Aperture may leave those out, but not say something else.
+/// way: Aperture may leave those out, but not say something else. `either` says
+/// that builds differ, one with an answer here and one with one outside, so
+/// that neither is certain.
 fn judge(e: &Expected, facts: &Facts) -> (Outcome, BTreeSet<String>) {
     let facet = if e.facet == "call" { "use" } else { &e.facet };
-    let maybe = |a: &String| a == "outside" || a == "unknown" || a.starts_with("local") || a.starts_with("maybe");
+    let maybe = |a: &String| a == "outside" || a == "unknown" || a == "either" || a.starts_with("local") || a.starts_with("maybe");
     let Some(s) = facts.get(&(facet.to_string(), e.place.clone())) else {
         let nothing = e.answers.is_empty() || if facet == "use" { e.answers.iter().any(maybe) } else { e.answers.iter().all(maybe) };
         return (if nothing { Outcome::Right } else { Outcome::Missing }, BTreeSet::new());
     };
     let maybe = |a: &String| maybe(a);
     if e.answers.contains("unknown") { return (if s.certain && !s.answers.is_empty() { Outcome::Wrong } else { Outcome::Right }, s.answers.clone()); }
-    let want: BTreeSet<String> = e.answers.iter().filter(|a| *a != "outside").map(|a| a.trim_start_matches("local=").trim_start_matches("maybe=").to_string()).collect();
+    let want: BTreeSet<String> = e.answers.iter().filter(|a| !matches!(a.as_str(), "outside" | "either")).map(|a| a.trim_start_matches("local=").trim_start_matches("maybe=").to_string()).collect();
     let bad = s.answers.iter().any(|a| !want.contains(a));
     // A name may have several definitions (overloads, merged types): one will do.
     let one = matches!(facet, "use");
     let all = if one { want.is_empty() || !s.answers.is_disjoint(&want) } else { e.answers.iter().filter(|a| !maybe(a)).all(|a| s.answers.contains(a)) };
     let o = match (bad, all, s.certain) {
+        (false, true, true) if e.answers.contains("either") => Outcome::Wrong,
         // What may run is never said to be certain.
         (true, _, true) if facet != "runs" => Outcome::Wrong,
         (true, ..) => Outcome::WrongGuess,

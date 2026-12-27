@@ -31,19 +31,24 @@ def text(p):
 def called(p, l, c):
     m = re.compile(r'(?:r#)?(\w+)').match(text(p)[l - 1].encode()[c:].decode()); return m[1] if m else '?'
 
-links = ''
+links = []
 for d in docs:
     r = subprocess.run([sys.executable, here + '/../../evals/references/truth_rustdoc.py', d + '/doc'] + [f'{k}={v}' for k, v in crates.items()], env=env | {'LOCALS': '1'}, capture_output=True, text=True)
     if r.returncode: sys.exit(r.stderr)
-    links += r.stdout
-for l in links.split('\n'):
+    links += [(d, l) for l in r.stdout.split('\n')]
+builds = collections.defaultdict(lambda: collections.defaultdict(set))
+for d, l in links:
     if not l: continue
     p, n, c, kind, q, m = l.split('\t')
     name = called(p, int(n), int(c))
     if name in ('self', 'Self', 'super', 'crate'): continue
     c = int(c)
     if text(p)[int(n) - 1].encode()[c - 2:c] == b'r#': c -= 2; kind = 'call' if kind == 'local' and re.search(r'\bfn r#' + name, text(q)[int(m) - 1]) else kind
-    put('call' if kind in ('call', 'method') else 'use', f'{p}:{n}:{c}', name, 'outside' if q == '-' else ('local=' if kind == 'local' else '') + f'{q}:{m}')
+    facet = 'call' if kind in ('call', 'method') else 'use'; builds[facet, f'{p}:{n}:{c}', name][d].add(q)
+    put(facet, f'{p}:{n}:{c}', name, 'outside' if q == '-' else ('local=' if kind == 'local' else '') + f'{q}:{m}')
+# Outside in one build and here in the other: neither is certain.
+for k, v in builds.items():
+    if len(v) == 2 and sorted(x == {'-'} for x in v.values()) == [False, True]: put(*k, 'either')
 
 family = dict(function='function', struct='class', union='class', enum='enum', variant='enum_member', trait='interface', type_alias='type_alias', constant='variable', static='variable', struct_field='field', macro='macro', module='module', assoc_type='type_alias', assoc_const='variable', proc_macro='function')
 defs = []   # file, line, byte column of the name, name, may be renamed
@@ -98,9 +103,9 @@ for doc, crate in [(d + '/doc', c) for d in docs for c in crates]:
 # Functions in functions and in tests are not in what rustdoc lists.
 for p in [os.path.relpath(os.path.join(d, f), root) for d, _, fs in os.walk(root) for f in fs if f.endswith('.rs')]:
     for n, l in enumerate(text(p)):
-        for m in re.finditer(r'\b(fn|mod)\s+((?:r#)?\w+)\s*[(<{]', re.sub(r'//.*', '', l)):
+        for m in re.finditer(r'\b(fn|mod|struct|enum|trait)\s+((?:r#)?\w+)\s*[(<{;]', re.sub(r'//.*', '', l)):
             name = m[2].removeprefix('r#')
-            put('def', f'{p}:{n + 1}:{name}', name, 'function' if m[1] == 'fn' else 'module')
+            put('def', f'{p}:{n + 1}:{name}', name, dict(fn='function', mod='module', struct='class', enum='enum', trait='interface')[m[1]])
 # `mod a;` leads to a file.
 for p in [os.path.relpath(os.path.join(d, f), root) for d, _, fs in os.walk(root) for f in fs if f.endswith('.rs')]:
     for n, l in enumerate(text(p)):
@@ -159,7 +164,7 @@ for (c, f, p, n), a in list(out.items()):
     file, l = p.split(':')[:2]
     if f != 'use' or not re.search(r'\buse\s+[^;]*$', text(file)[int(l) - 1].encode()[:int(p.split(':')[2])].decode()): continue
     for x in a:
-        if x == 'outside': continue
+        if x in ('outside', 'either'): continue
         q, m = x.split(':'); put('import', f'{file}:{l}', '-', 'maybe=' + q, *['maybe=' + y for y in out.get((c, 'import', x, n), ())])
 # Which implementation of a trait a call is of is in what is compiled.
 def compiled(c):

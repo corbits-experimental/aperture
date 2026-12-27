@@ -9,7 +9,9 @@ broken_import	import	broken_import/main.ts:2	./a	missing
 broken_import	use	broken_import/main.ts:2:9	greet	missing
 broken_member	call	broken_member/main.ts:5:4	shut	wrong-guess
 commonjs_destructured	def	commonjs_destructured/a.js:2:greet	greet	missing
+commonjs_import_equals	export	commonjs_import_equals/a.ts:1:greet	greet	wrong
 commonjs_member	use	commonjs_member/main.js:1:29	greet	missing
+commonjs_whole_anonymous	def	commonjs_whole_anonymous/a.js:1:exports	-	wrong
 destructured_method	use	destructured_method/main.ts:2:8	cut	missing
 destructured_nested	use	destructured_nested/main.ts:2:22	owner	missing
 destructured_object	use	destructured_object/main.ts:2:42	name	missing

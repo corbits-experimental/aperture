@@ -31,6 +31,8 @@ import_cycle	use	import_cycle/a.py:2:43	b	missing
 import_cycle	use	import_cycle/b.py:2:43	a	missing
 import_dynamic	call	import_dynamic/main.py:3:2	greet	missing
 import_module	use	import_module/main.py:2:14	a	missing
+import_try	call	import_try/main.py:5:0	greet	guess
+import_try	use	import_try/main.py:4:29	greet	guess
 list_element	call	list_element/main.py:4:8	open	missing
 list_element	call	list_element/main.py:5:17	open	missing
 list_element	call	list_element/main.py:6:3	open	missing

@@ -272,6 +272,12 @@ module.exports = function greet() {};
 === main.js
 const hello = require("./a");
 hello();
+@ commonjs_whole_anonymous modules.commonjs
+=== a.js
+module.exports = function () {};
+=== main.js
+const hello = require("./a");
+function main() { hello(); }
 @ commonjs_member modules.commonjs
 === a.js
 module.exports.greet = function () {};

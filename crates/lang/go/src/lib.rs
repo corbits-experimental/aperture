@@ -11,7 +11,7 @@ pub struct Go;
 struct GoRules;
 impl LanguageModule for Go {
     fn id(&self) -> &'static str { "go" }
-    fn version(&self) -> u32 { 6 }
+    fn version(&self) -> u32 { 7 }
     fn extension(&self, name: &str) -> Option<&'static str> { (name == "go").then_some("go") }
     fn matches(&self, path: &str) -> bool { path.ends_with(".go") }
     fn config_files(&self) -> &[&'static str] { &["go.mod"] }
@@ -127,7 +127,7 @@ impl Rules for GoRules {
         if last.starts_with('v') && last[1..].parse::<u32>().is_ok() { last = s.rsplit('/').nth(1).unwrap_or(last); }
         let alias = n.child_by_field_name("name").map(|x| kit::text(x, src).to_string()).unwrap_or_else(|| last.trim_start_matches("go-").to_string());
         let names = match alias.as_str() { "_" => vec![], "." => vec![ImportedName { name: "*".into(), alias: String::new() }], _ => vec![ImportedName { name: "*".into(), alias }] };
-        out.push(ImportFact { specifier: s, mechanism: ImportMechanism::Static, names, span: span(n), in_def: None, exported: false, public: false });
+        out.push(ImportFact { specifier: s, mechanism: ImportMechanism::Static, names, span: span(n), in_def: None, exported: false, public: false, hidden: false });
     }
     fn locals<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, out: &mut Vec<Local>) {
         let block = || ancestor(at, n, &["block", "if_statement", "for_statement", "expression_switch_statement", "type_switch_statement", "expression_case", "communication_case"]);

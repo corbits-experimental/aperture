@@ -11,7 +11,7 @@ pub struct Python;
 struct PyRules;
 impl LanguageModule for Python {
     fn id(&self) -> &'static str { "python" }
-    fn version(&self) -> u32 { 6 }
+    fn version(&self) -> u32 { 7 }
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "python" | "py").then_some("py") }
     fn matches(&self, path: &str) -> bool { path.ends_with(".py") || path.ends_with(".pyi") }
     fn parse(&self, _: &str, src: &str) -> Option<Tree> { kit::parse(&tree_sitter_python::LANGUAGE.into(), src) }
@@ -134,7 +134,7 @@ impl Rules for PyRules {
     fn imports(&self, n: Node, src: &str, out: &mut Vec<ImportFact>) {
         let t = |n: Node| squash(kit::text(n, src)).replace(' ', "");
         // `from .a import b as b` says that it passes `b` on.
-        let mk = |specifier, names: Vec<ImportedName>| { let public = names.iter().any(|m| m.alias.is_empty()) || children(n).any(|c| c.kind() == "aliased_import" && c.child_by_field_name("name").map(t) == c.child_by_field_name("alias").map(t)); ImportFact { specifier, mechanism: ImportMechanism::Static, names, span: span(n), in_def: None, exported: true, public } };
+        let mk = |specifier, names: Vec<ImportedName>| { let public = names.iter().any(|m| m.alias.is_empty()) || children(n).any(|c| c.kind() == "aliased_import" && c.child_by_field_name("name").map(t) == c.child_by_field_name("alias").map(t)); ImportFact { specifier, mechanism: ImportMechanism::Static, names, span: span(n), in_def: None, exported: true, public, hidden: false } };
         match n.kind() {
             "import_statement" => for c in children(n) {
                 match c.kind() {

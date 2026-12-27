@@ -50,7 +50,9 @@ pub fn of(root: &Path, history: bool) -> Facts {
             let start = e.start as usize;
             let begin = t[..start].rfind('\n').map_or(0, |i| i + 1);
             let s = out.entry(("use".into(), format!("{}:{}:{}", e.path(), e.line, start - begin))).or_default();
-            s.answers.insert(format!("{}:{}", to.path(), line(&to)));
+            // Nothing runs a file; it is not what stands on its first line.
+            let file = e.kind == EdgeKind::Calls && to.kind == NodeKind::File;
+            s.answers.insert(if file { format!("{}:file", to.path()) } else { format!("{}:{}", to.path(), line(&to)) });
             s.certain |= e.confidence() > Confidence::Heuristic;
             s.call |= e.kind == EdgeKind::Calls;
         }

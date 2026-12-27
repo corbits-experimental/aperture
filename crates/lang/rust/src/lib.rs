@@ -13,7 +13,7 @@ struct RustRules;
 
 impl LanguageModule for Rust {
     fn id(&self) -> &'static str { "rust" }
-    fn version(&self) -> u32 { 9 }
+    fn version(&self) -> u32 { 10 }
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "rust" | "rs").then_some("rs") }
     /// `mod tests` beside the code it tests.
     fn is_test(&self, n: &aperture_model::Node<'_>) -> bool { n.qname().split('.').rev().skip(1).any(|p| matches!(p, "tests" | "test")) || n.sub() == "module" && matches!(n.name(), "tests" | "test") }
@@ -68,6 +68,21 @@ static VOCAB: Vocabulary = Vocabulary {
 fn is_pub(n: Node) -> bool { children(n).any(|c| c.kind() == "visibility_modifier") }
 /// `pub`, and not only `pub(crate)` or the like.
 fn wide(n: Node) -> bool { children(n).any(|c| c.kind() == "visibility_modifier" && c.child_count() == 1) }
+/// Before a path that starts with the name of a module written beside it, though
+/// it does not say so with `self::`. No code can say this.
+const BESIDE: &str = "self::self::";
+/// Does the module that `n` is in have one of this name, written in place?
+fn beside(n: Node, name: &str, src: &str) -> bool {
+    let has = |p: Node| children(p).any(|m| m.kind() == "mod_item" && m.child_by_field_name("body").is_some() && m.child_by_field_name("name").is_some_and(|x| kit::text(x, src) == name));
+    let mut p = n.parent();
+    while let Some(x) = p {
+        // One that is in a function hides it, and no path leads there.
+        if has(x) { return x.kind() != "block"; }
+        if x.parent().is_none_or(|m| m.kind() == "mod_item") { return false; }
+        p = x.parent();
+    }
+    false
+}
 /// Is this written in an `impl` of a trait?
 fn implements(n: Node) -> bool { ancestor(Path(&[]), n, &["impl_item"]).is_some_and(|i| i.child_by_field_name("trait").is_some()) }
 /// `Vec<Foo>` → `Vec`, `a::B<T>` → `B`, `&mut C` → `C`.
@@ -140,7 +155,7 @@ impl Rules for RustRules {
                     let a = kit::text(p, src);
                     a.contains("path").then(|| a.split('"').nth(1).map(String::from)).flatten()
                 });
-                out.push(ImportFact { specifier: path.unwrap_or_else(|| t.clone()), mechanism: ImportMechanism::Mod, names: vec![ImportedName { name: "*".into(), alias: t }], span: span(n), in_def: None, exported: true, public: wide(n) });
+                out.push(ImportFact { specifier: path.unwrap_or_else(|| t.clone()), mechanism: ImportMechanism::Mod, names: vec![ImportedName { name: "*".into(), alias: t }], span: span(n), in_def: None, exported: true, public: wide(n), hidden: !is_pub(n) });
             },
             "use_declaration" => {
                 let mut leaves = Vec::new();
@@ -151,8 +166,8 @@ impl Rules for RustRules {
                 for (mut prefix, name, alias) in leaves {
                     // `use kind::*` may mean the module that stands beside it.
                     let first = prefix.split("::").next().unwrap_or("");
-                    if !matches!(first, "" | "crate" | "self" | "super" | "std" | "core" | "alloc" | "$crate") && n.parent().is_some_and(|p| children(p).any(|m| m.kind() == "mod_item" && m.child_by_field_name("body").is_some() && m.child_by_field_name("name").is_some_and(|x| kit::text(x, src) == first))) { prefix.insert_str(0, "self::"); }
-                    out.push(ImportFact { specifier: prefix, mechanism: ImportMechanism::Use, names: vec![ImportedName { name, alias }], span: span(n), in_def: None, exported, public: exported && wide(n) });
+                    if !matches!(first, "" | "crate" | "self" | "super" | "std" | "core" | "alloc" | "$crate") && beside(n, first, src) { prefix.insert_str(0, BESIDE); }
+                    out.push(ImportFact { specifier: prefix, mechanism: ImportMechanism::Use, names: vec![ImportedName { name, alias }], span: span(n), in_def: None, exported, public: exported && wide(n), hidden: !is_pub(n) });
                 }
             }
             _ => {}
@@ -353,6 +368,8 @@ struct RustResolver {
     /// What one crate calls another, where that is not its name: folder of the
     /// manifest and name → crate root file.
     called: BTreeMap<String, BTreeMap<String, String>>,
+    /// What the package of a manifest depends on, by folder and by name in code.
+    needs: BTreeMap<String, BTreeSet<String>>,
     roots: Vec<String>,
     /// Module file → the file that declares it.
     parents: BTreeMap<String, String>,
@@ -363,7 +380,7 @@ struct RustResolver {
 }
 impl RustResolver {
     fn new(p: &dyn ProjectView) -> Self {
-        let mut r = RustResolver { crates: BTreeMap::new(), called: BTreeMap::new(), roots: vec![], parents: BTreeMap::new(), placed: BTreeMap::new(), beside: BTreeSet::new() };
+        let mut r = RustResolver { crates: BTreeMap::new(), called: BTreeMap::new(), needs: BTreeMap::new(), roots: vec![], parents: BTreeMap::new(), placed: BTreeMap::new(), beside: BTreeSet::new() };
         let (mut manifests, mut packages) = (BTreeMap::new(), BTreeMap::new());
         for path in p.paths().iter().filter(|x| x.as_str() == "Cargo.toml" || x.ends_with("/Cargo.toml")) {
             let dir = dir_of(path);
@@ -380,6 +397,7 @@ impl RustResolver {
             let tables = std::iter::once(v).chain(v.get("target").and_then(|t| t.as_table()).into_iter().flat_map(|t| t.values().filter_map(|x| x.as_table())));
             let mut called = BTreeMap::new();
             for (name, d) in tables.flat_map(|t| ["dependencies", "dev-dependencies", "build-dependencies"].iter().filter_map(|k| t.get(*k)?.as_table()).flatten()) {
+                r.needs.entry(dir.clone()).or_default().insert(name.replace('-', "_"));
                 let (at, d) = match shared.and_then(|(at, s)| Some((at, s.get(name)?))) { Some(s) if d.get("workspace").is_some() => s, _ => (dir.as_str(), d) };
                 let get = |k: &str| d.get(k).and_then(|x| x.as_str());
                 let package = get("package").unwrap_or(name);
@@ -442,6 +460,16 @@ impl RustResolver {
 impl ImportResolver for RustResolver {
     fn sees_through(&self) -> bool { true }
     fn modules_are_values(&self) -> bool { false }
+    fn within(&self, outer: &str, inner: &str) -> bool {
+        let mut f = inner;
+        for _ in 0..64 {
+            if f == outer { return true; }
+            // Where a file belongs may be unknown; then nothing is ruled out.
+            let Some(up) = self.parents.get(f) else { return self.roots.binary_search_by(|r| r.as_str().cmp(f)).is_err() };
+            f = up;
+        }
+        true
+    }
     fn from_top(&self, specifier: &str, depth: u32) -> String {
         let segs: Vec<&str> = specifier.split("::").collect();
         let up = segs.iter().take_while(|s| **s == "super").count();
@@ -454,6 +482,14 @@ impl ImportResolver for RustResolver {
         if i.mechanism == ImportMechanism::Mod {
             let f = if i.specifier.ends_with(".rs") { join(dir_of(from), &i.specifier).filter(|f| p.exists(f)) } else { self.child(p, from, &i.specifier) };
             return f.map(ImportTarget::File).into_iter().collect();
+        }
+        if let Some(path) = i.specifier.strip_prefix(BESIDE) {
+            let first = path.split("::").next().unwrap_or("");
+            let mut out = vec![ImportTarget::Within { file: from.into(), path: path.split("::").map(String::from).collect() }];
+            // With a dependency of the same name this does not compile, unless
+            // the module is only there when the dependency is not.
+            if up(dir_of(from)).find_map(|d| self.needs.get(d)).is_some_and(|n| n.contains(first)) { out.extend(self.resolve(from, &ImportFact { specifier: path.into(), ..i.clone() }, p)); }
+            return out;
         }
         let mut segs: Vec<&str> = i.specifier.split("::").filter(|s| !s.is_empty()).collect();
         // `use foo;` or `use foo::{self}`: the crate is the name itself.

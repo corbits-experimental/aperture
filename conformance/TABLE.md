@@ -6,14 +6,14 @@ Written by `cargo run --release -p aperture-conformance`; do not edit. `✓` all
 | `modules.default`: default exports | ✓ 53/53 | – | – | – | – |
 | `modules.namespace`: a whole module under a name | ~ 18/19 | – | – | ✓ 5/5 | – |
 | `modules.rename`: imported or exported under another name | ✓ 19/19 | ✓ 7/7 | ✓ 10/10 | ✓ 8/8 | – |
-| `modules.glob`: everything of a module at once | – | ✓ 6/6 | ~ 32/35 | ✗ 12/13, 1 wrong | – |
-| `modules.reexport`: passed on by another module, by name | ✓ 37/37 | – | ✓ 26/26 | ✓ 14/14 | – |
-| `modules.reexport_all`: everything passed on, in chains | ~ 65/66 | – | ~ 29/34 | ✓ 6/6 | – |
+| `modules.glob`: everything of a module at once | – | ✓ 6/6 | ~ 127/135 | ✗ 12/13, 1 wrong | – |
+| `modules.reexport`: passed on by another module, by name | ✓ 37/37 | – | ~ 44/45 | ✓ 14/14 | – |
+| `modules.reexport_all`: everything passed on, in chains | ~ 65/66 | – | ~ 44/48 | ✓ 6/6 | – |
 | `modules.relative`: relative to the module (super, dots) | – | – | ~ 11/12 | ✓ 16/16 | – |
-| `modules.block`: imported inside a function | – | – | ~ 7/10 | ✓ 6/6 | – |
+| `modules.block`: imported inside a function | – | – | ~ 23/26 | ✓ 6/6 | – |
 | `modules.side_effect`: imported only to run it | ✓ 5/5 | ✓ 5/5 | – | ✓ 3/3 | – |
 | `modules.dynamic`: imported while running | ~ 27/28 | – | – | ~ 7/8 | – |
-| `modules.commonjs`: require and module.exports | ~ 42/44 | – | – | – | – |
+| `modules.commonjs`: require and module.exports | ✗ 50/54, 2 wrong | – | – | – | – |
 | `modules.type_only`: imported for types only | ~ 28/29 | – | – | ✓ 12/12 | – |
 | `modules.extension`: which file a path without or with another extension is | ✓ 30/30 | – | – | – | – |
 | `modules.index`: a folder as a module | ✓ 23/23 | – | ✓ 30/30 | – | – |
@@ -25,9 +25,9 @@ Written by `cargo run --release -p aperture-conformance`; do not edit. `✓` all
 | `modules.workspace`: packages of one repository | ✓ 28/28 | ✓ 14/14 | ✓ 18/18 | – | – |
 | `modules.package_exports`: exports of package.json | ✓ 37/37 | – | – | – | – |
 | `modules.package_imports`: imports of package.json | ✓ 14/14 | – | – | – | – |
-| `modules.conditional`: build tags, cfg, try and if | – | ✓ 16/16 | ✓ 7/7 | ✓ 13/13 | – |
+| `modules.conditional`: build tags, cfg, try and if | – | ✓ 16/16 | ~ 59/68 | ~ 11/13 | – |
 | `modules.test_files`: tests that use what they test | – | ~ 19/20 | ✓ 11/11 | ✓ 5/5 | – |
-| `modules.external`: what is not in the project is not mistaken for it | ~ 12/14 | ✓ 17/17 | ✓ 10/10 | ✓ 19/19 | – |
+| `modules.external`: what is not in the project is not mistaken for it | ~ 12/14 | ✓ 17/17 | ~ 36/38 | ✓ 19/19 | – |
 | `modules.same_name`: one name in several modules | ✓ 14/14 | ✓ 19/19 | ✓ 23/23 | ✓ 12/12 | – |
 | `names.shadowing`: an inner name hides an outer one | ✓ 65/65 | ✗ 59/61, 2 wrong | ✗ 77/79, 2 wrong | ✓ 50/50 | – |
 | `names.hoisting`: used before it is defined | ✗ 8/10, 2 wrong | ✓ 10/10 | ✓ 5/5 | ✓ 4/4 | – |
@@ -37,7 +37,7 @@ Written by `cargo run --release -p aperture-conformance`; do not edit. `✓` all
 | `names.merged`: declarations that are merged | ~ 21/22 | – | – | – | – |
 | `names.same`: defined again | – | – | – | ✓ 3/3 | – |
 | `names.global`: globals | ~ 6/8 | – | – | ✓ 8/8 | – |
-| `names.unrelated`: same name, but something else | ✓ 22/22 | ~ 26/27 | ✗ 37/39, 2 wrong | ~ 22/24 | – |
+| `names.unrelated`: same name, but something else | ✓ 22/22 | ~ 26/27 | ✗ 57/60, 2 wrong | ~ 22/24 | – |
 | `members.method`: methods | ✓ 31/31 | ✓ 64/64 | ~ 40/41 | ✓ 48/48 | – |
 | `members.field`: fields, read, written and called through | ✓ 23/23 | ✓ 34/34 | ✓ 60/60 | ~ 28/33 | – |
 | `members.static`: static members | ✓ 23/23 | – | ✓ 16/16 | ✓ 25/25 | – |
