@@ -220,6 +220,39 @@ import "fmt"
 type box struct{}
 func (box) String() string { return "" }
 func use() { fmt.Println(fmt.Stringer(box{}).String()) }
+@ interface_fits_through_pointer dispatch.interface
+=== a/a.go
+package a
+type Attr struct{}
+type Holder struct{}
+func (*Holder) Attrs(names ...string) []Attr { return nil }
+=== b/b.go
+package b
+import "pool/CASE/a"
+type Asks interface{ Attrs(n ...string) []a.Attr }
+type hidden interface{ secret() }
+type one struct {
+	name string
+	*a.Holder
+}
+type two struct{ one }
+type other struct{}
+func (other) Attrs(names string) []a.Attr { return nil }
+type third struct{}
+func (third) Attrs(names ...string) []string { return nil }
+@ interface_with_outside dispatch.interface
+=== a.go
+package a
+import "io"
+type rich interface {
+	io.Reader
+	gives(a, b int, c string) (n int, err error)
+}
+type all struct{}
+func (*all) Read(p []byte) (int, error) { return 0, nil }
+func (*all) gives(x int, y int, z string) (int, error) { return 0, nil }
+type some struct{}
+func (*some) gives(x int, y int, z string) (int, error) { return 0, nil }
 @ interface_wider dispatch.interface
 === a.go
 package a

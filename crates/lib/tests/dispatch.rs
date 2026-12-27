@@ -130,10 +130,10 @@ fn few_guesses() {
     let q = "find functions f where f calls+ \"low\" show f.name";
     let r = ask(0, q);
     let rows = r["rows"].as_array().unwrap();
-    assert_eq!(rows.len(), 22, "{r:#}");
-    assert!(rows[..2].iter().all(|r| r[1] == "yes") && rows[2..].iter().all(|r| r[1] == "possibly"), "{r:#}");
-    assert!(r["notes"].to_string().contains("40 more rows rest only on a name"), "{r:#}");
-    assert_eq!((ask(0, &format!("{q} limit 1000"))["rows"].as_array().unwrap().len(), ask(500, q)["rows"].as_array().unwrap().len()), (62, 62));
+    // Over several steps one wrong guess would bring all that lies behind it.
+    assert_eq!(rows.len(), 2, "{r:#}");
+    assert!(r["notes"].to_string().contains("60 more would fit"), "{r:#}");
+    assert_eq!((ask(0, &format!("{q} limit 1000"))["rows"].as_array().unwrap().len(), ask(500, q)["rows"].as_array().unwrap().len()), (2, 2));
     // Those that no name is needed for all stay.
     let mut many = String::from("export interface Wire { send(): void }\nexport class Net implements Wire { send() {} }\n");
     for i in 0..5 { many.push_str(&format!("export class Other{i} {{ send(a: number) {{}} }}\n")); }

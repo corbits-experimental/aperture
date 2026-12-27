@@ -113,4 +113,4 @@ Pairs of types with the same name:
     find types a, b
     where a.name = b.name and a.path < b.path
 
-An answer marked `possibly` rests on something that could not be told for certain, such as which function a name means. A data path is `likely` if it needs no guess but something on the way can prevent it (`?` behind the step), and `possibly` if it needs one (`??`): what unknown code does, which function a name means, which item is read. The surest come first. And `2 to 5` is a count that is certainly 2 and possibly 5.
+An answer marked `possibly` rests on something that could not be told for certain, such as which function a name means. A data path is `likely` if it needs no guess but something on the way can prevent it (`?` behind the step), and `possibly` if it needs one (`??`): what unknown code does, which function a name means, which item is read. The surest come first. And `2 to 5` is a count that is certainly 2 and possibly 5. Over several steps, as in `calls+`, calls that only a name connects are left out, and a note counts what they would add.

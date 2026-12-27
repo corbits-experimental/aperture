@@ -274,6 +274,17 @@ func origin(o types.Object) types.Object {
 }
 
 func runs(all []*types.Named) {
+	// Which interfaces of its case a type fits, also by what it embeds.
+	for _, t := range all {
+		if types.IsInterface(t) || t.TypeParams().Len() > 0 || at(t.Obj()) == "outside" || t.Obj().Parent() != t.Obj().Pkg().Scope() { continue }
+		here := at(t.Obj()); var l []string
+		for _, i := range all {
+			face, ok := i.Underlying().(*types.Interface)
+			if !ok || i.TypeParams().Len() > 0 || face.NumMethods() == 0 || !face.IsMethodSet() || at(i.Obj()) == "outside" || strings.SplitN(at(i.Obj()), "/", 2)[0] != strings.SplitN(here, "/", 2)[0] { continue }
+			if types.Implements(types.NewPointer(t), face) { l = append(l, at(i.Obj())) }
+		}
+		if len(l) > 0 { put(here, "implements", here+":"+t.Obj().Name(), t.Obj().Name(), l...) }
+	}
 	got := map[string]map[string]bool{}
 	name := map[string]string{}
 	for _, i := range all {

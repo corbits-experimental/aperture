@@ -29,7 +29,8 @@ pub struct Checked {
     pub items: Vec<(String, Vec<Type>)>,
     pub group: Vec<(String, Col)>, pub having: Option<Having>, pub sort: Vec<(Col, bool)>, pub limit: Option<u64>, pub show: Vec<(String, Col)>,
     pub at: Option<String>, pub new: Option<String>, pub gone: Option<String>,
-    pub way: Option<Way>,
+    pub way: Option<Way>, /// Something is asked over any number of steps: `calls+`.
+    pub steps: bool,
     /// Things named in quotes; a name that names nothing is a mistake.
     pub named: Vec<Name>,
 }
@@ -43,11 +44,11 @@ type P<T> = Result<T, Problem>;
 struct Scope { name: Option<String>, id: String, types: Vec<Type>, /// What `$X` is in this code.
     holes: Vec<(String, Source)> }
 struct Check<'a> { w: &'a Words,
-    src: &'a str, now: i64, defs: Vec<(String, Vec<Type>)>, scope: Vec<Scope>, next: u32, named: Vec<Name>, bad: Vec<Problem>, holes: Vec<(String, String)>, way: Option<Way> }
+    src: &'a str, now: i64, defs: Vec<(String, Vec<Type>)>, scope: Vec<Scope>, next: u32, named: Vec<Name>, bad: Vec<Problem>, holes: Vec<(String, String)>, way: Option<Way>, steps: bool }
 
 /// `now` is the time that `90 days ago` counts from.
 pub fn check(q: &Query, src: &str, w: &Words, now: i64) -> Result<Checked, Vec<Problem>> {
-    let mut c = Check { w, src, now, defs: vec![], scope: vec![], next: 0, named: vec![], bad: vec![], holes: vec![], way: None };
+    let mut c = Check { w, src, now, defs: vec![], scope: vec![], next: 0, named: vec![], bad: vec![], holes: vec![], way: None, steps: false };
     let mut define = vec![];
     for (n, s, at) in &q.define {
         // What it is made of is known only after its first part is read.
@@ -112,7 +113,7 @@ pub fn check(q: &Query, src: &str, w: &Words, now: i64) -> Result<Checked, Vec<P
     if c.bad.is_empty() && let Err(e) = plan.check() { c.bad.push(wrong(At::default(), e.to_string().trim_start_matches("invalid: "))); }
     if !c.bad.is_empty() { return Err(c.bad); }
     let items = c.scope.into_iter().map(|s| (s.name.unwrap_or_else(|| "it".into()), s.types)).collect();
-    Ok(Checked { plan, items, group, having, sort, limit: q.limit, show, at: q.at.clone(), new: q.new.clone(), gone: q.gone.clone(), way: c.way, named: c.named })
+    Ok(Checked { plan, items, group, having, sort, limit: q.limit, show, at: q.at.clone(), new: q.new.clone(), gone: q.gone.clone(), way: c.way, steps: c.steps, named: c.named })
 }
 
 /// What `x.function` and `x.file` give, and what leads there.
@@ -376,6 +377,7 @@ impl Check<'_> {
     }
     /// `s` does so to `o`, asked from whichever end is one thing.
     fn verb(&mut self, s: &S, w: &str, many: bool, o: &S, at: At) -> P<Cond> {
+        self.steps |= many;
         let (any_s, any_o) = (self.anything(s), self.anything(o));
         if any_s && any_o { return Err(wrong(at, "this says nothing about anything that was found").or(format!("f {w} anything"))); }
         let all: Vec<&Verb> = self.w.verbs.iter().filter(|x| proper(x.word) == w).collect();

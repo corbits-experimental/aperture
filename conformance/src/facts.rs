@@ -98,6 +98,16 @@ pub fn of(root: &Path, history: bool) -> Facts {
             for r in rows { let place = r[0].as_str().and_then(|s| s.rsplit(' ').next()).unwrap_or_default().to_string(); out.insert(("flow".into(), place), Said { answers: ["yes".to_string()].into(), certain: r.get(2).is_none_or(|c| c != "possibly"), call: false }); }
         }
     }
+    // Which types fit which interface, asked as everyone would.
+    let r = ap.analyze("ask", serde_json::json!({ "query": "find types t, types u where t implements u and u.kind = \"interface\" and not t.kind = \"interface\" show t.path, t.line, t.name, u.path, u.line", "limit": 1_000_000 }).as_object().unwrap()).unwrap();
+    let Shape::Table { rows, .. } = r.shape else { panic!("no table") };
+    for r in rows {
+        let c = |i: usize| r[i + 1].as_str().map_or(r[i + 1].to_string(), String::from);
+        if !c(0).ends_with(".go") || c(0).split('/').next() != c(3).split('/').next() { continue }
+        let sure = r.get(6).is_none_or(|x| x == "yes");
+        let s = out.entry(("implements".into(), format!("{}:{}:{}", c(0), c(1), c(2)))).or_insert(Said { certain: true, ..Default::default() });
+        s.answers.insert(format!("{}:{}", c(3), c(4))); s.certain &= sure;
+    }
     let d = Dispatch::new(&g);
     for m in d.tops() {
         for o in d.below(m) {

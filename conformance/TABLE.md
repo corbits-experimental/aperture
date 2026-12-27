@@ -45,7 +45,7 @@ Written by `cargo run --release -p aperture-conformance`; do not edit. `✓` all
 | `members.accessor`: getters and properties | ✓ 13/13 | – | – | ✓ 25/25 | – |
 | `members.constructor`: fields that a constructor sets | ✓ 31/31 | – | – | ✓ 26/26 | – |
 | `members.inherited`: inherited members, super, resolution order | ✓ 136/136 | – | – | ✓ 116/116 | – |
-| `members.embedded`: embedded structs and interfaces | – | ✓ 184/184 | – | – | – |
+| `members.embedded`: embedded structs and interfaces | – | ✓ 185/185 | – | – | – |
 | `members.computed`: member named by a string | ✓ 5/5 | – | – | ✓ 7/7 | – |
 | `members.optional`: optional chaining | ✓ 29/29 | – | – | – | – |
 | `members.chain`: calls on the results of calls | ✓ 34/34 | ✓ 31/31 | ✓ 26/26 | ✓ 31/31 | – |
@@ -68,7 +68,7 @@ Written by `cargo run --release -p aperture-conformance`; do not edit. `✓` all
 | `types.computed`: types made from types | ✓ 73/73 | – | ✓ 94/94 | – | – |
 | `types.iteration`: iterators and generators | ✓ 14/14 | ✓ 26/26 | ✓ 52/52 | ✓ 35/35 | – |
 | `types.recursive`: types that hold themselves | ✓ 15/15 | ✓ 18/18 | ✓ 38/38 | – | – |
-| `dispatch.interface`: what implements an interface or trait | ✓ 48/48 | ✓ 141/141 | ✓ 168/168 | ✓ 24/24 | – |
+| `dispatch.interface`: what implements an interface or trait | ✓ 48/48 | ~ 249/252 | ✓ 168/168 | ✓ 24/24 | – |
 | `dispatch.abstract`: abstract methods | ✓ 11/11 | – | – | ✓ 33/33 | – |
 | `dispatch.override`: methods that replace others | ✓ 21/21 | – | ✓ 62/62 | ✓ 21/21 | – |
 | `dispatch.structural`: fits without saying so | ✓ 35/35 | – | – | ✓ 22/22 | – |

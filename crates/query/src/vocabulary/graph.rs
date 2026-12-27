@@ -350,6 +350,6 @@ impl Supplier for Links {
             // An `impl` block speaks for the type it is of.
             let me: Vec<usize> = if n.sub() == "impl" { g.out(i).filter(|(e, j)| e.kind.is_use() && is_type(&g.at(*j)) && g.at(*j).name() == n.name()).map(|x| x.1).collect() } else { vec![i] };
             g.out(i).filter(|(e, j)| matches!(e.kind, EdgeKind::Extends | EdgeKind::Implements) && is_type(&g.at(*j))).flat_map(|(e, j)| me.iter().filter(|m| **m != j).map(|m| (*m as u32, j as u32, e.confidence() > Confidence::Heuristic)).collect::<Vec<_>>()).collect::<Vec<_>>()
-        })))));
+        }).chain(s.cx.dispatch()?.fits().map(|(t, i, sure)| (t as u32, i as u32, sure)))))));
     }
 }

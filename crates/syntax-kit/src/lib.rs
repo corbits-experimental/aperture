@@ -80,6 +80,8 @@ pub trait Rules {
     /// Names a part by the very name of what it holds: `{ db }`.
     fn is_use<'t>(&self, _at: Path<'_, 't>, _n: Node<'t>) -> bool { false }
     /// Attributes that may stand between a doc comment and its definition.
+    /// How many other interfaces an interface takes over, wherever they are.
+    fn takes_over(&self, _d: &Def) -> usize { 0 }
     fn is_attribute(&self, _kind: &str) -> bool { false }
     /// A documentation string written as code (Python).
     fn docstring<'t>(&self, _def_body: Node<'t>) -> Option<Node<'t>> { None }
@@ -208,6 +210,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
             for d in ds.drain(..) {
                 let i = f.defs.len() as u32;
                 let outer = span(d.outer);
+                let embeds = rules.takes_over(&d);
                 let public = rules.public(&d, within.map(|w| &f.defs[w as usize]), src);
                 let name = d.name_text.unwrap_or_else(|| rules.plain(text(d.name, src)).to_string());
                 if name.is_empty() || by_value && matches!(d.kind, SymbolKind::Variable | SymbolKind::Constant | SymbolKind::Property) && !valued.insert((within, name.clone())) { continue; }
@@ -222,7 +225,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
                     signature: signature(src.get(outer.start as usize..sig_end).unwrap_or(""), long),
                     params_hash: d.params.map_or(0, |p| stable_hash(squash(text(p, src)).as_bytes()) as u32),
                     exported: d.exported, public, ast_hash: 0, text_hash: 0, shape_hash: 0, fingerprint: vec![], nodes: 0,
-                    metrics: if run_elsewhere(src.get(attrs[depth as usize].unwrap_or(outer.start).min(outer.start) as usize..d.name.start_byte()).unwrap_or("")) { vec![("framework".into(), 1.0)] } else { vec![] },
+                    metrics: if run_elsewhere(src.get(attrs[depth as usize].unwrap_or(outer.start).min(outer.start) as usize..d.name.start_byte()).unwrap_or("")) { vec![("framework".into(), 1.0)] } else if let n @ 1.. = embeds { vec![("embeds".into(), n as f64)] } else { vec![] },
                 });
                 open.push((i, outer.end));
                 made = Some(i);

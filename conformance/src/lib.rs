@@ -119,7 +119,7 @@ pub fn check(language: &str) -> (Vec<Case>, Vec<Checked>) {
     // What a broken line is said to be nobody can judge.
     let broken: BTreeSet<String> = cases.iter().flat_map(|c| c.broken()).collect();
     let line = |p: &str| p.splitn(3, ':').take(2).collect::<Vec<_>>().join(":");
-    let more: Vec<Checked> = facts.iter().filter(|((_, p), _)| !broken.contains(&line(p))).filter(|((f, p), s)| matches!(f.as_str(), "def" | "import" | "runs" | "use" | "cycle" | "diff") && facets.contains(f.as_str()) && !told.contains(&(f, p)) && !(matches!(f.as_str(), "import" | "use") && s.answers.is_empty()))
+    let more: Vec<Checked> = facts.iter().filter(|((_, p), _)| !broken.contains(&line(p))).filter(|((f, p), s)| matches!(f.as_str(), "def" | "import" | "runs" | "implements" | "use" | "cycle" | "diff") && facets.contains(f.as_str()) && !told.contains(&(f, p)) && !(matches!(f.as_str(), "import" | "use") && s.answers.is_empty()))
         .filter_map(|((f, p), s)| Some(Checked { expected: Expected { case: cases.iter().find(|c| p.split('/').next() == Some(&c.name))?.name.clone(), facet: f.clone(), place: p.clone(), name: "-".into(), answers: BTreeSet::new() }, outcome: if s.certain && f != "runs" { Outcome::Wrong } else { Outcome::WrongGuess }, said: s.answers.clone() })).collect();
     out.extend(more);
     (cases, out)
