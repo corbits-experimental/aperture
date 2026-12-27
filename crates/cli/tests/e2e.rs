@@ -97,13 +97,14 @@ fn history_follows_renames_and_moves() {
     p.write(&[("src/n.rs", "pub fn grows() {\n}\npub fn stays() {\n}\n")]);
     p.commit("four");
     p.write(&[("src/n.rs", "pub fn grows() {\n    a();\n    b();\n}\npub fn stays() {\n    a();\n}\n")]);
-    std::fs::create_dir_all(p.root().join("src/deep")).unwrap();
-    std::fs::rename(p.root().join("src/m.rs"), p.root().join("src/deep/m.rs")).unwrap();
-    let moved = |k: &[&str]| p.json(&[&["diff", "HEAD", "--only", "moved"], k].concat()).as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
-    assert_eq!(moved(&[]), ["m.rs"]);
-    assert!(moved(&["-k", "function"]).contains(&"gamma".to_string()));
     let grew = |n: u32| p.json(&["-f", "json", "ask", &format!("find functions f where f.lines >= f.lines at \"HEAD\" + {n} show f.name")])["rows"].to_string();
     assert_eq!((grew(2), grew(3)), ("[[\"grows\"]]".into(), "[]".into()));
+    std::fs::create_dir_all(p.root().join("src/deep")).unwrap();
+    std::fs::rename(p.root().join("src/m.rs"), p.root().join("src/deep/m.rs")).unwrap();
+    p.commit("five");
+    let moved = |k: &[&str]| p.json(&[&["diff", "HEAD~1", "--only", "moved"], k].concat()).as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(moved(&[]), ["m.rs"]);
+    assert!(moved(&["-k", "function"]).contains(&"gamma".to_string()));
 }
 
 /// `line, from, to, symbol, definition`
