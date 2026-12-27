@@ -1,4 +1,4 @@
-# d81f436180a459e5
+# 79790b6f17747835
 alias_other_package	call	alias_other_package/a.go:4:20	Open	alias_other_package/b/b.go:3
 alias_other_package	caller	alias_other_package/a.go:4:20	Open	alias_other_package/a.go:4
 alias_other_package	def	alias_other_package/a.go:3:Box	Box	type_alias
@@ -1616,6 +1616,38 @@ interface_implemented	use	interface_implemented/main.go:7:18	b	maybe=interface_i
 interface_implemented	use	interface_implemented/main.go:7:20	Square	interface_implemented/b/b.go:2
 interface_implemented	use	interface_implemented/main.go:7:36	b	maybe=interface_implemented/b/b.go:1
 interface_implemented	use	interface_implemented/main.go:7:38	Circle	interface_implemented/b/b.go:4
+interface_method_like_its_type	call	interface_method_like_its_type/a.go:7:23	word	interface_method_like_its_type/a.go:2
+interface_method_like_its_type	caller	interface_method_like_its_type/a.go:7:23	word	interface_method_like_its_type/a.go:7
+interface_method_like_its_type	def	interface_method_like_its_type/a.go:2:spells	spells	interface
+interface_method_like_its_type	def	interface_method_like_its_type/a.go:2:word	word	function
+interface_method_like_its_type	def	interface_method_like_its_type/a.go:3:word	word	type_alias
+interface_method_like_its_type	def	interface_method_like_its_type/a.go:4:word	word	function
+interface_method_like_its_type	def	interface_method_like_its_type/a.go:5:other	other	type_alias
+interface_method_like_its_type	def	interface_method_like_its_type/a.go:6:word	word	function
+interface_method_like_its_type	def	interface_method_like_its_type/a.go:7:use	use	function
+interface_method_like_its_type	export	interface_method_like_its_type/a.go:2:spells	spells	no
+interface_method_like_its_type	export	interface_method_like_its_type/a.go:3:word	word	no
+interface_method_like_its_type	export	interface_method_like_its_type/a.go:5:other	other	no
+interface_method_like_its_type	export	interface_method_like_its_type/a.go:7:use	use	no
+interface_method_like_its_type	implements	interface_method_like_its_type/a.go:3:word	word	interface_method_like_its_type/a.go:2
+interface_method_like_its_type	public	interface_method_like_its_type/a.go:2:spells	spells	no
+interface_method_like_its_type	public	interface_method_like_its_type/a.go:2:word	word	no
+interface_method_like_its_type	public	interface_method_like_its_type/a.go:3:word	word	no
+interface_method_like_its_type	public	interface_method_like_its_type/a.go:4:word	word	no
+interface_method_like_its_type	public	interface_method_like_its_type/a.go:5:other	other	no
+interface_method_like_its_type	public	interface_method_like_its_type/a.go:6:word	word	no
+interface_method_like_its_type	public	interface_method_like_its_type/a.go:7:use	use	no
+interface_method_like_its_type	runs	interface_method_like_its_type/a.go:2	word	interface_method_like_its_type/a.go:4
+interface_method_like_its_type	unused	interface_method_like_its_type/a.go:3:word	word	no
+interface_method_like_its_type	unused	interface_method_like_its_type/a.go:5:other	other	no
+interface_method_like_its_type	use	interface_method_like_its_type/a.go:4:37	w	local=interface_method_like_its_type/a.go:4
+interface_method_like_its_type	use	interface_method_like_its_type/a.go:4:6	w	local=interface_method_like_its_type/a.go:4
+interface_method_like_its_type	use	interface_method_like_its_type/a.go:4:8	word	interface_method_like_its_type/a.go:3
+interface_method_like_its_type	use	interface_method_like_its_type/a.go:6:6	o	local=interface_method_like_its_type/a.go:6
+interface_method_like_its_type	use	interface_method_like_its_type/a.go:6:8	other	interface_method_like_its_type/a.go:5
+interface_method_like_its_type	use	interface_method_like_its_type/a.go:7:11	spells	interface_method_like_its_type/a.go:2
+interface_method_like_its_type	use	interface_method_like_its_type/a.go:7:21	s	local=interface_method_like_its_type/a.go:7
+interface_method_like_its_type	use	interface_method_like_its_type/a.go:7:9	s	local=interface_method_like_its_type/a.go:7
 interface_not_implemented	call	interface_not_implemented/a.go:11:22	area2	interface_not_implemented/a.go:3
 interface_not_implemented	caller	interface_not_implemented/a.go:11:22	area2	interface_not_implemented/a.go:11
 interface_not_implemented	def	interface_not_implemented/a.go:10:sides2	sides2	function

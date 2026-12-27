@@ -13,7 +13,8 @@ NAME is `load`, `Cart.total` or `src/cart.ts#load`.
 
 | Question | Command |
 |---|---|
-| Who calls it; what does it call | `aperture callers NAME`; `aperture callees NAME`; with `-d 5` also through others, up to 5 steps |
+| Who calls it; what does it call | `aperture callers NAME`; `aperture callees NAME`; with `-d 3` as a tree of up to 3 steps |
+| Everything that reaches it, however many steps away, as a list | `aperture ask 'find functions f where f calls+ "NAME"'` |
 | Every use of it | `aperture refs NAME` |
 | Where is it, what is it | `aperture symbol NAME` |
 | Where is some topic or word | `aperture search "WORDS"` |

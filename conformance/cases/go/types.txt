@@ -253,6 +253,15 @@ func (*all) Read(p []byte) (int, error) { return 0, nil }
 func (*all) gives(x int, y int, z string) (int, error) { return 0, nil }
 type some struct{}
 func (*some) gives(x int, y int, z string) (int, error) { return 0, nil }
+@ interface_method_like_its_type dispatch.interface
+=== a.go
+package a
+type spells interface{ word() []byte }
+type word []byte
+func (w word) word() []byte { return w }
+type other []byte
+func (o other) word() string { return "" }
+func use(s spells) { s.word() }
 @ interface_wider dispatch.interface
 === a.go
 package a

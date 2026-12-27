@@ -54,9 +54,16 @@ fn role(g: &CodeGraph, m: usize) -> Role {
 /// What a function of Go takes and gives back, each as the last name of its
 /// type, for in Go a method only fits if all are the same. None if it cannot
 /// be read from the signature.
+/// What follows the name that a signature declares. A receiver before it can
+/// have the same: `func (w word) word()`.
+fn after<'a>(signature: &'a str, name: &str) -> Option<&'a str> {
+    let part = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let whole = || signature.match_indices(name).map(|(i, _)| (&signature[..i], &signature[i + name.len()..])).filter(|(a, b)| !a.ends_with(part) && !b.starts_with(part)).map(|x| x.1);
+    whole().find(|r| r.trim_start().starts_with(['(', '[', '<'])).or_else(|| whole().next()).or_else(|| Some(&signature[signature.find(name)? + name.len()..]))
+}
 fn types_of(signature: &str, name: &str) -> Option<(Vec<String>, Vec<String>)> {
     if signature.contains(['…', '`', '/']) { return None; }
-    let list = signature[signature.find(name)? + name.len()..].trim_start();
+    let list = after(signature, name)?.trim_start();
     let list = list.strip_prefix('(')?;
     let mut open = 1;
     let end = list.char_indices().find(|(_, c)| { match c { '(' => open += 1, ')' => open -= 1, _ => {} } open == 0 })?.0;
@@ -94,7 +101,7 @@ fn types_of(signature: &str, name: &str) -> Option<(Vec<String>, Vec<String>)> {
 fn gives_same(a: &str, m: &str, b: &str, n: &str) -> bool {
     const BASIC: &[&str] = &["bool", "error", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "float32", "float64", "complex64", "complex128"];
     let all = |s: &str, name: &str| -> Option<Vec<String>> {
-        let list = &s[s.find(name)? + name.len()..];
+        let list = after(s, name)?;
         let list = &list[list.find('(')?..];
         let mut open = 0;
         let end = list.char_indices().find(|(_, c)| { match c { '(' => open += 1, ')' => open -= 1, _ => {} } open == 0 })?.0;
@@ -110,7 +117,7 @@ fn gives_same(a: &str, m: &str, b: &str, n: &str) -> bool {
 }
 /// How many parameters a signature lists after the name, if it has a list.
 fn arity(signature: &str, name: &str) -> Option<usize> {
-    let rest = &signature[signature.find(name)? + name.len()..];
+    let rest = after(signature, name)?;
     let list = &rest[rest.find('(')?..];
     let (mut deep, mut commas, mut any, mut before) = (0i32, 0, false, ' ');
     for c in list.chars() {
@@ -288,16 +295,18 @@ impl Dispatch {
             (*i, (objects, like))
         }).collect();
         // What an interface takes over from outside is not known.
+        // `type List[T any]` has type parameters, `type Bytes []byte` has none.
+        let generic = |i: usize| { let n = g.at(i); n.signature().split_once(n.name()).is_some_and(|x| x.1.starts_with('[')) };
         let whole = |i: usize| {
             let n = g.at(i);
             let embeds = n.attrs().split_once("\"embeds\":").map_or(0, |x| x.1.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or(0));
-            go(i) && !n.signature().contains('[') && t.ups.get(&i).map_or(0, |v| v.len()) >= embeds
+            go(i) && !generic(i) && t.ups.get(&i).map_or(0, |v| v.len()) >= embeds
         };
         let mut fitting: Vec<(u32, u32, bool)> = found.par_iter().flat_map_iter(|(i, (_, like))| {
             let ups = |i: usize| { let mut v = vec![i]; let mut n = 0; while n < v.len() { for u in t.ups.get(&v[n]).into_iter().flatten() { if !v.contains(u) { v.push(*u); } } n += 1; } v };
             let firm = ups(*i).into_iter().all(whole);
             let want = &asked[i];
-            like.iter().map(move |(k, has)| (*k as u32, *i as u32, firm && !g.at(*k).signature().contains('[') && want.iter().all(|m| has.iter().flatten().any(|h| same(*h, *m) && equal(*m, *h) == Some(true))))).collect::<Vec<_>>()
+            like.iter().map(move |(k, has)| (*k as u32, *i as u32, firm && !generic(*k) && want.iter().all(|m| has.iter().flatten().any(|h| same(*h, *m) && equal(*m, *h) == Some(true))))).collect::<Vec<_>>()
         }).collect();
         fitting.sort_unstable();
         let mut objects: Vec<(usize, usize)> = vec![];

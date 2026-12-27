@@ -224,7 +224,7 @@ impl Service {
                 if let Shape::Tree { root } = &r.shape && !root.children.is_empty() && !cut { r.notes.push(format!("{}: {}.", if d == Direction::In { "Direct callers" } else { "Called directly" }, root.children.len())); }
                 if cut { r = r.note("Cut at the limit; raise `limit` for more."); }
                 // Who sees no more takes this for all.
-                if open > 0 { r = r.note(format!("{open} of these {}, not shown: `depth` (`-d`), now {n}, is how many steps away they may be.", match (d == Direction::In, open) { (true, 1) => "has callers itself", (true, _) => "have callers themselves", (_, 1) => "calls others", _ => "call others" })); }
+                if open > 0 { r = r.note(format!("{open} of these {}, not shown: `depth` (`-d`), now {n}, is how many steps away they may be.{}", match (d == Direction::In, open) { (true, 1) => "has callers itself", (true, _) => "have callers themselves", (_, 1) => "calls others", _ => "call others" }, if d == Direction::In { format!(" All of them as a list, however many steps away: ask 'find functions f where f calls+ \"{t}\"'") } else { format!(" All of them as a list, however many steps away: ask 'find functions f where \"{t}\" calls+ f'") })); }
                 Ok(Out::One(js(r)?))
             }
             "deps" => { let (t, on, d, n, m) = (a.need("target")?, a.opt::<String>("on")?, dir(a.opt("direction")?, Direction::Out)?, a.opt("depth")?.unwrap_or(1), a.opt::<String>("mechanism")?);

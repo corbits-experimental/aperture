@@ -153,14 +153,18 @@ if old:
         for d, v in by.items():
             hard = {i for i, x, y in v if not y}
             if 5 <= len(hard) <= 25 and all(x == y for _, x, y in v): ask('untested', f'Which functions and methods in {d}/ have changed since `{rev}`, but are reached by no code in test files, not even through other functions? Only those that were in the same file under the same name before.', map(now.show, hard), FUN)
-# Files that change together, with a clear edge between the last that counts and the next.
-last = git('log', '--no-merges', '-1500', '--name-only', '--format=%x01').split('\x01')[1:]
-sets = [{x for x in c.split('\n') if x} for c in last]; often = collections.Counter(x for c in sets for x in c)
-alive = set(git('ls-files').split('\n'))
+# Files that change together since a day, with a clear edge between the last
+# that counts and the next, whichever of its two dates a commit goes by.
+days = git('log', '--no-merges', '-1500', '--format=%as').split(); day = days[-1]
+def together(how):
+    c = [x.split('\n') for x in git('log', '--no-merges', '--name-only', f'--format=%x01%{how}s').split('\x01')[1:]]
+    return [{x for x in v[1:] if x} for v in c if v[0] >= day]
+logs = [together(how) for how in 'ac']; often = collections.Counter(x for c in logs[0] for x in c); alive = set(git('ls-files').split('\n'))
 for f, n in often.items():
     if n < 15 or f not in alive or not here(f) or not re.search(r'\.(go|tsx?|jsx?)$', f): continue
-    with_ = collections.Counter(x for c in sets if f in c for x in c if x != f and x in alive); top = with_.most_common(6)
-    if len(top) == 6 and top[4][1] > top[5][1] and top[4][1] >= 4: ask('together', f'Which 5 other files that still exist changed most often in the same commit as {f}, in the last 1500 commits that are not merges?', [x for x, _ in top[:5]], 'path/to/file')
+    if git('log', '--follow', '--diff-filter=R', f'--since={day}', '--format=%h', '--', f).strip(): continue
+    tops = [collections.Counter(x for c in sets if f in c for x in c if x != f and x in alive).most_common(6) for sets in logs]
+    if all(len(t) == 6 and t[4][1] >= t[5][1] + 2 for t in tops) and {x for x, _ in tops[0][:5]} == {x for x, _ in tops[1][:5]}: ask('together', f'Which 5 other files that still exist changed most often in the same commit as {f} since {day}? Merges do not count.', [x for x, _ in tops[0][:5]], 'path/to/file')
 rank = lambda q: hashlib.sha256((o.seed + q['ask']).encode()).hexdigest()
 for kind, v in out.items():
     seen, n = set(), 0

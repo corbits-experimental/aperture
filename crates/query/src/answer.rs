@@ -98,6 +98,25 @@ fn read_as_names(q: &Checked, w: &dyn World) -> Result<Vec<String>> {
     Ok(out)
 }
 
+/// A bare name can be that of several definitions. All of them are meant, which
+/// is easily taken for an answer about one.
+fn several(q: &Checked, w: &dyn World) -> Result<Vec<String>> {
+    let mut out: Vec<String> = vec![];
+    for n in q.named.iter().filter(|n| !n.path && n.of.is_none() && n.within.is_none() && !n.text.contains(['*', '#'])) {
+        // Functions and types first: a field of the same name seldom matters.
+        let kind = |k: &str| Set::from("things", vec![(1, Test::Is(Val::text(k)))], 0);
+        let main = n.set.clone().and(kind("function").or(kind("type")));
+        let mut all: Vec<String> = fast::run(&Plan::find(main), w.db())?.rows.iter().filter_map(|(r, _)| { let t = w.thing(*r.first()?); Some(format!("{}#{}", t.place.rsplit_once(':')?.0, t.label)) }).collect();
+        all.sort_unstable();
+        all.dedup();
+        if all.len() < 2 { continue; }
+        let says = format!("\"{}\" is the name of {} definitions, and all of them count here: {}{}. For only one of them write it as in this list.", n.text, all.len(), all.iter().take(4).map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(", "), if all.len() > 4 { ", …" } else { "" });
+        if !out.contains(&says) { out.push(says); }
+    }
+    Ok(out)
+}
+fn remarks(q: &Checked, w: &dyn World) -> Result<Vec<String>> { let mut n = several(q, w)?; n.extend(read_as_names(q, w)?); n.extend(w.notes()); Ok(n) }
+
 /// How a value that nobody knows is shown.
 const UNKNOWN: &str = "unknown";
 fn number(v: &Value) -> f64 { v.as_f64().or_else(|| v.as_array().and_then(|a| a.first()?.as_f64())).unwrap_or(f64::MIN) }
@@ -158,13 +177,13 @@ pub fn answer(q: &Checked, w: &dyn World, then: Option<&Keys>, near: Option<&Key
             things: q.items.iter().zip(r).map(|((n, _), i)| (n.clone(), w.thing(*i))).collect(),
             trail: match paths.as_mut() { Some(p) => p.to(*r.last().unwrap())?.into_iter().map(|(i, s)| (w.thing(i), s)).filter(|t| !t.0.label.is_empty()).collect(), None => vec![] },
         })).collect::<Result<_>>()? };
-        return Ok(Table { columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: v, sure, more, guesses: left, steps: got.steps, notes: { let mut n = read_as_names(q, w)?; n.extend(w.notes()); n }, found, since: None });
+        return Ok(Table { columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: v, sure, more, guesses: left, steps: got.steps, notes: remarks(q, w)?, found, since: None });
     } else { (groups(q, w, &rows, &mut paths)?, q.sort.iter().map(|s| s.1).collect()) };
     out.sort_by(|a, b| by(&a.2, &b.2, &sort));
     let more = out.len().saturating_sub(limit);
     out.truncate(limit);
     let sure = out.iter().map(|r| Sure::of(r.1)).collect();
-    Ok(Table { columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: out.into_iter().map(|r| r.0).collect(), sure, more, guesses: 0, steps: got.steps, notes: { let mut n = read_as_names(q, w)?; n.extend(w.notes()); n }, found: vec![], since: None })
+    Ok(Table { columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: out.into_iter().map(|r| r.0).collect(), sure, more, guesses: 0, steps: got.steps, notes: remarks(q, w)?, found: vec![], since: None })
 }
 fn by(a: &[Value], b: &[Value], down: &[bool]) -> Ordering { a.iter().zip(b).zip(down).map(|((a, b), d)| match (a.as_str() == Some(UNKNOWN), b.as_str() == Some(UNKNOWN)) { (true, false) => Ordering::Greater, (false, true) => Ordering::Less, _ => if *d { compare(b, a) } else { compare(a, b) } }).find(|o| o.is_ne()).unwrap_or(Ordering::Equal) }
 

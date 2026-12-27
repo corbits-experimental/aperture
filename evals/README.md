@@ -43,3 +43,20 @@ Queries that agents wrote and Aperture refused are in
   compiler, `go doc`, Python itself or rustdoc.
 - `speed.py PROJECT BINARY…`: instructions, time and peak memory of builds on
   the same questions. `!!` marks an answer that differs from the first build's.
+- `whole/`: questions that one search or one file cannot answer: everything that
+  reaches a function, the tests that run it, what fits an interface, exports
+  that nothing uses, circles of imports, what a version removed, moved or let
+  grow. No answer is written by hand or judged by a model. `facts.go` and
+  `facts.cjs` print what Go's type checker and the TypeScript compiler know of a
+  project, for two versions of it. `questions.py` derives questions and answers
+  from that and from Git, and keeps a question only if every fair way to read it
+  has the same answer. `run.py` asks Claude Code sessions with Aperture and
+  without, and compares the lists. Any project of these languages will do, and
+  its packages need not be installed. The kinds were tuned on hugo and eslint;
+  prometheus and supabase are held out, so look at their totals only.
+
+      go run evals/whole/facts.go HUGO > now.json
+      go run evals/whole/facts.go HUGO_AT_V0.150.0 > old.json
+      python3 evals/whole/questions.py HUGO now.json old.json v0.150.0 --lang go > hugo.jsonl
+      python3 evals/whole/run.py hugo.jsonl --project HUGO --bin target/release/aperture \
+        --skill skills/aperture/SKILL.md --model haiku --print

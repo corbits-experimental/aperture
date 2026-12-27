@@ -118,6 +118,17 @@ export function go() { render(); draw(); fs.open('x') }
     let got = calls(&[("Cargo.toml", "[package]\nname = \"p\"\n[dependencies]\nserde_json = \"1\"\n"), ("src/lib.rs", "pub struct Door;\nimpl Door { pub fn from_str(_: &str) {} }\nfn go() { let _ = serde_json::from_str(\"1\"); }\n")]);
     has(&got, &[], &["go > Door.from_str"]);
 }
+/// An answer about several definitions of one name says so.
+#[test]
+fn one_name_of_several() {
+    let (_d, a) = project(&[("a.ts", "export function load() {}\nexport function one() { load() }\n"), ("b.ts", "export function load() {}\nexport function two() { load() }\nexport class Box { one = 1 }\n")]);
+    let notes = |q: &str| serde_json::to_value(a.analyze("ask", serde_json::json!({ "query": q }).as_object().unwrap()).unwrap()).unwrap()["notes"].to_string();
+    let n = notes("find functions f where f calls \"load\"");
+    assert!(n.contains("2 definitions") && n.contains("a.ts#load") && n.contains("b.ts#load"), "{n}");
+    assert!(!notes("find functions f where f calls \"a.ts#load\"").contains("definitions"));
+    // A field has the name too, but nobody asks for the callers of one.
+    assert!(!notes("find functions f where \"one\" calls f").contains("definitions"));
+}
 /// Certain rows are not hidden behind those that only have a name in common.
 #[test]
 fn few_guesses() {

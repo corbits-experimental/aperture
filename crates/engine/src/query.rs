@@ -160,6 +160,7 @@ impl Engine {
         if p.start.is_some() && self.has_file(&p.path) {
             return self.goto(&p.path, p.start.unwrap(), p.column)?.into_iter().next().ok_or_else(|| Error::not_found(format!("symbol at {s}")));
         }
+        if self.has_file(s) { return Err(Error::invalid(format!("`{s}` is a file, and this takes one definition, such as `{s}#NAME`; `outline {s}` lists what is in the file"))); }
         let name = s.rsplit(['.', ':']).next().unwrap_or(s);
         let want = s.replace("::", ".");
         let v = self.nodes(&NodeQuery { kind: Some(NodeKind::Symbol), name: Some(name.into()), ..Default::default() })?;
