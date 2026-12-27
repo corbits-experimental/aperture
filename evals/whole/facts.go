@@ -1,6 +1,6 @@
 // What Go's own type checker knows of a project: facts.go ROOT. Prints JSON:
 // `defs` [file, line, end, name, kind, exported, test, built here], `calls` and `uses`
-// [def, def] by their place in `defs`, `dispatch` the calls that an interface
+// [def, def] by their place in `defs`, or [-1, def, file] outside of all, `dispatch` the calls that an interface
 // lets happen, `unknown` the names of members that it cannot tell, `implements` [type, interface], `imports` [file, directory].
 // What is imported from outside need not be there. ROOT is only read.
 package main
@@ -258,6 +258,7 @@ func main() {
 	// Members of a value whose type comes from a package that is not here, by
 	// name: what they are is not known.
 	unknowns := map[string]bool{}
+	loose := map[[2]any]bool{}
 	for i, info := range infos {
 		for _, f := range checked[i] {
 			for _, d := range f.Decls {
@@ -300,7 +301,8 @@ func main() {
 								if from < 0 {
 									// Used where the file itself runs.
 									r, _ := rel(f.Pos())
-									_ = r
+									loose[[2]any{to, r}] = true
+									return true
 								}
 								uses[[2]int{from, to}] = true
 								if called[x] && defs[to].kind != "type" && defs[to].kind != "interface" {
@@ -397,9 +399,16 @@ func main() {
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	all := [][]any{}
+	for _, u := range list(uses) {
+		all = append(all, []any{u[0], u[1]})
+	}
+	for u := range loose {
+		all = append(all, []any{-1, u[0], u[1]})
+	}
 	rows := [][]any{}
 	for _, d := range defs {
 		rows = append(rows, []any{d.file, d.line, d.end, d.name, d.kind, d.exported, d.test, d.here})
 	}
-	json.NewEncoder(os.Stdout).Encode(map[string]any{"defs": rows, "calls": list(calls), "uses": list(uses), "dispatch": dispatch, "unknown": names, "implements": implements, "imports": imports})
+	json.NewEncoder(os.Stdout).Encode(map[string]any{"defs": rows, "calls": list(calls), "uses": all, "dispatch": dispatch, "unknown": names, "implements": implements, "imports": imports})
 }

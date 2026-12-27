@@ -49,17 +49,21 @@ impl Tests {
         };
         Ok(Tests { yes: set(&c.paths)?, no: set(&c.except)?, languages })
     }
-    /// By the project's own word, else by the usual naming of any language.
+    /// By the project's own word, else by the directory or what the language
+    /// says of the name.
     pub fn file(&self, path: &str) -> bool {
         if self.no.as_ref().is_some_and(|g| g.is_match(path)) { return false; }
-        self.yes.as_ref().is_some_and(|g| g.is_match(path)) || is_test(path)
+        self.yes.as_ref().is_some_and(|g| g.is_match(path)) || {
+            let (dirs, name) = path.rsplit_once('/').unwrap_or(("", path));
+            dirs.split('/').any(|s| matches!(s, "test" | "tests" | "__tests__" | "testdata" | "spec" | "e2e"))
+                || self.languages.iter().find(|l| l.matches(path)).map_or_else(|| usual_test_file(name), |l| l.is_test_file(name))
+        }
     }
     /// A test, or code that only tests use, also when it stands beside the code.
     pub fn symbol(&self, n: &Node<'_>) -> bool { self.file(n.path()) || self.languages.iter().any(|l| l.id() == n.lang() && l.is_test(n)) }
 }
-/// Is this a file of tests, by the usual naming of any language?
-fn is_test(path: &str) -> bool {
-    let f = path.rsplit('/').next().unwrap_or(path);
-    let stem = f.split('.').next().unwrap_or(f);
-    path.split('/').any(|s| matches!(s, "test" | "tests" | "__tests__" | "testdata" | "spec" | "e2e")) || f.contains(".test.") || f.contains(".spec.") || stem.ends_with("_test") || stem.ends_with("_tests") || stem.starts_with("test_") || stem == "tests" || stem == "conftest"
+/// Is this the name of a file of tests, as they are usually called?
+pub(crate) fn usual_test_file(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name);
+    matches!(name, "test" | "tests" | "spec" | "e2e") || name.contains(".test.") || name.contains(".spec.") || stem.ends_with("_test") || stem.ends_with("_tests") || stem.starts_with("test_") || stem == "tests" || stem == "conftest"
 }

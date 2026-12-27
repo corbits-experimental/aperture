@@ -111,6 +111,15 @@ import (
 	"pool/CASE"
 )
 func TestGreet(t *testing.T) { a.Greet() }
+@ test_file_by_name modules.test_files
+=== test_helpers.go
+package a
+func diffLists() {}
+func Diff() { diffLists() }
+=== test_helpers_test.go
+package a
+import "testing"
+func TestDiff(t *testing.T) { Diff() }
 @ build_tags modules.conditional
 === a_windows.go
 package main

@@ -96,7 +96,7 @@ Run `aperture analyze NAME`:
 | What in a directory reaches `query`, untested | `find functions f where f in "src/api" and f calls+ "query" and not tests calls+ f` |
 | What has many callers | `find functions f where count(functions g where g calls f) >= 10` |
 | Types of an interface that nothing uses | `find types t where t implements "Store" and nothing uses t` |
-| What nothing in another file calls | `find functions f where not (functions g where g.file != f.file) calls f` |
+| What nothing in another file uses, neither in functions nor outside them | `find functions f where not (anything a where a.file != f.file) uses f` |
 | Places in the code, by an example of it | ``find `parseInt($$$)` x where x in "src" and not x in tries`` |
 | Comments that say something | `find comments c where c.text like "*HACK*"` |
 | What has grown by 25 lines or more since a branch | `find functions f where f.lines >= f.lines at "main" + 25 show f, f.lines at "main", f.lines` |

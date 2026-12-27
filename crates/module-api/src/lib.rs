@@ -110,6 +110,9 @@ pub trait LanguageModule: Send + Sync {
     }
     /// Is this symbol a test, or part of one, although its file is not?
     fn is_test(&self, _n: &Node<'_>) -> bool { false }
+    /// By the name of a file of this language, without its directories: does
+    /// it have tests? Whoever does not define it follows what is usual.
+    fn is_test_file(&self, name: &str) -> bool { signal::usual_test_file(name) }
     /// The file extension that selects the grammar for a language of this
     /// name; one module may know several, such as `typescript` and `tsx`.
     fn extension(&self, name: &str) -> Option<&'static str>;

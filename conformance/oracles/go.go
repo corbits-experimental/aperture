@@ -121,6 +121,12 @@ func read(dir string, under []string) {
 		if len(p.TestGoFiles) > 0 { say2 := append(append([]string{}, p.GoFiles...), p.TestGoFiles...); one(p.ImportPath, say2, p.Dir) }
 		if len(p.XTestGoFiles) > 0 { one(p.ImportPath+"_test", p.XTestGoFiles, p.Dir) }
 	}
+	for _, p := range order {
+		if p.Standard { continue }
+		for i, names := range [][]string{p.GoFiles, p.TestGoFiles, p.XTestGoFiles} {
+			for _, n := range names { r := rel(filepath.Join(p.Dir, n)); put(r, "test", r, "-", []string{"no", "yes", "yes"}[i]) }
+		}
+	}
 	runs(named)
 }
 

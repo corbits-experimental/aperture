@@ -13,6 +13,7 @@ impl LanguageModule for Go {
     fn id(&self) -> &'static str { "go" }
     fn version(&self) -> u32 { 11 }
     fn extension(&self, name: &str) -> Option<&'static str> { (name == "go").then_some("go") }
+    fn is_test_file(&self, name: &str) -> bool { name.ends_with("_test.go") }
     fn matches(&self, path: &str) -> bool { path.ends_with(".go") }
     fn config_files(&self) -> &[&'static str] { &["go.mod"] }
     fn parse(&self, _: &str, src: &str) -> Option<Tree> { kit::parse(&tree_sitter_go::LANGUAGE.into(), src) }

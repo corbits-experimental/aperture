@@ -49,6 +49,7 @@ def body(facts, i, rev): d = facts.defs[i]; return '\n'.join(text(rev, d[FILE])[
 here = lambda p: p.startswith(o.within) if o.within else True
 folder = lambda p: p.rsplit('/', 1)[0] if '/' in p else '.'
 FUN = 'path/to/file#name for a function and path/to/file#Type.name for a method'
+ONLY = 'path/to/file#name'
 out = G(list)
 def ask(kind, q, answer, form):
     answer = sorted(set(answer)); out[kind].append(dict(kind=kind, ask=f'{q} Give every one, as {form}.', answer=answer))
@@ -65,7 +66,7 @@ for i in now.fn:
         ask('impact', f'I want to change what `{d[NAME]}` in {d[FILE]} returns. Which functions and methods call it, directly or through any number of others? Leave out code in test files.', map(now.show, plain), FUN)
     tests = {x for x in r if defs[x][TEST] and re.match('Test[A-Z_]', defs[x][NAME])}
     if o.lang == 'go' and 5 <= len(tests) <= 25 and len(tests - now.calls[i]) >= 4 and len({defs[x][FILE] for x in tests}) >= 2:
-        ask('tests', f'Which `Test…` functions run `{d[NAME]}` in {d[FILE]}, directly or through any number of other functions?', map(now.show, tests), FUN)
+        ask('tests', f'Which `Test…` functions run `{d[NAME]}` in {d[FILE]}, directly or through any number of other functions?', map(now.show, tests), ONLY)
 # What fits an interface.
 fits = G(set)
 for t, i in now.implements:
@@ -84,7 +85,7 @@ for i in now.fn:
 for d, v in idle.items():
     named = [i for i in v if len(re.findall(r'\b%s\b' % re.escape(defs[i][NAME]), '\n'.join(text('HEAD', defs[i][FILE])))) == 1]
     if 4 <= len(v) <= 20 and not any(x[FILE].startswith(d + '/') and '/' not in x[FILE][len(d) + 1:] and not x[7] for x in defs if o.lang == 'go') and (o.lang == 'go' or len(named) == len(v)):
-        ask('unused', f'Which exported functions (not methods) that are defined in {d}/{" itself, not in its subdirectories," if o.lang == "go" else " or below"} does no code outside of test files use, not even in their own file?', map(now.show, v), FUN)
+        ask('unused', f'Which exported functions (not methods) that are defined in {d}/{" itself, not in its subdirectories," if o.lang == "go" else " or below"} does no code outside of test files use, not even in their own file?', map(now.show, v), ONLY)
 # Files: who comes to load one, and circles.
 if o.lang == 'ts':
     for only in (True, False):
@@ -117,7 +118,7 @@ for t, v in now.uses.items():
         if x != y and not defs[f][TEST] and here(x) and here(y): cross[x, y].add(t)
 for (x, y), v in cross.items():
     if 6 <= len(v) <= 25 and not any(z in now.loose for z in v) and len({defs[z][FILE] for z in v}) >= 2 and not v & now.inner:
-        ask('between', f'Which functions (not methods) that are defined in {y}/ does code in {x}/ use? Look at these two directories themselves, not at their subdirectories, and leave out test files.', map(now.show, v), FUN)
+        ask('between', f'Which functions (not methods) that are defined in {y}/ does code in {x}/ use? Look at these two directories themselves, not at their subdirectories, and leave out test files.', map(now.show, v), ONLY)
 if old:
     key = lambda f, i: (f.defs[i][FILE], f.defs[i][NAME])
     one = lambda f: {k: v[0] for k, v in group(f).items() if len(v) == 1}
@@ -135,7 +136,7 @@ if old:
     # A compiler of Go says nothing about files that are not of its build.
     some = {f.defs[i][FILE].split('/')[0] for f in (old, now) for i in f.inner if not f.defs[i][TEST]} if o.lang == 'go' else set()
     for d, v in gone.items():
-        if 5 <= len(v) <= 30 and d not in some: ask('removed', f'Which exported functions (not methods) did directories in {d}/ have at `{rev}`, that the same directory no longer has in any of its files? Leave out test files.', map(old.show, v), FUN + ', where it was then')
+        if 5 <= len(v) <= 30 and d not in some: ask('removed', f'Which exported functions (not methods) did directories in {d}/ have at `{rev}`, that the same directory no longer has in any of its files? Leave out test files.', map(old.show, v), ONLY + ', where it was then')
     # Moved as it was.
     where = lambda t: (lambda g: [g[k[1]].append(k[0]) for k in t] and g)(G(list))
     a, b = where(A), where(B); moved = G(set)
@@ -145,7 +146,7 @@ if old:
     for least in (25, 40, 60, 90, 130):
         v = {B[k] for k in A.keys() & B.keys() if (now.defs[B[k]][END] - now.defs[B[k]][LINE]) - (old.defs[A[k]][END] - old.defs[A[k]][LINE]) >= least}
         if 5 <= len(v) <= 25: ask('grown', f'Which functions and methods{" in " + o.within if o.within else ""} have at least {least} lines more now than at `{rev}`, from the line of the name to the closing brace, and are still in the same file under the same name? Leave out test files.' + (' Count named functions that stand in no other function, and methods of classes, but no constructors, accessors, `#private` methods or functions in object literals.' if o.lang != 'go' else ''), map(now.show, v), FUN); break
-    if 4 <= len(moved['']) <= 60: ask('moved', f'Which functions (not methods) with at least 4 lines{" in " + o.within if o.within else ""} are in another file now than at `{rev}`, under the same name and without any change to their text? Leave out test files.', map(now.show, moved['']), FUN + ', where it is now')
+    if 4 <= len(moved['']) <= 60: ask('moved', f'Which functions (not methods) with at least 4 lines{" in " + o.within if o.within else ""} are in another file now than at `{rev}`, under the same name and without any change to their text? Leave out test files.', map(now.show, moved['']), ONLY + ', where it is now')
     # Changed, and no test comes there.
     changed = {B[k] for k in A.keys() & B.keys() if body(old, A[k], rev) != body(now, B[k], 'HEAD')}
     if o.lang == 'go':

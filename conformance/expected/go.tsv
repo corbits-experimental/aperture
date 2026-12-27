@@ -1,4 +1,4 @@
-# af4fd288cdd870b6
+# 20fd99c518fe0875
 alias_other_package	call	alias_other_package/a.go:4:20	Open	alias_other_package/b/b.go:3
 alias_other_package	caller	alias_other_package/a.go:4:20	Open	alias_other_package/a.go:4
 alias_other_package	def	alias_other_package/a.go:3:Box	Box	type_alias
@@ -13,6 +13,8 @@ alias_other_package	public	alias_other_package/a.go:3:Box	Box	yes
 alias_other_package	public	alias_other_package/a.go:4:use	use	no
 alias_other_package	public	alias_other_package/b/b.go:2:Box	Box	yes
 alias_other_package	public	alias_other_package/b/b.go:3:Open	Open	yes
+alias_other_package	test	alias_other_package/a.go	-	no
+alias_other_package	test	alias_other_package/b/b.go	-	no
 alias_other_package	unused	alias_other_package/a.go:3:Box	Box	no
 alias_other_package	unused	alias_other_package/b/b.go:2:Box	Box	no
 alias_other_package	use	alias_other_package/a.go:3:11	b	maybe=alias_other_package/b/b.go:1
@@ -34,6 +36,7 @@ alias_type	public	alias_type/a.go:2:box	box	no
 alias_type	public	alias_type/a.go:3:open	open	no
 alias_type	public	alias_type/a.go:4:crate	crate	no
 alias_type	public	alias_type/a.go:5:use	use	no
+alias_type	test	alias_type/a.go	-	no
 alias_type	unused	alias_type/a.go:2:box	box	no
 alias_type	unused	alias_type/a.go:4:crate	crate	no
 alias_type	use	alias_type/a.go:3:6	box	alias_type/a.go:2
@@ -71,6 +74,7 @@ all_kinds	public	all_kinds/a.go:7:h	h	no
 all_kinds	public	all_kinds/a.go:8:i	i	no
 all_kinds	public	all_kinds/a.go:9:j	j	no
 all_kinds	public	all_kinds/a.go:9:k	k	no
+all_kinds	test	all_kinds/a.go	-	no
 all_kinds	unused	all_kinds/a.go:2:a	a	yes
 all_kinds	unused	all_kinds/a.go:6:g	g	yes
 all_kinds	unused	all_kinds/a.go:7:h	h	yes
@@ -84,6 +88,7 @@ anonymous_struct	export	anonymous_struct/a.go:3:x	x	no
 anonymous_struct	public	anonymous_struct/a.go:2:id	id	no
 anonymous_struct	public	anonymous_struct/a.go:2:r	r	no
 anonymous_struct	public	anonymous_struct/a.go:3:x	x	no
+anonymous_struct	test	anonymous_struct/a.go	-	no
 anonymous_struct	unused	anonymous_struct/a.go:3:x	x	yes
 anonymous_struct	use	anonymous_struct/a.go:2:25	id	anonymous_struct/a.go:2
 anonymous_struct	use	anonymous_struct/a.go:3:10	id	anonymous_struct/a.go:2
@@ -98,6 +103,7 @@ append_result	export	append_result/a.go:4:use	use	no
 append_result	public	append_result/a.go:2:box	box	no
 append_result	public	append_result/a.go:3:open	open	no
 append_result	public	append_result/a.go:4:use	use	no
+append_result	test	append_result/a.go	-	no
 append_result	unused	append_result/a.go:2:box	box	no
 append_result	use	append_result/a.go:3:6	box	append_result/a.go:2
 append_result	use	append_result/a.go:4:15	box	append_result/a.go:2
@@ -119,6 +125,7 @@ assertion	export	assertion/a.go:4:use	use	no
 assertion	public	assertion/a.go:2:box	box	no
 assertion	public	assertion/a.go:3:open	open	no
 assertion	public	assertion/a.go:4:use	use	no
+assertion	test	assertion/a.go	-	no
 assertion	unused	assertion/a.go:2:box	box	no
 assertion	use	assertion/a.go:3:6	box	assertion/a.go:2
 assertion	use	assertion/a.go:4:18	x	local=assertion/a.go:4
@@ -147,6 +154,7 @@ broken_call	export	broken_call/a.go:8:after	after	no
 broken_call	public	broken_call/a.go:2:greet	greet	no
 broken_call	public	broken_call/a.go:3:one	one	no
 broken_call	public	broken_call/a.go:8:after	after	no
+broken_call	test	broken_call/a.go	-	no
 broken_call	unused	broken_call/a.go:2:greet	greet	no
 broken_call	unused	broken_call/a.go:3:one	one	no
 broken_call	unused	broken_call/a.go:8:after	after	yes
@@ -164,6 +172,7 @@ broken_function_begun	export	broken_function_begun/a.go:5:last	last	no
 broken_function_begun	public	broken_function_begun/a.go:2:greet	greet	no
 broken_function_begun	public	broken_function_begun/a.go:4:after	after	no
 broken_function_begun	public	broken_function_begun/a.go:5:last	last	no
+broken_function_begun	test	broken_function_begun/a.go	-	no
 broken_function_begun	unused	broken_function_begun/a.go:2:greet	greet	no
 broken_function_begun	unused	broken_function_begun/a.go:4:after	after	no
 broken_function_begun	unused	broken_function_begun/a.go:5:last	last	yes
@@ -176,6 +185,8 @@ broken_import	export	broken_import/b/b.go:2:Greet	Greet	yes
 broken_import	import	broken_import/a.go:3	pool/broken_import/b	broken_import/b/
 broken_import	public	broken_import/a.go:4:one	one	no
 broken_import	public	broken_import/b/b.go:2:Greet	Greet	yes
+broken_import	test	broken_import/a.go	-	no
+broken_import	test	broken_import/b/b.go	-	no
 broken_import	unused	broken_import/a.go:4:one	one	yes
 broken_import	unused	broken_import/b/b.go:2:Greet	Greet	no
 broken_import	use	broken_import/a.go:4:13	b	maybe=broken_import/b/b.go:1
@@ -202,6 +213,7 @@ broken_member	public	broken_member/a.go:2:cup	cup	no
 broken_member	public	broken_member/a.go:3:open	open	no
 broken_member	public	broken_member/a.go:4:shut	shut	no
 broken_member	public	broken_member/a.go:5:one	one	no
+broken_member	test	broken_member/a.go	-	no
 broken_member	unused	broken_member/a.go:2:cup	cup	no
 broken_member	unused	broken_member/a.go:5:one	one	no
 broken_member	use	broken_member/a.go:10:11	c	local=broken_member/a.go:10
@@ -231,6 +243,7 @@ broken_merge	export	broken_merge/a.go:3:one	one	no
 broken_merge	public	broken_merge/a.go:10:after	after	no
 broken_merge	public	broken_merge/a.go:2:greet	greet	no
 broken_merge	public	broken_merge/a.go:3:one	one	no
+broken_merge	test	broken_merge/a.go	-	no
 broken_merge	unused	broken_merge/a.go:10:after	after	yes
 broken_merge	unused	broken_merge/a.go:2:greet	greet	no
 broken_merge	unused	broken_merge/a.go:3:one	one	no
@@ -251,6 +264,7 @@ broken_statement	export	broken_statement/a.go:8:after	after	no
 broken_statement	public	broken_statement/a.go:2:greet	greet	no
 broken_statement	public	broken_statement/a.go:3:one	one	no
 broken_statement	public	broken_statement/a.go:8:after	after	no
+broken_statement	test	broken_statement/a.go	-	no
 broken_statement	unused	broken_statement/a.go:2:greet	greet	no
 broken_statement	unused	broken_statement/a.go:3:one	one	no
 broken_statement	unused	broken_statement/a.go:8:after	after	yes
@@ -265,6 +279,9 @@ build_comment	export	build_comment/main.go:2:main	main	no
 build_comment	public	build_comment/a.go:3:system	system	no
 build_comment	public	build_comment/b.go:3:system	system	no
 build_comment	public	build_comment/main.go:2:main	main	no
+build_comment	test	build_comment/a.go	-	no
+build_comment	test	build_comment/b.go	-	no
+build_comment	test	build_comment/main.go	-	no
 build_comment	unused	build_comment/a.go:3:system	system	no
 build_comment	unused	build_comment/b.go:3:system	system	no
 build_tags	call	build_tags/main.go:2:14	system	build_tags/a_darwin.go:2 build_tags/a_linux.go:2 build_tags/a_windows.go:2
@@ -281,6 +298,10 @@ build_tags	public	build_tags/a_darwin.go:2:system	system	no
 build_tags	public	build_tags/a_linux.go:2:system	system	no
 build_tags	public	build_tags/a_windows.go:2:system	system	no
 build_tags	public	build_tags/main.go:2:main	main	no
+build_tags	test	build_tags/a_darwin.go	-	no
+build_tags	test	build_tags/a_linux.go	-	no
+build_tags	test	build_tags/a_windows.go	-	no
+build_tags	test	build_tags/main.go	-	no
 build_tags	unused	build_tags/a_darwin.go:2:system	system	no
 build_tags	unused	build_tags/a_linux.go:2:system	system	no
 build_tags	unused	build_tags/a_windows.go:2:system	system	no
@@ -305,6 +326,7 @@ call_chain	public	call_chain/a.go:3:where	where	no
 call_chain	public	call_chain/a.go:4:run	run	no
 call_chain	public	call_chain/a.go:5:start	start	no
 call_chain	public	call_chain/a.go:6:use	use	no
+call_chain	test	call_chain/a.go	-	no
 call_chain	unused	call_chain/a.go:2:query	query	no
 call_chain	unused	call_chain/a.go:5:start	start	no
 call_chain	unused	call_chain/a.go:6:use	use	yes
@@ -344,6 +366,7 @@ caller_nested	public	caller_nested/a.go:3:target	target	no
 caller_nested	public	caller_nested/a.go:5:box	box	no
 caller_nested	public	caller_nested/a.go:7:run	run	no
 caller_nested	public	caller_nested/a.go:9:outer	outer	no
+caller_nested	test	caller_nested/a.go	-	no
 caller_nested	unused	caller_nested/a.go:16:top	top	yes
 caller_nested	unused	caller_nested/a.go:17:fn	fn	yes
 caller_nested	unused	caller_nested/a.go:3:target	target	no
@@ -367,6 +390,7 @@ channel_element	export	channel_element/a.go:4:use	use	no
 channel_element	public	channel_element/a.go:2:box	box	no
 channel_element	public	channel_element/a.go:3:open	open	no
 channel_element	public	channel_element/a.go:4:use	use	no
+channel_element	test	channel_element/a.go	-	no
 channel_element	unused	channel_element/a.go:2:box	box	no
 channel_element	use	channel_element/a.go:3:6	box	channel_element/a.go:2
 channel_element	use	channel_element/a.go:4:16	box	channel_element/a.go:2
@@ -384,6 +408,7 @@ closure	export	closure/a.go:2:total	total	no
 closure	export	closure/a.go:3:add	add	no
 closure	public	closure/a.go:2:total	total	no
 closure	public	closure/a.go:3:add	add	no
+closure	test	closure/a.go	-	no
 closure	unused	closure/a.go:2:total	total	no
 closure	unused	closure/a.go:3:add	add	yes
 closure	use	closure/a.go:3:51	total	closure/a.go:2
@@ -399,6 +424,7 @@ constants	public	constants/a.go:2:color	color	no
 constants	public	constants/a.go:3:blue	blue	no
 constants	public	constants/a.go:3:red	red	no
 constants	public	constants/a.go:4:use	use	no
+constants	test	constants/a.go	-	no
 constants	unused	constants/a.go:2:color	color	no
 constants	use	constants/a.go:3:12	color	constants/a.go:2
 constants	use	constants/a.go:4:11	color	constants/a.go:2
@@ -419,6 +445,7 @@ conversion	export	conversion/a.go:4:use	use	no
 conversion	public	conversion/a.go:2:size	size	no
 conversion	public	conversion/a.go:3:show	show	no
 conversion	public	conversion/a.go:4:use	use	no
+conversion	test	conversion/a.go	-	no
 conversion	unused	conversion/a.go:2:size	size	no
 conversion	use	conversion/a.go:3:6	size	conversion/a.go:2
 conversion	use	conversion/a.go:4:18	size	conversion/a.go:2
@@ -440,6 +467,7 @@ deferred	export	deferred/a.go:2:one	one	no
 deferred	export	deferred/a.go:3:use	use	no
 deferred	public	deferred/a.go:2:one	one	no
 deferred	public	deferred/a.go:3:use	use	no
+deferred	test	deferred/a.go	-	no
 deferred	unused	deferred/a.go:2:one	one	no
 deferred	unused	deferred/a.go:3:use	use	yes
 defined_from_struct	def	defined_from_struct/a.go:2:id	id	field
@@ -453,6 +481,7 @@ defined_from_struct	public	defined_from_struct/a.go:2:id	id	no
 defined_from_struct	public	defined_from_struct/a.go:2:row	row	no
 defined_from_struct	public	defined_from_struct/a.go:3:line	line	no
 defined_from_struct	public	defined_from_struct/a.go:4:use	use	no
+defined_from_struct	test	defined_from_struct/a.go	-	no
 defined_from_struct	unused	defined_from_struct/a.go:3:line	line	no
 defined_from_struct	use	defined_from_struct/a.go:3:10	row	defined_from_struct/a.go:2
 defined_from_struct	use	defined_from_struct/a.go:4:11	line	defined_from_struct/a.go:3
@@ -472,6 +501,7 @@ embedded_field	public	embedded_field/a.go:2:size	size	no
 embedded_field	public	embedded_field/a.go:3:base	base	no
 embedded_field	public	embedded_field/a.go:3:box	box	no
 embedded_field	public	embedded_field/a.go:4:use	use	no
+embedded_field	test	embedded_field/a.go	-	no
 embedded_field	use	embedded_field/a.go:3:17	base	embedded_field/a.go:2
 embedded_field	use	embedded_field/a.go:4:11	box	embedded_field/a.go:3
 embedded_field	use	embedded_field/a.go:4:29	b	local=embedded_field/a.go:4
@@ -499,6 +529,7 @@ embedded_hidden	public	embedded_hidden/a.go:4:base	base	no
 embedded_hidden	public	embedded_hidden/a.go:4:box	box	no
 embedded_hidden	public	embedded_hidden/a.go:5:open	open	no
 embedded_hidden	public	embedded_hidden/a.go:6:use	use	no
+embedded_hidden	test	embedded_hidden/a.go	-	no
 embedded_hidden	unused	embedded_hidden/a.go:2:base	base	no
 embedded_hidden	use	embedded_hidden/a.go:3:6	base	embedded_hidden/a.go:2
 embedded_hidden	use	embedded_hidden/a.go:4:17	base	embedded_hidden/a.go:2
@@ -524,6 +555,7 @@ embedded_interface	public	embedded_interface/a.go:2:opener	opener	no
 embedded_interface	public	embedded_interface/a.go:3:box	box	no
 embedded_interface	public	embedded_interface/a.go:3:opener	opener	no
 embedded_interface	public	embedded_interface/a.go:4:use	use	no
+embedded_interface	test	embedded_interface/a.go	-	no
 embedded_interface	use	embedded_interface/a.go:3:17	opener	embedded_interface/a.go:2
 embedded_interface	use	embedded_interface/a.go:4:11	box	embedded_interface/a.go:3
 embedded_interface	use	embedded_interface/a.go:4:18	b	local=embedded_interface/a.go:4
@@ -543,6 +575,7 @@ embedded_method	public	embedded_method/a.go:3:open	open	no
 embedded_method	public	embedded_method/a.go:4:base	base	no
 embedded_method	public	embedded_method/a.go:4:box	box	no
 embedded_method	public	embedded_method/a.go:5:use	use	no
+embedded_method	test	embedded_method/a.go	-	no
 embedded_method	unused	embedded_method/a.go:2:base	base	no
 embedded_method	unused	embedded_method/a.go:5:use	use	yes
 embedded_method	use	embedded_method/a.go:3:6	base	embedded_method/a.go:2
@@ -566,6 +599,8 @@ embedded_other_package	public	embedded_other_package/a.go:4:use	use	no
 embedded_other_package	public	embedded_other_package/b/b.go:2:Base	Base	yes
 embedded_other_package	public	embedded_other_package/b/b.go:2:Size	Size	yes
 embedded_other_package	public	embedded_other_package/b/b.go:3:Open	Open	yes
+embedded_other_package	test	embedded_other_package/a.go	-	no
+embedded_other_package	test	embedded_other_package/b/b.go	-	no
 embedded_other_package	use	embedded_other_package/a.go:3:17	b	maybe=embedded_other_package/b/b.go:1
 embedded_other_package	use	embedded_other_package/a.go:3:19	Base	embedded_other_package/b/b.go:2
 embedded_other_package	use	embedded_other_package/a.go:4:11	box	embedded_other_package/a.go:3
@@ -589,6 +624,7 @@ embedded_outside	public	embedded_outside/a.go:3:box	box	no
 embedded_outside	public	embedded_outside/a.go:4:door	door	no
 embedded_outside	public	embedded_outside/a.go:5:Lock	Lock	no
 embedded_outside	public	embedded_outside/a.go:6:use	use	no
+embedded_outside	test	embedded_outside/a.go	-	no
 embedded_outside	unused	embedded_outside/a.go:4:door	door	no
 embedded_outside	use	embedded_outside/a.go:3:17	sync	outside
 embedded_outside	use	embedded_outside/a.go:3:22	Mutex	outside
@@ -611,6 +647,7 @@ embedded_pointer	public	embedded_pointer/a.go:3:open	open	no
 embedded_pointer	public	embedded_pointer/a.go:4:base	base	no
 embedded_pointer	public	embedded_pointer/a.go:4:box	box	no
 embedded_pointer	public	embedded_pointer/a.go:5:use	use	no
+embedded_pointer	test	embedded_pointer/a.go	-	no
 embedded_pointer	unused	embedded_pointer/a.go:2:base	base	no
 embedded_pointer	use	embedded_pointer/a.go:3:7	base	embedded_pointer/a.go:2
 embedded_pointer	use	embedded_pointer/a.go:4:18	base	embedded_pointer/a.go:2
@@ -637,6 +674,7 @@ embedded_twice	public	embedded_twice/a.go:4:mid	mid	no
 embedded_twice	public	embedded_twice/a.go:5:box	box	no
 embedded_twice	public	embedded_twice/a.go:5:mid	mid	no
 embedded_twice	public	embedded_twice/a.go:6:use	use	no
+embedded_twice	test	embedded_twice/a.go	-	no
 embedded_twice	unused	embedded_twice/a.go:2:base	base	no
 embedded_twice	use	embedded_twice/a.go:3:6	base	embedded_twice/a.go:2
 embedded_twice	use	embedded_twice/a.go:4:17	base	embedded_twice/a.go:2
@@ -656,6 +694,7 @@ exported_names	public	exported_names/a.go:2:Yes	Yes	yes
 exported_names	public	exported_names/a.go:3:no	no	no
 exported_names	public	exported_names/a.go:4:Box	Box	yes
 exported_names	public	exported_names/a.go:5:box	box	no
+exported_names	test	exported_names/a.go	-	no
 exported_names	unused	exported_names/a.go:2:Yes	Yes	yes
 exported_names	unused	exported_names/a.go:3:no	no	yes
 exported_names	unused	exported_names/a.go:4:Box	Box	yes
@@ -668,6 +707,7 @@ field_function	export	field_function/a.go:3:use	use	no
 field_function	public	field_function/a.go:2:box	box	no
 field_function	public	field_function/a.go:2:hook	hook	no
 field_function	public	field_function/a.go:3:use	use	no
+field_function	test	field_function/a.go	-	no
 field_function	use	field_function/a.go:3:11	box	field_function/a.go:2
 field_function	use	field_function/a.go:3:18	b	local=field_function/a.go:3
 field_function	use	field_function/a.go:3:20	hook	field_function/a.go:2
@@ -683,6 +723,7 @@ field_like_a_function	public	field_like_a_function/a.go:2:closes	closes	no
 field_like_a_function	public	field_like_a_function/a.go:3:box	box	no
 field_like_a_function	public	field_like_a_function/a.go:3:closes	closes	no
 field_like_a_function	public	field_like_a_function/a.go:4:use	use	no
+field_like_a_function	test	field_like_a_function/a.go	-	no
 field_like_a_function	unused	field_like_a_function/a.go:2:closes	closes	yes
 field_like_a_function	use	field_like_a_function/a.go:4:11	box	field_like_a_function/a.go:3
 field_like_a_function	use	field_like_a_function/a.go:4:29	b	local=field_like_a_function/a.go:4
@@ -702,6 +743,7 @@ field_method	public	field_method/a.go:3:run	run	no
 field_method	public	field_method/a.go:4:box	box	no
 field_method	public	field_method/a.go:4:tool	tool	no
 field_method	public	field_method/a.go:5:open	open	no
+field_method	test	field_method/a.go	-	no
 field_method	unused	field_method/a.go:2:tool	tool	no
 field_method	use	field_method/a.go:3:6	tool	field_method/a.go:2
 field_method	use	field_method/a.go:4:22	tool	field_method/a.go:2
@@ -717,6 +759,7 @@ field_read_write	export	field_read_write/a.go:3:use	use	no
 field_read_write	public	field_read_write/a.go:2:box	box	no
 field_read_write	public	field_read_write/a.go:2:size	size	no
 field_read_write	public	field_read_write/a.go:3:use	use	no
+field_read_write	test	field_read_write/a.go	-	no
 field_read_write	use	field_read_write/a.go:3:12	box	field_read_write/a.go:2
 field_read_write	use	field_read_write/a.go:3:19	b	local=field_read_write/a.go:3
 field_read_write	use	field_read_write/a.go:3:21	size	field_read_write/a.go:2
@@ -761,6 +804,8 @@ flow_closure	public	flow_closure/io/io.go:4:Sink	Sink	yes
 flow_closure	public	flow_closure/main.go:14:main	main	no
 flow_closure	public	flow_closure/main.go:5:run	run	no
 flow_closure	public	flow_closure/main.go:6:pick	pick	no
+flow_closure	test	flow_closure/io/io.go	-	no
+flow_closure	test	flow_closure/main.go	-	no
 flow_closure	unused	flow_closure/io/io.go:3:Source	Source	no
 flow_closure	unused	flow_closure/io/io.go:4:Sink	Sink	no
 flow_closure	unused	flow_closure/main.go:5:run	run	no
@@ -823,6 +868,8 @@ flow_collections	import	flow_collections/main.go:3	pool/flow_collections/io	flow
 flow_collections	public	flow_collections/io/io.go:3:Source	Source	yes
 flow_collections	public	flow_collections/io/io.go:4:Sink	Sink	yes
 flow_collections	public	flow_collections/main.go:5:main	main	no
+flow_collections	test	flow_collections/io/io.go	-	no
+flow_collections	test	flow_collections/main.go	-	no
 flow_collections	unused	flow_collections/io/io.go:3:Source	Source	no
 flow_collections	unused	flow_collections/io/io.go:4:Sink	Sink	no
 flow_collections	use	flow_collections/io/io.go:4:10	x	local=flow_collections/io/io.go:4
@@ -896,6 +943,8 @@ flow_fields	public	flow_fields/main.go:5:kept	kept	no
 flow_fields	public	flow_fields/main.go:5:other	other	no
 flow_fields	public	flow_fields/main.go:7:get	get	no
 flow_fields	public	flow_fields/main.go:8:set	set	no
+flow_fields	test	flow_fields/io/io.go	-	no
+flow_fields	test	flow_fields/main.go	-	no
 flow_fields	unused	flow_fields/io/io.go:3:Source	Source	no
 flow_fields	unused	flow_fields/io/io.go:4:Sink	Sink	no
 flow_fields	use	flow_fields/io/io.go:4:10	x	local=flow_fields/io/io.go:4
@@ -974,6 +1023,10 @@ flow_files	public	flow_files/kit/a.go:5:Load	Load	yes
 flow_files	public	flow_files/kit/a.go:6:Plain	Plain	yes
 flow_files	public	flow_files/main.go:8:main	main	no
 flow_files	public	flow_files/near.go:3:near	near	no
+flow_files	test	flow_files/io/io.go	-	no
+flow_files	test	flow_files/kit/a.go	-	no
+flow_files	test	flow_files/main.go	-	no
+flow_files	test	flow_files/near.go	-	no
 flow_files	unused	flow_files/io/io.go:3:Source	Source	no
 flow_files	unused	flow_files/io/io.go:4:Sink	Sink	no
 flow_files	unused	flow_files/kit/a.go:5:Load	Load	no
@@ -1043,6 +1096,8 @@ flow_function	public	flow_function/main.go:5:same	same	no
 flow_function	public	flow_function/main.go:6:other	other	no
 flow_function	public	flow_function/main.go:7:two	two	no
 flow_function	public	flow_function/main.go:8:show	show	no
+flow_function	test	flow_function/io/io.go	-	no
+flow_function	test	flow_function/main.go	-	no
 flow_function	unused	flow_function/io/io.go:3:Source	Source	no
 flow_function	unused	flow_function/io/io.go:4:Sink	Sink	no
 flow_function	unused	flow_function/main.go:5:same	same	no
@@ -1103,6 +1158,8 @@ flow_variable	import	flow_variable/main.go:3	pool/flow_variable/io	flow_variable
 flow_variable	public	flow_variable/io/io.go:3:Source	Source	yes
 flow_variable	public	flow_variable/io/io.go:4:Sink	Sink	yes
 flow_variable	public	flow_variable/main.go:5:main	main	no
+flow_variable	test	flow_variable/io/io.go	-	no
+flow_variable	test	flow_variable/main.go	-	no
 flow_variable	unused	flow_variable/io/io.go:3:Source	Source	no
 flow_variable	unused	flow_variable/io/io.go:4:Sink	Sink	no
 flow_variable	use	flow_variable/io/io.go:4:10	x	local=flow_variable/io/io.go:4
@@ -1127,6 +1184,7 @@ function_in_map	export	function_in_map/a.go:4:use	use	no
 function_in_map	public	function_in_map/a.go:2:one	one	no
 function_in_map	public	function_in_map/a.go:3:table	table	no
 function_in_map	public	function_in_map/a.go:4:use	use	no
+function_in_map	test	function_in_map/a.go	-	no
 function_in_map	unused	function_in_map/a.go:2:one	one	no
 function_in_map	unused	function_in_map/a.go:3:table	table	no
 function_in_map	unused	function_in_map/a.go:4:use	use	yes
@@ -1135,6 +1193,7 @@ function_in_map	use	function_in_map/a.go:4:13	table	function_in_map/a.go:3
 function_literal	def	function_literal/a.go:2:use	use	function
 function_literal	export	function_literal/a.go:2:use	use	no
 function_literal	public	function_literal/a.go:2:use	use	no
+function_literal	test	function_literal/a.go	-	no
 function_literal	use	function_literal/a.go:2:17	step	local=function_literal/a.go:2
 function_literal	use	function_literal/a.go:2:57	step	local=function_literal/a.go:2
 function_passed	call	function_passed/a.go:4:18	Slice	outside
@@ -1145,6 +1204,7 @@ function_passed	export	function_passed/a.go:4:use	use	no
 function_passed	import	function_passed/a.go:2	sort	outside
 function_passed	public	function_passed/a.go:3:less	less	no
 function_passed	public	function_passed/a.go:4:use	use	no
+function_passed	test	function_passed/a.go	-	no
 function_passed	unused	function_passed/a.go:3:less	less	no
 function_passed	unused	function_passed/a.go:4:use	use	yes
 function_passed	use	function_passed/a.go:3:10	i	local=function_passed/a.go:3
@@ -1166,6 +1226,7 @@ function_result_field	public	function_result_field/a.go:2:make	make	no
 function_result_field	public	function_result_field/a.go:3:door	door	no
 function_result_field	public	function_result_field/a.go:4:shut	shut	no
 function_result_field	public	function_result_field/a.go:5:use	use	no
+function_result_field	test	function_result_field/a.go	-	no
 function_result_field	unused	function_result_field/a.go:3:door	door	no
 function_result_field	use	function_result_field/a.go:2:29	door	function_result_field/a.go:3
 function_result_field	use	function_result_field/a.go:4:6	door	function_result_field/a.go:3
@@ -1186,6 +1247,7 @@ function_type	public	function_type/a.go:2:handler	handler	no
 function_type	public	function_type/a.go:3:serve	serve	no
 function_type	public	function_type/a.go:4:one	one	no
 function_type	public	function_type/a.go:5:use	use	no
+function_type	test	function_type/a.go	-	no
 function_type	unused	function_type/a.go:2:handler	handler	no
 function_type	unused	function_type/a.go:4:one	one	no
 function_type	unused	function_type/a.go:5:use	use	yes
@@ -1204,6 +1266,7 @@ generic_bound	export	generic_bound/a.go:3:use	use	no
 generic_bound	public	generic_bound/a.go:2:closer	closer	no
 generic_bound	public	generic_bound/a.go:2:shut	shut	no
 generic_bound	public	generic_bound/a.go:3:use	use	no
+generic_bound	test	generic_bound/a.go	-	no
 generic_bound	use	generic_bound/a.go:3:11	closer	generic_bound/a.go:2
 generic_bound	use	generic_bound/a.go:3:19	x	local=generic_bound/a.go:3
 generic_bound	use	generic_bound/a.go:3:21	T	local=generic_bound/a.go:3
@@ -1225,6 +1288,7 @@ generic_callback	public	generic_callback/a.go:2:box	box	no
 generic_callback	public	generic_callback/a.go:3:open	open	no
 generic_callback	public	generic_callback/a.go:4:each	each	no
 generic_callback	public	generic_callback/a.go:5:use	use	no
+generic_callback	test	generic_callback/a.go	-	no
 generic_callback	unused	generic_callback/a.go:2:box	box	no
 generic_callback	use	generic_callback/a.go:3:6	box	generic_callback/a.go:2
 generic_callback	use	generic_callback/a.go:4:10	T	local=generic_callback/a.go:4
@@ -1253,6 +1317,7 @@ generic_constraint	export	generic_constraint/a.go:4:s	s	no
 generic_constraint	public	generic_constraint/a.go:2:number	number	no
 generic_constraint	public	generic_constraint/a.go:3:sum	sum	no
 generic_constraint	public	generic_constraint/a.go:4:s	s	no
+generic_constraint	test	generic_constraint/a.go	-	no
 generic_constraint	unused	generic_constraint/a.go:2:number	number	no
 generic_constraint	unused	generic_constraint/a.go:3:sum	sum	no
 generic_constraint	unused	generic_constraint/a.go:4:s	s	yes
@@ -1283,6 +1348,7 @@ generic_function	public	generic_function/a.go:2:box	box	no
 generic_function	public	generic_function/a.go:3:open	open	no
 generic_function	public	generic_function/a.go:4:same	same	no
 generic_function	public	generic_function/a.go:5:use	use	no
+generic_function	test	generic_function/a.go	-	no
 generic_function	unused	generic_function/a.go:2:box	box	no
 generic_function	unused	generic_function/a.go:4:same	same	no
 generic_function	unused	generic_function/a.go:5:use	use	yes
@@ -1312,6 +1378,7 @@ generic_two	public	generic_two/a.go:4:k	k	no
 generic_two	public	generic_two/a.go:4:pair	pair	no
 generic_two	public	generic_two/a.go:4:v	v	no
 generic_two	public	generic_two/a.go:5:use	use	no
+generic_two	test	generic_two/a.go	-	no
 generic_two	unused	generic_two/a.go:2:box	box	no
 generic_two	use	generic_two/a.go:3:6	box	generic_two/a.go:2
 generic_two	use	generic_two/a.go:4:10	K	local=generic_two/a.go:4
@@ -1344,6 +1411,7 @@ generic_type	public	generic_type/a.go:4:holder	holder	no
 generic_type	public	generic_type/a.go:4:item	item	no
 generic_type	public	generic_type/a.go:5:get	get	no
 generic_type	public	generic_type/a.go:6:use	use	no
+generic_type	test	generic_type/a.go	-	no
 generic_type	unused	generic_type/a.go:2:box	box	no
 generic_type	use	generic_type/a.go:3:6	box	generic_type/a.go:2
 generic_type	use	generic_type/a.go:4:12	T	local=generic_type/a.go:4
@@ -1379,6 +1447,7 @@ grouped_declarations	public	grouped_declarations/a.go:5:c	c	no
 grouped_declarations	public	grouped_declarations/a.go:8:D	D	yes
 grouped_declarations	public	grouped_declarations/a.go:9:F	F	yes
 grouped_declarations	public	grouped_declarations/a.go:9:e	e	no
+grouped_declarations	test	grouped_declarations/a.go	-	no
 grouped_declarations	unused	grouped_declarations/a.go:3:A	A	no
 grouped_declarations	unused	grouped_declarations/a.go:4:B	B	no
 grouped_declarations	unused	grouped_declarations/a.go:5:c	c	no
@@ -1396,6 +1465,8 @@ import_blank	export	import_blank/main.go:3:main	main	no
 import_blank	import	import_blank/main.go:2	pool/import_blank/a	import_blank/a/
 import_blank	public	import_blank/a/a.go:2:init	init	no
 import_blank	public	import_blank/main.go:3:main	main	no
+import_blank	test	import_blank/a/a.go	-	no
+import_blank	test	import_blank/main.go	-	no
 import_dot	call	import_dot/main.go:3:14	Greet	import_dot/a/a.go:2
 import_dot	caller	import_dot/main.go:3:14	Greet	import_dot/main.go:3
 import_dot	def	import_dot/a/a.go:2:Greet	Greet	function
@@ -1405,6 +1476,8 @@ import_dot	export	import_dot/main.go:3:main	main	no
 import_dot	import	import_dot/main.go:2	pool/import_dot/a	import_dot/a/
 import_dot	public	import_dot/a/a.go:2:Greet	Greet	yes
 import_dot	public	import_dot/main.go:3:main	main	no
+import_dot	test	import_dot/a/a.go	-	no
+import_dot	test	import_dot/main.go	-	no
 import_dot	unused	import_dot/a/a.go:2:Greet	Greet	no
 import_package	call	import_package/main.go:3:16	Greet	import_package/a/a.go:2
 import_package	caller	import_package/main.go:3:16	Greet	import_package/main.go:3
@@ -1415,6 +1488,8 @@ import_package	export	import_package/main.go:3:main	main	no
 import_package	import	import_package/main.go:2	pool/import_package/a	import_package/a/
 import_package	public	import_package/a/a.go:2:Greet	Greet	yes
 import_package	public	import_package/main.go:3:main	main	no
+import_package	test	import_package/a/a.go	-	no
+import_package	test	import_package/main.go	-	no
 import_package	unused	import_package/a/a.go:2:Greet	Greet	no
 import_package	use	import_package/main.go:3:14	a	maybe=import_package/a/a.go:1
 import_renamed	call	import_renamed/main.go:3:20	Greet	import_renamed/a/a.go:2
@@ -1426,6 +1501,8 @@ import_renamed	export	import_renamed/main.go:3:main	main	no
 import_renamed	import	import_renamed/main.go:2	pool/import_renamed/a	import_renamed/a/
 import_renamed	public	import_renamed/a/a.go:2:Greet	Greet	yes
 import_renamed	public	import_renamed/main.go:3:main	main	no
+import_renamed	test	import_renamed/a/a.go	-	no
+import_renamed	test	import_renamed/main.go	-	no
 import_renamed	unused	import_renamed/a/a.go:2:Greet	Greet	no
 import_renamed	use	import_renamed/main.go:3:14	hello	maybe=import_renamed/a/a.go:1
 import_standard	call	import_standard/main.go:4:22	Join	outside
@@ -1436,6 +1513,7 @@ import_standard	export	import_standard/main.go:4:main	main	no
 import_standard	import	import_standard/main.go:2	strings	outside
 import_standard	public	import_standard/main.go:3:Join	Join	no
 import_standard	public	import_standard/main.go:4:main	main	no
+import_standard	test	import_standard/main.go	-	no
 import_standard	unused	import_standard/main.go:3:Join	Join	yes
 import_standard	use	import_standard/main.go:4:14	strings	outside
 in_comment	def	in_comment/a.go:2:greet	greet	function
@@ -1444,6 +1522,7 @@ in_comment	export	in_comment/a.go:2:greet	greet	no
 in_comment	export	in_comment/a.go:5:a	a	no
 in_comment	public	in_comment/a.go:2:greet	greet	no
 in_comment	public	in_comment/a.go:5:a	a	no
+in_comment	test	in_comment/a.go	-	no
 in_comment	unused	in_comment/a.go:2:greet	greet	yes
 in_comment	unused	in_comment/a.go:5:a	a	yes
 init_functions	def	init_functions/a.go:2:init	init	function
@@ -1452,6 +1531,7 @@ init_functions	export	init_functions/a.go:2:init	init	no
 init_functions	export	init_functions/a.go:3:init	init	no
 init_functions	public	init_functions/a.go:2:init	init	no
 init_functions	public	init_functions/a.go:3:init	init	no
+init_functions	test	init_functions/a.go	-	no
 interface_by_embedding	call	interface_by_embedding/a.go:6:22	area3	interface_by_embedding/a.go:2
 interface_by_embedding	caller	interface_by_embedding/a.go:6:22	area3	interface_by_embedding/a.go:6
 interface_by_embedding	def	interface_by_embedding/a.go:2:area3	area3	function
@@ -1476,6 +1556,7 @@ interface_by_embedding	public	interface_by_embedding/a.go:5:base	base	no
 interface_by_embedding	public	interface_by_embedding/a.go:5:square	square	no
 interface_by_embedding	public	interface_by_embedding/a.go:6:use	use	no
 interface_by_embedding	runs	interface_by_embedding/a.go:2	area3	interface_by_embedding/a.go:4
+interface_by_embedding	test	interface_by_embedding/a.go	-	no
 interface_by_embedding	unused	interface_by_embedding/a.go:3:base	base	no
 interface_by_embedding	use	interface_by_embedding/a.go:4:6	base	interface_by_embedding/a.go:3
 interface_by_embedding	use	interface_by_embedding/a.go:5:20	base	interface_by_embedding/a.go:3
@@ -1501,6 +1582,7 @@ interface_embeds	public	interface_embeds/a.go:2:open	open	no
 interface_embeds	public	interface_embeds/a.go:3:box	box	no
 interface_embeds	public	interface_embeds/a.go:3:shut	shut	no
 interface_embeds	public	interface_embeds/a.go:4:use	use	no
+interface_embeds	test	interface_embeds/a.go	-	no
 interface_embeds	use	interface_embeds/a.go:3:20	base	interface_embeds/a.go:2
 interface_embeds	use	interface_embeds/a.go:4:11	box	interface_embeds/a.go:3
 interface_embeds	use	interface_embeds/a.go:4:18	b	local=interface_embeds/a.go:4
@@ -1551,6 +1633,8 @@ interface_fits_through_pointer	public	interface_fits_through_pointer/b/b.go:7:Ho
 interface_fits_through_pointer	public	interface_fits_through_pointer/b/b.go:9:one	one	no
 interface_fits_through_pointer	public	interface_fits_through_pointer/b/b.go:9:two	two	no
 interface_fits_through_pointer	runs	interface_fits_through_pointer/b/b.go:3	Attrs	interface_fits_through_pointer/a/a.go:4
+interface_fits_through_pointer	test	interface_fits_through_pointer/a/a.go	-	no
+interface_fits_through_pointer	test	interface_fits_through_pointer/b/b.go	-	no
 interface_fits_through_pointer	unused	interface_fits_through_pointer/a/a.go:2:Attr	Attr	no
 interface_fits_through_pointer	unused	interface_fits_through_pointer/a/a.go:3:Holder	Holder	no
 interface_fits_through_pointer	unused	interface_fits_through_pointer/b/b.go:10:other	other	no
@@ -1603,6 +1687,9 @@ interface_implemented	public	interface_implemented/b/b.go:5:Area	Area	yes
 interface_implemented	public	interface_implemented/main.go:6:use	use	no
 interface_implemented	public	interface_implemented/main.go:7:main	main	no
 interface_implemented	runs	interface_implemented/a/a.go:2	Area	interface_implemented/b/b.go:3 interface_implemented/b/b.go:5
+interface_implemented	test	interface_implemented/a/a.go	-	no
+interface_implemented	test	interface_implemented/b/b.go	-	no
+interface_implemented	test	interface_implemented/main.go	-	no
 interface_implemented	unused	interface_implemented/b/b.go:2:Square	Square	no
 interface_implemented	unused	interface_implemented/b/b.go:4:Circle	Circle	no
 interface_implemented	unused	interface_implemented/main.go:6:use	use	no
@@ -1642,6 +1729,7 @@ interface_method_from_outside	public	interface_method_from_outside/a.go:5:row	ro
 interface_method_from_outside	public	interface_method_from_outside/a.go:6:Len	Len	no
 interface_method_from_outside	public	interface_method_from_outside/a.go:7:use	use	no
 interface_method_from_outside	runs	interface_method_from_outside/a.go:3	Len	interface_method_from_outside/a.go:6
+interface_method_from_outside	test	interface_method_from_outside/a.go	-	no
 interface_method_from_outside	use	interface_method_from_outside/a.go:4:19	bytes	outside
 interface_method_from_outside	use	interface_method_from_outside/a.go:4:25	Buffer	outside
 interface_method_from_outside	use	interface_method_from_outside/a.go:6:36	r	local=interface_method_from_outside/a.go:6
@@ -1680,6 +1768,7 @@ interface_method_is_a_field	public	interface_method_is_a_field/a.go:5:real	real	
 interface_method_is_a_field	public	interface_method_is_a_field/a.go:6:items	items	no
 interface_method_is_a_field	public	interface_method_is_a_field/a.go:7:use	use	no
 interface_method_is_a_field	runs	interface_method_is_a_field/a.go:2	items	interface_method_is_a_field/a.go:6
+interface_method_is_a_field	test	interface_method_is_a_field/a.go	-	no
 interface_method_is_a_field	use	interface_method_is_a_field/a.go:6:37	r	local=interface_method_is_a_field/a.go:6
 interface_method_is_a_field	use	interface_method_is_a_field/a.go:6:39	all	interface_method_is_a_field/a.go:5
 interface_method_is_a_field	use	interface_method_is_a_field/a.go:6:6	r	local=interface_method_is_a_field/a.go:6
@@ -1717,6 +1806,7 @@ interface_method_like_its_type	public	interface_method_like_its_type/a.go:5:othe
 interface_method_like_its_type	public	interface_method_like_its_type/a.go:6:word	word	no
 interface_method_like_its_type	public	interface_method_like_its_type/a.go:7:use	use	no
 interface_method_like_its_type	runs	interface_method_like_its_type/a.go:2	word	interface_method_like_its_type/a.go:4
+interface_method_like_its_type	test	interface_method_like_its_type/a.go	-	no
 interface_method_like_its_type	unused	interface_method_like_its_type/a.go:3:word	word	no
 interface_method_like_its_type	unused	interface_method_like_its_type/a.go:5:other	other	no
 interface_method_like_its_type	use	interface_method_like_its_type/a.go:4:37	w	local=interface_method_like_its_type/a.go:4
@@ -1751,6 +1841,7 @@ interface_not_implemented	public	interface_not_implemented/a.go:6:square	square	
 interface_not_implemented	public	interface_not_implemented/a.go:7:area2	area2	no
 interface_not_implemented	public	interface_not_implemented/a.go:8:odd	odd	no
 interface_not_implemented	public	interface_not_implemented/a.go:9:area2	area2	no
+interface_not_implemented	test	interface_not_implemented/a.go	-	no
 interface_not_implemented	unused	interface_not_implemented/a.go:2:shape	shape	no
 interface_not_implemented	unused	interface_not_implemented/a.go:6:square	square	no
 interface_not_implemented	unused	interface_not_implemented/a.go:8:odd	odd	no
@@ -1771,6 +1862,7 @@ interface_standard	import	interface_standard/a.go:2	fmt	outside
 interface_standard	public	interface_standard/a.go:3:box	box	no
 interface_standard	public	interface_standard/a.go:4:String	String	no
 interface_standard	public	interface_standard/a.go:5:use	use	no
+interface_standard	test	interface_standard/a.go	-	no
 interface_standard	unused	interface_standard/a.go:3:box	box	no
 interface_standard	unused	interface_standard/a.go:5:use	use	yes
 interface_standard	use	interface_standard/a.go:4:6	box	interface_standard/a.go:3
@@ -1805,6 +1897,7 @@ interface_wider	public	interface_wider/a.go:8:reads	reads	no
 interface_wider	public	interface_wider/a.go:9:writes	writes	no
 interface_wider	runs	interface_wider/a.go:2	reads	interface_wider/a.go:8
 interface_wider	runs	interface_wider/a.go:5	writes	interface_wider/a.go:9
+interface_wider	test	interface_wider/a.go	-	no
 interface_wider	unused	interface_wider/a.go:3:both	both	no
 interface_wider	unused	interface_wider/a.go:7:file	file	no
 interface_wider	use	interface_wider/a.go:10:11	both	interface_wider/a.go:3
@@ -1834,6 +1927,7 @@ interface_with_outside	public	interface_with_outside/a.go:7:all	all	no
 interface_with_outside	public	interface_with_outside/a.go:8:Read	Read	no
 interface_with_outside	public	interface_with_outside/a.go:9:gives	gives	no
 interface_with_outside	runs	interface_with_outside/a.go:5	gives	interface_with_outside/a.go:9
+interface_with_outside	test	interface_with_outside/a.go	-	no
 interface_with_outside	unused	interface_with_outside/a.go:10:some	some	no
 interface_with_outside	unused	interface_with_outside/a.go:3:rich	rich	yes
 interface_with_outside	unused	interface_with_outside/a.go:7:all	all	no
@@ -1863,6 +1957,8 @@ internal_package	export	internal_package/main.go:3:main	main	no
 internal_package	import	internal_package/main.go:2	pool/internal_package/internal/a	internal_package/internal/a/
 internal_package	public	internal_package/internal/a/a.go:2:Greet	Greet	no
 internal_package	public	internal_package/main.go:3:main	main	no
+internal_package	test	internal_package/internal/a/a.go	-	no
+internal_package	test	internal_package/main.go	-	no
 internal_package	unused	internal_package/internal/a/a.go:2:Greet	Greet	no
 internal_package	use	internal_package/main.go:3:14	a	maybe=internal_package/internal/a/a.go:1
 label	def	label/a.go:2:next	next	function
@@ -1871,6 +1967,7 @@ label	export	label/a.go:2:next	next	no
 label	export	label/a.go:3:use	use	no
 label	public	label/a.go:2:next	next	no
 label	public	label/a.go:3:use	use	no
+label	test	label/a.go	-	no
 label	unused	label/a.go:2:next	next	yes
 label	use	label/a.go:3:13	next	local=label/a.go:3
 label	use	label/a.go:3:31	next	local=label/a.go:3
@@ -1882,6 +1979,7 @@ later_defined	export	later_defined/a.go:2:use	use	no
 later_defined	export	later_defined/a.go:3:later	later	no
 later_defined	public	later_defined/a.go:2:use	use	no
 later_defined	public	later_defined/a.go:3:later	later	no
+later_defined	test	later_defined/a.go	-	no
 later_defined	unused	later_defined/a.go:2:use	use	yes
 later_defined	unused	later_defined/a.go:3:later	later	no
 literal_fields	def	literal_fields/a.go:2:id	id	field
@@ -1894,6 +1992,7 @@ literal_fields	public	literal_fields/a.go:2:id	id	no
 literal_fields	public	literal_fields/a.go:2:name	name	no
 literal_fields	public	literal_fields/a.go:2:row	row	no
 literal_fields	public	literal_fields/a.go:3:r	r	no
+literal_fields	test	literal_fields/a.go	-	no
 literal_fields	unused	literal_fields/a.go:3:r	r	yes
 literal_fields	use	literal_fields/a.go:3:12	id	literal_fields/a.go:2
 literal_fields	use	literal_fields/a.go:3:19	name	literal_fields/a.go:2
@@ -1904,6 +2003,7 @@ literal_key_variable	export	literal_key_variable/a.go:2:key	key	no
 literal_key_variable	export	literal_key_variable/a.go:3:m	m	no
 literal_key_variable	public	literal_key_variable/a.go:2:key	key	no
 literal_key_variable	public	literal_key_variable/a.go:3:m	m	no
+literal_key_variable	test	literal_key_variable/a.go	-	no
 literal_key_variable	unused	literal_key_variable/a.go:2:key	key	no
 literal_key_variable	unused	literal_key_variable/a.go:3:m	m	yes
 literal_key_variable	use	literal_key_variable/a.go:3:23	key	literal_key_variable/a.go:2
@@ -1922,6 +2022,7 @@ literal_nested	public	literal_nested/a.go:3:by	by	no
 literal_nested	public	literal_nested/a.go:3:cells	cells	no
 literal_nested	public	literal_nested/a.go:3:row	row	no
 literal_nested	public	literal_nested/a.go:4:r	r	no
+literal_nested	test	literal_nested/a.go	-	no
 literal_nested	unused	literal_nested/a.go:4:r	r	yes
 literal_nested	use	literal_nested/a.go:3:25	cell	literal_nested/a.go:2
 literal_nested	use	literal_nested/a.go:3:45	cell	literal_nested/a.go:2
@@ -1947,6 +2048,7 @@ map_element	export	map_element/a.go:4:use	use	no
 map_element	public	map_element/a.go:2:box	box	no
 map_element	public	map_element/a.go:3:open	open	no
 map_element	public	map_element/a.go:4:use	use	no
+map_element	test	map_element/a.go	-	no
 map_element	unused	map_element/a.go:2:box	box	no
 map_element	use	map_element/a.go:3:6	box	map_element/a.go:2
 map_element	use	map_element/a.go:4:106	ok	local=map_element/a.go:4
@@ -1970,6 +2072,7 @@ map_keys	export	map_keys/a.go:4:use	use	no
 map_keys	public	map_keys/a.go:2:key	key	no
 map_keys	public	map_keys/a.go:3:text	text	no
 map_keys	public	map_keys/a.go:4:use	use	no
+map_keys	test	map_keys/a.go	-	no
 map_keys	unused	map_keys/a.go:2:key	key	no
 map_keys	use	map_keys/a.go:3:6	key	map_keys/a.go:2
 map_keys	use	map_keys/a.go:4:17	key	map_keys/a.go:2
@@ -1985,6 +2088,7 @@ method_expression	export	method_expression/a.go:4:use	use	no
 method_expression	public	method_expression/a.go:2:box	box	no
 method_expression	public	method_expression/a.go:3:open	open	no
 method_expression	public	method_expression/a.go:4:use	use	no
+method_expression	test	method_expression/a.go	-	no
 method_expression	unused	method_expression/a.go:2:box	box	no
 method_expression	use	method_expression/a.go:3:6	box	method_expression/a.go:2
 method_expression	use	method_expression/a.go:4:13	f	local=method_expression/a.go:4
@@ -2008,6 +2112,7 @@ method_of_unknown	public	method_of_unknown/a.go:2:door	door	no
 method_of_unknown	public	method_of_unknown/a.go:3:Shut	Shut	no
 method_of_unknown	public	method_of_unknown/a.go:4:Close	Close	no
 method_of_unknown	public	method_of_unknown/a.go:4:use	use	no
+method_of_unknown	test	method_of_unknown/a.go	-	no
 method_of_unknown	unused	method_of_unknown/a.go:2:door	door	no
 method_of_unknown	use	method_of_unknown/a.go:3:6	door	method_of_unknown/a.go:2
 method_of_unknown	use	method_of_unknown/a.go:4:35	x	local=method_of_unknown/a.go:4
@@ -2022,6 +2127,7 @@ method_on_named_type	export	method_on_named_type/a.go:4:use	use	no
 method_on_named_type	public	method_on_named_type/a.go:2:size	size	no
 method_on_named_type	public	method_on_named_type/a.go:3:twice	twice	no
 method_on_named_type	public	method_on_named_type/a.go:4:use	use	no
+method_on_named_type	test	method_on_named_type/a.go	-	no
 method_on_named_type	unused	method_on_named_type/a.go:2:size	size	no
 method_on_named_type	unused	method_on_named_type/a.go:4:use	use	yes
 method_on_named_type	use	method_on_named_type/a.go:3:22	size	method_on_named_type/a.go:2
@@ -2044,6 +2150,7 @@ method_on_parameter	public	method_on_parameter/a.go:3:open	open	no
 method_on_parameter	public	method_on_parameter/a.go:4:door	door	no
 method_on_parameter	public	method_on_parameter/a.go:5:open	open	no
 method_on_parameter	public	method_on_parameter/a.go:6:use	use	no
+method_on_parameter	test	method_on_parameter/a.go	-	no
 method_on_parameter	unused	method_on_parameter/a.go:2:box	box	no
 method_on_parameter	unused	method_on_parameter/a.go:4:door	door	no
 method_on_parameter	use	method_on_parameter/a.go:3:6	box	method_on_parameter/a.go:2
@@ -2061,6 +2168,8 @@ method_other_file	export	method_other_file/b.go:3:use	use	no
 method_other_file	public	method_other_file/a.go:2:box	box	no
 method_other_file	public	method_other_file/b.go:2:open	open	no
 method_other_file	public	method_other_file/b.go:3:use	use	no
+method_other_file	test	method_other_file/a.go	-	no
+method_other_file	test	method_other_file/b.go	-	no
 method_other_file	unused	method_other_file/a.go:2:box	box	no
 method_other_file	use	method_other_file/b.go:2:6	box	method_other_file/a.go:2
 method_other_file	use	method_other_file/b.go:3:11	box	method_other_file/a.go:2
@@ -2082,6 +2191,7 @@ method_pointer_receiver	public	method_pointer_receiver/a.go:2:box	box	no
 method_pointer_receiver	public	method_pointer_receiver/a.go:3:open	open	no
 method_pointer_receiver	public	method_pointer_receiver/a.go:4:shut	shut	no
 method_pointer_receiver	public	method_pointer_receiver/a.go:5:use	use	no
+method_pointer_receiver	test	method_pointer_receiver/a.go	-	no
 method_pointer_receiver	unused	method_pointer_receiver/a.go:2:box	box	no
 method_pointer_receiver	use	method_pointer_receiver/a.go:3:6	b	local=method_pointer_receiver/a.go:3
 method_pointer_receiver	use	method_pointer_receiver/a.go:3:9	box	method_pointer_receiver/a.go:2
@@ -2102,6 +2212,7 @@ method_value	export	method_value/a.go:4:use	use	no
 method_value	public	method_value/a.go:2:box	box	no
 method_value	public	method_value/a.go:3:open	open	no
 method_value	public	method_value/a.go:4:use	use	no
+method_value	test	method_value/a.go	-	no
 method_value	unused	method_value/a.go:2:box	box	no
 method_value	use	method_value/a.go:3:6	box	method_value/a.go:2
 method_value	use	method_value/a.go:4:13	f	local=method_value/a.go:4
@@ -2118,6 +2229,7 @@ method_value_receiver	export	method_value_receiver/a.go:4:use	use	no
 method_value_receiver	public	method_value_receiver/a.go:2:box	box	no
 method_value_receiver	public	method_value_receiver/a.go:3:open	open	no
 method_value_receiver	public	method_value_receiver/a.go:4:use	use	no
+method_value_receiver	test	method_value_receiver/a.go	-	no
 method_value_receiver	unused	method_value_receiver/a.go:2:box	box	no
 method_value_receiver	unused	method_value_receiver/a.go:4:use	use	yes
 method_value_receiver	use	method_value_receiver/a.go:3:6	b	local=method_value_receiver/a.go:3
@@ -2137,6 +2249,7 @@ new_and_address	export	new_and_address/a.go:4:use	use	no
 new_and_address	public	new_and_address/a.go:2:box	box	no
 new_and_address	public	new_and_address/a.go:3:open	open	no
 new_and_address	public	new_and_address/a.go:4:use	use	no
+new_and_address	test	new_and_address/a.go	-	no
 new_and_address	unused	new_and_address/a.go:2:box	box	no
 new_and_address	use	new_and_address/a.go:3:7	box	new_and_address/a.go:2
 new_and_address	use	new_and_address/a.go:4:13	b	local=new_and_address/a.go:4
@@ -2157,6 +2270,8 @@ package_like_standard	import	package_like_standard/main.go:3	strings	outside
 package_like_standard	import	package_like_standard/main.go:4	pool/package_like_standard/strings	package_like_standard/strings/
 package_like_standard	public	package_like_standard/main.go:6:main	main	no
 package_like_standard	public	package_like_standard/strings/a.go:2:Join	Join	yes
+package_like_standard	test	package_like_standard/main.go	-	no
+package_like_standard	test	package_like_standard/strings/a.go	-	no
 package_like_standard	unused	package_like_standard/strings/a.go:2:Join	Join	no
 package_like_standard	use	package_like_standard/main.go:6:14	strings	outside
 package_like_standard	use	package_like_standard/main.go:6:35	own	maybe=package_like_standard/strings/a.go:1
@@ -2174,6 +2289,9 @@ package_name_two_files	import	package_name_two_files/a.go:2	pool/package_name_tw
 package_name_two_files	public	package_name_two_files/a.go:3:use	use	no
 package_name_two_files	public	package_name_two_files/kit/a.go:2:Greet	Greet	yes
 package_name_two_files	public	package_name_two_files/kit/b.go:2:Leave	Leave	yes
+package_name_two_files	test	package_name_two_files/a.go	-	no
+package_name_two_files	test	package_name_two_files/kit/a.go	-	no
+package_name_two_files	test	package_name_two_files/kit/b.go	-	no
 package_name_two_files	unused	package_name_two_files/a.go:3:use	use	yes
 package_name_two_files	unused	package_name_two_files/kit/a.go:2:Greet	Greet	no
 package_name_two_files	unused	package_name_two_files/kit/b.go:2:Leave	Leave	no
@@ -2188,6 +2306,8 @@ package_name_unlike_folder	export	package_name_unlike_folder/main.go:3:main	main
 package_name_unlike_folder	import	package_name_unlike_folder/main.go:2	pool/package_name_unlike_folder/go-tools	package_name_unlike_folder/go-tools/
 package_name_unlike_folder	public	package_name_unlike_folder/go-tools/a.go:2:Cut	Cut	yes
 package_name_unlike_folder	public	package_name_unlike_folder/main.go:3:main	main	no
+package_name_unlike_folder	test	package_name_unlike_folder/go-tools/a.go	-	no
+package_name_unlike_folder	test	package_name_unlike_folder/main.go	-	no
 package_name_unlike_folder	unused	package_name_unlike_folder/go-tools/a.go:2:Cut	Cut	no
 package_name_unlike_folder	use	package_name_unlike_folder/main.go:3:14	tools	maybe=package_name_unlike_folder/go-tools/a.go:1
 package_variable_order	def	package_variable_order/a.go:2:one	one	variable
@@ -2196,6 +2316,7 @@ package_variable_order	export	package_variable_order/a.go:2:one	one	no
 package_variable_order	export	package_variable_order/a.go:3:two	two	no
 package_variable_order	public	package_variable_order/a.go:2:one	one	no
 package_variable_order	public	package_variable_order/a.go:3:two	two	no
+package_variable_order	test	package_variable_order/a.go	-	no
 package_variable_order	unused	package_variable_order/a.go:2:one	one	yes
 package_variable_order	unused	package_variable_order/a.go:3:two	two	no
 package_variable_order	use	package_variable_order/a.go:2:10	two	package_variable_order/a.go:3
@@ -2208,6 +2329,8 @@ package_version_folder	export	package_version_folder/tools/v2/a.go:2:Cut	Cut	yes
 package_version_folder	import	package_version_folder/main.go:2	pool/package_version_folder/tools/v2	package_version_folder/tools/v2/
 package_version_folder	public	package_version_folder/main.go:3:main	main	no
 package_version_folder	public	package_version_folder/tools/v2/a.go:2:Cut	Cut	yes
+package_version_folder	test	package_version_folder/main.go	-	no
+package_version_folder	test	package_version_folder/tools/v2/a.go	-	no
 package_version_folder	unused	package_version_folder/tools/v2/a.go:2:Cut	Cut	no
 package_version_folder	use	package_version_folder/main.go:3:14	tools	maybe=package_version_folder/tools/v2/a.go:1
 public_internal	call	public_internal/cmd/main.go:5:17	Open	public_internal/kit/a.go:5
@@ -2230,6 +2353,9 @@ public_internal	public	public_internal/cmd/main.go:5:Run	Run	no
 public_internal	public	public_internal/cmd/main.go:6:main	main	no
 public_internal	public	public_internal/internal/deep/a.go:3:Dig	Dig	no
 public_internal	public	public_internal/kit/a.go:5:Open	Open	yes
+public_internal	test	public_internal/cmd/main.go	-	no
+public_internal	test	public_internal/internal/deep/a.go	-	no
+public_internal	test	public_internal/kit/a.go	-	no
 public_internal	unused	public_internal/cmd/main.go:5:Run	Run	no
 public_internal	unused	public_internal/internal/deep/a.go:3:Dig	Dig	no
 public_internal	unused	public_internal/kit/a.go:5:Open	Open	no
@@ -2286,6 +2412,8 @@ public_package	public	public_package/kit/a.go:6:shut	shut	no
 public_package	public	public_package/kit/a.go:8:Size	Size	no
 public_package	public	public_package/kit/a.go:8:inner	inner	no
 public_package	public	public_package/kit/a_test.go:3:Helper	Helper	no
+public_package	test	public_package/kit/a.go	-	no
+public_package	test	public_package/kit/a_test.go	-	yes
 public_package	unused	public_package/kit/a.go:12:Open	Open	no
 public_package	unused	public_package/kit/a.go:13:hidden	hidden	no
 public_package	unused	public_package/kit/a.go:17:Shared	Shared	yes
@@ -2320,6 +2448,7 @@ range_function	public	range_function/a.go:3:box	box	no
 range_function	public	range_function/a.go:4:open	open	no
 range_function	public	range_function/a.go:5:all	all	no
 range_function	public	range_function/a.go:6:use	use	no
+range_function	test	range_function/a.go	-	no
 range_function	unused	range_function/a.go:3:box	box	no
 range_function	unused	range_function/a.go:5:all	all	no
 range_function	use	range_function/a.go:4:6	box	range_function/a.go:3
@@ -2335,6 +2464,7 @@ recursive	caller	recursive/a.go:2:58	fact	recursive/a.go:2
 recursive	def	recursive/a.go:2:fact	fact	function
 recursive	export	recursive/a.go:2:fact	fact	no
 recursive	public	recursive/a.go:2:fact	fact	no
+recursive	test	recursive/a.go	-	no
 recursive	use	recursive/a.go:2:10	n	local=recursive/a.go:2
 recursive	use	recursive/a.go:2:26	n	local=recursive/a.go:2
 recursive	use	recursive/a.go:2:54	n	local=recursive/a.go:2
@@ -2348,6 +2478,8 @@ replaced_module	export	replaced_module/lib/deep/a.go:2:Greet	Greet	yes
 replaced_module	import	replaced_module/app/main.go:2	example.com/lib/deep	replaced_module/lib/deep/
 replaced_module	public	replaced_module/app/main.go:3:main	main	no
 replaced_module	public	replaced_module/lib/deep/a.go:2:Greet	Greet	yes
+replaced_module	test	replaced_module/app/main.go	-	no
+replaced_module	test	replaced_module/lib/deep/a.go	-	no
 replaced_module	unused	replaced_module/lib/deep/a.go:2:Greet	Greet	no
 replaced_module	use	replaced_module/app/main.go:3:14	deep	maybe=replaced_module/lib/deep/a.go:1
 return_other_package	call	return_other_package/a.go:3:20	New	return_other_package/b/b.go:3
@@ -2368,6 +2500,8 @@ return_other_package	public	return_other_package/b/b.go:2:Box	Box	yes
 return_other_package	public	return_other_package/b/b.go:2:Size	Size	yes
 return_other_package	public	return_other_package/b/b.go:3:New	New	yes
 return_other_package	public	return_other_package/b/b.go:4:Open	Open	yes
+return_other_package	test	return_other_package/a.go	-	no
+return_other_package	test	return_other_package/b/b.go	-	no
 return_other_package	unused	return_other_package/b/b.go:3:New	New	no
 return_other_package	use	return_other_package/a.go:3:13	x	local=return_other_package/a.go:3
 return_other_package	use	return_other_package/a.go:3:18	b	maybe=return_other_package/b/b.go:1
@@ -2391,6 +2525,7 @@ return_two	public	return_two/a.go:2:box	box	no
 return_two	public	return_two/a.go:3:open	open	no
 return_two	public	return_two/a.go:4:load	load	no
 return_two	public	return_two/a.go:5:use	use	no
+return_two	test	return_two/a.go	-	no
 return_two	unused	return_two/a.go:2:box	box	no
 return_two	unused	return_two/a.go:4:load	load	no
 return_two	use	return_two/a.go:3:6	box	return_two/a.go:2
@@ -2419,6 +2554,7 @@ return_type	public	return_type/a.go:2:box	box	no
 return_type	public	return_type/a.go:3:open	open	no
 return_type	public	return_type/a.go:4:make1	make1	no
 return_type	public	return_type/a.go:5:use	use	no
+return_type	test	return_type/a.go	-	no
 return_type	unused	return_type/a.go:2:box	box	no
 return_type	unused	return_type/a.go:4:make1	make1	no
 return_type	use	return_type/a.go:3:6	box	return_type/a.go:2
@@ -2437,6 +2573,8 @@ same_name_not_imported	export	same_name_not_imported/main.go:3:main	main	no
 same_name_not_imported	public	same_name_not_imported/a/a.go:2:Help	Help	yes
 same_name_not_imported	public	same_name_not_imported/main.go:2:Help	Help	no
 same_name_not_imported	public	same_name_not_imported/main.go:3:main	main	no
+same_name_not_imported	test	same_name_not_imported/a/a.go	-	no
+same_name_not_imported	test	same_name_not_imported/main.go	-	no
 same_name_not_imported	unused	same_name_not_imported/a/a.go:2:Help	Help	yes
 same_name_not_imported	unused	same_name_not_imported/main.go:2:Help	Help	no
 same_name_two_packages	call	same_name_two_packages/main.go:6:16	Run	same_name_two_packages/a/a.go:2
@@ -2454,6 +2592,9 @@ same_name_two_packages	import	same_name_two_packages/main.go:4	pool/same_name_tw
 same_name_two_packages	public	same_name_two_packages/a/a.go:2:Run	Run	yes
 same_name_two_packages	public	same_name_two_packages/b/b.go:2:Run	Run	yes
 same_name_two_packages	public	same_name_two_packages/main.go:6:main	main	no
+same_name_two_packages	test	same_name_two_packages/a/a.go	-	no
+same_name_two_packages	test	same_name_two_packages/b/b.go	-	no
+same_name_two_packages	test	same_name_two_packages/main.go	-	no
 same_name_two_packages	unused	same_name_two_packages/a/a.go:2:Run	Run	no
 same_name_two_packages	unused	same_name_two_packages/b/b.go:2:Run	Run	no
 same_name_two_packages	use	same_name_two_packages/main.go:6:14	a	maybe=same_name_two_packages/a/a.go:1
@@ -2466,6 +2607,8 @@ same_package_other_file	export	same_package_other_file/a.go:2:greet	greet	no
 same_package_other_file	export	same_package_other_file/main.go:2:main	main	no
 same_package_other_file	public	same_package_other_file/a.go:2:greet	greet	no
 same_package_other_file	public	same_package_other_file/main.go:2:main	main	no
+same_package_other_file	test	same_package_other_file/a.go	-	no
+same_package_other_file	test	same_package_other_file/main.go	-	no
 same_package_other_file	unused	same_package_other_file/a.go:2:greet	greet	no
 select_receive	call	select_receive/a.go:4:49	open	select_receive/a.go:3
 select_receive	caller	select_receive/a.go:4:49	open	select_receive/a.go:4
@@ -2477,6 +2620,7 @@ select_receive	export	select_receive/a.go:4:use	use	no
 select_receive	public	select_receive/a.go:2:box	box	no
 select_receive	public	select_receive/a.go:3:open	open	no
 select_receive	public	select_receive/a.go:4:use	use	no
+select_receive	test	select_receive/a.go	-	no
 select_receive	unused	select_receive/a.go:2:box	box	no
 select_receive	use	select_receive/a.go:3:6	box	select_receive/a.go:2
 select_receive	use	select_receive/a.go:4:16	box	select_receive/a.go:2
@@ -2494,6 +2638,7 @@ self_reference	public	self_reference/a.go:2:name	name	no
 self_reference	public	self_reference/a.go:2:next	next	no
 self_reference	public	self_reference/a.go:2:node	node	no
 self_reference	public	self_reference/a.go:3:use	use	no
+self_reference	test	self_reference/a.go	-	no
 self_reference	use	self_reference/a.go:2:24	node	self_reference/a.go:2
 self_reference	use	self_reference/a.go:3:12	node	self_reference/a.go:2
 self_reference	use	self_reference/a.go:3:34	n	local=self_reference/a.go:3
@@ -2508,6 +2653,7 @@ shadow_block	export	shadow_block/a.go:2:size	size	no
 shadow_block	export	shadow_block/a.go:3:use	use	no
 shadow_block	public	shadow_block/a.go:2:size	size	no
 shadow_block	public	shadow_block/a.go:3:use	use	no
+shadow_block	test	shadow_block/a.go	-	no
 shadow_block	unused	shadow_block/a.go:2:size	size	no
 shadow_block	use	shadow_block/a.go:3:27	size	local=shadow_block/a.go:3
 shadow_block	use	shadow_block/a.go:3:42	size	local=shadow_block/a.go:3
@@ -2520,6 +2666,7 @@ shadow_builtin	export	shadow_builtin/a.go:2:len	len	no
 shadow_builtin	export	shadow_builtin/a.go:3:use	use	no
 shadow_builtin	public	shadow_builtin/a.go:2:len	len	no
 shadow_builtin	public	shadow_builtin/a.go:3:use	use	no
+shadow_builtin	test	shadow_builtin/a.go	-	no
 shadow_builtin	unused	shadow_builtin/a.go:2:len	len	no
 shadow_builtin	unused	shadow_builtin/a.go:3:use	use	yes
 shadow_builtin	use	shadow_builtin/a.go:2:9	x	local=shadow_builtin/a.go:2
@@ -2531,6 +2678,7 @@ shadow_local	export	shadow_local/a.go:2:size	size	no
 shadow_local	export	shadow_local/a.go:3:use	use	no
 shadow_local	public	shadow_local/a.go:2:size	size	no
 shadow_local	public	shadow_local/a.go:3:use	use	no
+shadow_local	test	shadow_local/a.go	-	no
 shadow_local	unused	shadow_local/a.go:2:size	size	no
 shadow_local	use	shadow_local/a.go:3:17	size	local=shadow_local/a.go:3
 shadow_local	use	shadow_local/a.go:3:40	size	local=shadow_local/a.go:3
@@ -2553,6 +2701,8 @@ shadow_package	public	shadow_package/a.go:4:Run	Run	no
 shadow_package	public	shadow_package/a.go:5:use	use	no
 shadow_package	public	shadow_package/a.go:6:all	all	no
 shadow_package	public	shadow_package/b/b.go:2:Run	Run	yes
+shadow_package	test	shadow_package/a.go	-	no
+shadow_package	test	shadow_package/b/b.go	-	no
 shadow_package	unused	shadow_package/a.go:3:box	box	no
 shadow_package	unused	shadow_package/a.go:6:all	all	yes
 shadow_package	unused	shadow_package/b/b.go:2:Run	Run	no
@@ -2567,6 +2717,7 @@ shadow_parameter	export	shadow_parameter/a.go:2:size	size	no
 shadow_parameter	export	shadow_parameter/a.go:3:use	use	no
 shadow_parameter	public	shadow_parameter/a.go:2:size	size	no
 shadow_parameter	public	shadow_parameter/a.go:3:use	use	no
+shadow_parameter	test	shadow_parameter/a.go	-	no
 shadow_parameter	unused	shadow_parameter/a.go:2:size	size	yes
 shadow_parameter	use	shadow_parameter/a.go:3:32	size	local=shadow_parameter/a.go:3
 shadow_parameter	use	shadow_parameter/a.go:3:9	size	local=shadow_parameter/a.go:3
@@ -2576,6 +2727,7 @@ shadow_result	export	shadow_result/a.go:2:err	err	no
 shadow_result	export	shadow_result/a.go:3:use	use	no
 shadow_result	public	shadow_result/a.go:2:err	err	no
 shadow_result	public	shadow_result/a.go:3:use	use	no
+shadow_result	test	shadow_result/a.go	-	no
 shadow_result	unused	shadow_result/a.go:2:err	err	yes
 shadow_result	use	shadow_result/a.go:3:12	err	local=shadow_result/a.go:3
 shadow_result	use	shadow_result/a.go:3:32	err	local=shadow_result/a.go:3
@@ -2591,6 +2743,7 @@ shadow_type	public	shadow_type/a.go:2:item	item	no
 shadow_type	public	shadow_type/a.go:3:b	b	no
 shadow_type	public	shadow_type/a.go:3:item	item	no
 shadow_type	public	shadow_type/a.go:3:use	use	no
+shadow_type	test	shadow_type/a.go	-	no
 shadow_type	use	shadow_type/a.go:3:40	x	local=shadow_type/a.go:3
 shadow_type	use	shadow_type/a.go:3:45	item	shadow_type/a.go:3
 shadow_type	use	shadow_type/a.go:3:50	b	shadow_type/a.go:3
@@ -2611,6 +2764,7 @@ slice_element	export	slice_element/a.go:4:use	use	no
 slice_element	public	slice_element/a.go:2:box	box	no
 slice_element	public	slice_element/a.go:3:open	open	no
 slice_element	public	slice_element/a.go:4:use	use	no
+slice_element	test	slice_element/a.go	-	no
 slice_element	unused	slice_element/a.go:2:box	box	no
 slice_element	use	slice_element/a.go:3:6	box	slice_element/a.go:2
 slice_element	use	slice_element/a.go:4:15	box	slice_element/a.go:2
@@ -2629,10 +2783,33 @@ test_file	export	test_file/a_test.go:3:TestGreet	TestGreet	yes
 test_file	import	test_file/a_test.go:2	testing	outside
 test_file	public	test_file/a.go:2:Greet	Greet	yes
 test_file	public	test_file/a_test.go:3:TestGreet	TestGreet	no
+test_file	test	test_file/a.go	-	no
+test_file	test	test_file/a_test.go	-	yes
 test_file	unused	test_file/a.go:2:Greet	Greet	no
 test_file	use	test_file/a_test.go:3:15	t	local=test_file/a_test.go:3
 test_file	use	test_file/a_test.go:3:18	testing	outside
 test_file	use	test_file/a_test.go:3:26	T	outside
+test_file_by_name	call	test_file_by_name/test_helpers.go:3:14	diffLists	test_file_by_name/test_helpers.go:2
+test_file_by_name	call	test_file_by_name/test_helpers_test.go:3:30	Diff	test_file_by_name/test_helpers.go:3
+test_file_by_name	caller	test_file_by_name/test_helpers.go:3:14	diffLists	test_file_by_name/test_helpers.go:3
+test_file_by_name	caller	test_file_by_name/test_helpers_test.go:3:30	Diff	test_file_by_name/test_helpers_test.go:3
+test_file_by_name	def	test_file_by_name/test_helpers.go:2:diffLists	diffLists	function
+test_file_by_name	def	test_file_by_name/test_helpers.go:3:Diff	Diff	function
+test_file_by_name	def	test_file_by_name/test_helpers_test.go:3:TestDiff	TestDiff	function
+test_file_by_name	export	test_file_by_name/test_helpers.go:2:diffLists	diffLists	no
+test_file_by_name	export	test_file_by_name/test_helpers.go:3:Diff	Diff	yes
+test_file_by_name	export	test_file_by_name/test_helpers_test.go:3:TestDiff	TestDiff	yes
+test_file_by_name	import	test_file_by_name/test_helpers_test.go:2	testing	outside
+test_file_by_name	public	test_file_by_name/test_helpers.go:2:diffLists	diffLists	no
+test_file_by_name	public	test_file_by_name/test_helpers.go:3:Diff	Diff	yes
+test_file_by_name	public	test_file_by_name/test_helpers_test.go:3:TestDiff	TestDiff	no
+test_file_by_name	test	test_file_by_name/test_helpers.go	-	no
+test_file_by_name	test	test_file_by_name/test_helpers_test.go	-	yes
+test_file_by_name	unused	test_file_by_name/test_helpers.go:2:diffLists	diffLists	no
+test_file_by_name	unused	test_file_by_name/test_helpers.go:3:Diff	Diff	no
+test_file_by_name	use	test_file_by_name/test_helpers_test.go:3:14	t	local=test_file_by_name/test_helpers_test.go:3
+test_file_by_name	use	test_file_by_name/test_helpers_test.go:3:17	testing	outside
+test_file_by_name	use	test_file_by_name/test_helpers_test.go:3:25	T	outside
 test_file_outside	call	test_file_outside/a_test.go:6:33	Greet	test_file_outside/a.go:2
 test_file_outside	caller	test_file_outside/a_test.go:6:33	Greet	test_file_outside/a_test.go:6
 test_file_outside	def	test_file_outside/a.go:2:Greet	Greet	function
@@ -2643,6 +2820,8 @@ test_file_outside	import	test_file_outside/a_test.go:3	testing	outside
 test_file_outside	import	test_file_outside/a_test.go:4	pool/test_file_outside	test_file_outside/
 test_file_outside	public	test_file_outside/a.go:2:Greet	Greet	yes
 test_file_outside	public	test_file_outside/a_test.go:6:TestGreet	TestGreet	no
+test_file_outside	test	test_file_outside/a.go	-	no
+test_file_outside	test	test_file_outside/a_test.go	-	yes
 test_file_outside	unused	test_file_outside/a.go:2:Greet	Greet	no
 test_file_outside	use	test_file_outside/a_test.go:6:15	t	local=test_file_outside/a_test.go:6
 test_file_outside	use	test_file_outside/a_test.go:6:18	testing	outside
@@ -2665,6 +2844,7 @@ type_switch	public	type_switch/a.go:3:open	open	no
 type_switch	public	type_switch/a.go:4:door	door	no
 type_switch	public	type_switch/a.go:5:open	open	no
 type_switch	public	type_switch/a.go:6:use	use	no
+type_switch	test	type_switch/a.go	-	no
 type_switch	unused	type_switch/a.go:2:box	box	no
 type_switch	unused	type_switch/a.go:4:door	door	no
 type_switch	use	type_switch/a.go:3:6	box	type_switch/a.go:2
@@ -2685,6 +2865,7 @@ unicode_before	export	unicode_before/a.go:2:greet	greet	no
 unicode_before	export	unicode_before/a.go:3:use	use	no
 unicode_before	public	unicode_before/a.go:2:greet	greet	no
 unicode_before	public	unicode_before/a.go:3:use	use	no
+unicode_before	test	unicode_before/a.go	-	no
 unicode_before	unused	unicode_before/a.go:2:greet	greet	no
 unicode_before	unused	unicode_before/a.go:3:use	use	yes
 unicode_name	call	unicode_name/a.go:3:13	größe	unicode_name/a.go:2
@@ -2695,6 +2876,7 @@ unicode_name	export	unicode_name/a.go:2:größe	größe	no
 unicode_name	export	unicode_name/a.go:3:use	use	no
 unicode_name	public	unicode_name/a.go:2:größe	größe	no
 unicode_name	public	unicode_name/a.go:3:use	use	no
+unicode_name	test	unicode_name/a.go	-	no
 unicode_name	unused	unicode_name/a.go:2:größe	größe	no
 unicode_name	unused	unicode_name/a.go:3:use	use	yes
 unused_calls_itself	call	unused_calls_itself/a.go:11:24	used	unused_calls_itself/a.go:6
@@ -2726,6 +2908,7 @@ unused_calls_itself	public	unused_calls_itself/a.go:6:used	used	no
 unused_calls_itself	public	unused_calls_itself/a.go:8:next	next	no
 unused_calls_itself	public	unused_calls_itself/a.go:8:tree	tree	no
 unused_calls_itself	public	unused_calls_itself/a.go:9:leaf	leaf	no
+unused_calls_itself	test	unused_calls_itself/a.go	-	no
 unused_calls_itself	unused	unused_calls_itself/a.go:4:low	low	no
 unused_calls_itself	unused	unused_calls_itself/a.go:5:high	high	yes
 unused_calls_itself	unused	unused_calls_itself/a.go:6:used	used	no
@@ -2749,6 +2932,8 @@ unused_exported	import	unused_exported/main/a.go:3	pool/unused_exported/kit	unus
 unused_exported	public	unused_exported/kit/a.go:3:Never	Never	yes
 unused_exported	public	unused_exported/kit/a.go:4:Ever	Ever	yes
 unused_exported	public	unused_exported/main/a.go:5:main	main	no
+unused_exported	test	unused_exported/kit/a.go	-	no
+unused_exported	test	unused_exported/main/a.go	-	no
 unused_exported	unused	unused_exported/kit/a.go:3:Never	Never	yes
 unused_exported	unused	unused_exported/kit/a.go:4:Ever	Ever	no
 unused_exported	use	unused_exported/main/a.go:5:14	kit	maybe=unused_exported/kit/a.go:1
@@ -2762,6 +2947,7 @@ variadic	export	variadic/a.go:2:all	all	no
 variadic	export	variadic/a.go:3:use	use	no
 variadic	public	variadic/a.go:2:all	all	no
 variadic	public	variadic/a.go:3:use	use	no
+variadic	test	variadic/a.go	-	no
 variadic	unused	variadic/a.go:2:all	all	no
 variadic	use	variadic/a.go:2:9	x	local=variadic/a.go:2
 variadic	use	variadic/a.go:3:24	x	local=variadic/a.go:3
@@ -2775,5 +2961,7 @@ workspace_modules	export	workspace_modules/two/main.go:3:main	main	no
 workspace_modules	import	workspace_modules/two/main.go:2	example.com/one	workspace_modules/one/
 workspace_modules	public	workspace_modules/one/a.go:2:Greet	Greet	yes
 workspace_modules	public	workspace_modules/two/main.go:3:main	main	no
+workspace_modules	test	workspace_modules/one/a.go	-	no
+workspace_modules	test	workspace_modules/two/main.go	-	no
 workspace_modules	unused	workspace_modules/one/a.go:2:Greet	Greet	no
 workspace_modules	use	workspace_modules/two/main.go:3:14	one	maybe=workspace_modules/one/a.go:1

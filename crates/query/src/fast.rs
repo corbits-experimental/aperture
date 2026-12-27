@@ -32,7 +32,7 @@ const REMEMBER: u64 = 20;
 
 pub fn run(p: &Plan, db: &Database) -> Result<Answer> {
     p.check()?;
-    let p = &Plan { define: p.define.iter().map(|(n, s)| (n.clone(), turned(s.clone()))).collect(), find: p.find.iter().map(|(n, s)| (n.clone(), turned(s.clone()))).collect(), keep: p.keep.clone().map(within) };
+    let p = &Plan { define: p.define.iter().map(|(n, s)| (n.clone(), turned(db, s.clone()))).collect(), find: p.find.iter().map(|(n, s)| (n.clone(), turned(db, s.clone()))).collect(), keep: p.keep.clone().map(|c| within(db, c)) };
     // Each part of the condition is applied as soon as all it speaks of is
     // known, and turned to ask from there.
     let vars: Vec<String> = p.find.iter().map(|f| f.0.clone()).collect();
@@ -42,7 +42,7 @@ pub fn run(p: &Plan, db: &Database) -> Result<Answer> {
     if let Some(c) = &p.keep { flat(c, &mut all); }
     for c in all {
         let at = c.free().iter().map(|v| vars.iter().position(|x| x == v).unwrap()).max().unwrap_or(0);
-        keep[at].push(toward(c, &vars[at]));
+        keep[at].push(toward(db, c, &vars[at]));
     }
     // What speaks of nothing else is asked once, not for each row.
     let (own, keep): (Vec<Cond>, Vec<Cond>) = keep.into_iter().zip(&p.find).map(|(all, (name, s))| {
@@ -98,7 +98,7 @@ pub fn run(p: &Plan, db: &Database) -> Result<Answer> {
 
 /// Say the same so that it is a condition on `x`: from `a in callers of x` to
 /// `x in callees of a`.
-fn toward(c: Cond, x: &str) -> Cond {
+fn toward(db: &Database, c: Cond, x: &str) -> Cond {
     let me = |s: &Set| matches!(s, Set::Var(v) if v == x);
     match c {
         Cond::In(a, s) if a != x => match *s {
@@ -108,22 +108,48 @@ fn toward(c: Cond, x: &str) -> Cond {
             s => Cond::In(a, s.into()),
         },
         // For all of `x` at once, not for one after the other.
-        Cond::Some(s) if matches!(&*s, Set::Linked { set, within: Some(_), least: 1, .. } if me(set)) => { let Set::Linked { rel, back, within: Some(to), .. } = *s else { unreachable!() }; Cond::Link { var: x.into(), rel, back, to } }
+        Cond::Some(s) if matches!(&*s, Set::Linked { set, within: Some(_), least: 1, .. } if me(set)) => { let Set::Linked { rel, back, within: Some(to), .. } = *s else { unreachable!() }; toward(db, Cond::Link { var: x.into(), rel, back, to }, x) }
+        // What is linked to it is little; what `to` picks for it may be all there is.
+        Cond::Link { var, rel, back, to } if var == x && picks(&to, x) && steps(db, &rel, back) => Cond::Some(among(*to, x, &Set::Step { of: Set::Var(var).into(), rel, back }).into()),
         Cond::Link { var, rel, back, to } if var != x && me(&to) => Cond::Link { var: x.into(), rel, back: !back, to: Set::Var(var).into() },
         Cond::Compare(a, op, b, n) if a.0 != x && b.0 == x => Cond::Compare(b, op.turned(), a, -n),
-        Cond::Not(c) => Cond::Not(toward(*c, x).into()),
-        Cond::And(v) => Cond::And(v.into_iter().map(|c| toward(c, x)).collect()),
-        Cond::Or(v) => Cond::Or(v.into_iter().map(|c| toward(c, x)).collect()),
+        Cond::Not(c) => Cond::Not(toward(db, *c, x).into()),
+        Cond::And(v) => Cond::And(v.into_iter().map(|c| toward(db, c, x)).collect()),
+        Cond::Or(v) => Cond::Or(v.into_iter().map(|c| toward(db, c, x)).collect()),
         c => c,
     }
 }
 
+/// Does a condition in this set speak of `x`, so that it is another one for each?
+fn picks(s: &Set, x: &str) -> bool {
+    match s {
+        Set::Where { set, var, cond } => var != x && (picks(set, x) || cond.free().iter().any(|v| v == x)),
+        Set::Both(a, b) => picks(a, x) || picks(b, x),
+        Set::Except(a, _) => picks(a, x),
+        _ => false,
+    }
+}
+/// What of `s` is in `few`, with the conditions asked of nothing else.
+fn among(s: Set, x: &str, few: &Set) -> Set {
+    match s {
+        Set::Where { set, var, cond } => Set::Where { set: among(*set, x, few).into(), var, cond },
+        Set::Both(a, b) if picks(&a, x) => Set::Both(among(*a, x, few).into(), b),
+        Set::Both(a, b) => Set::Both(a, among(*b, x, few).into()),
+        Set::Except(a, b) => Set::Except(among(*a, x, few).into(), b),
+        s => Set::Both(few.clone().into(), s.into()),
+    }
+}
+/// Can the links of one thing be asked for in this direction?
+fn steps(db: &Database, rel: &str, back: bool) -> bool {
+    db.get(rel).is_ok_and(|r| { let mut known = vec![false; r.columns().len()]; known.len() > 1 && { known[back as usize] = true; r.cost(&known).is_some() } })
+}
+
 /// The same set, with every condition inside it asked from the thing that it
 /// picks. `functions g where x in g` starts at `x` then, not at each function.
-fn turned(s: Set) -> Set {
-    let b = |s: Box<Set>| Box::new(turned(*s));
+fn turned(db: &Database, s: Set) -> Set {
+    let b = |s: Box<Set>| Box::new(turned(db, *s));
     match s {
-        Set::Where { set, var, cond } => { let cond = toward(within(*cond), &var).into(); Set::Where { set: b(set), var, cond } }
+        Set::Where { set, var, cond } => { let cond = toward(db, within(db, *cond), &var).into(); Set::Where { set: b(set), var, cond } }
         Set::Both(x, y) => Set::Both(b(x), b(y)),
         Set::Either(x, y) => Set::Either(b(x), b(y)),
         Set::Except(x, y) => Set::Except(b(x), b(y)),
@@ -134,16 +160,16 @@ fn turned(s: Set) -> Set {
         s @ (Set::From { .. } | Set::Name(_) | Set::Var(_)) => s,
     }
 }
-fn within(c: Cond) -> Cond {
-    let b = |s: Box<Set>| Box::new(turned(*s));
+fn within(db: &Database, c: Cond) -> Cond {
+    let b = |s: Box<Set>| Box::new(turned(db, *s));
     match c {
         Cond::In(v, s) => Cond::In(v, b(s)),
         Cond::Link { var, rel, back, to } => Cond::Link { var, rel, back, to: b(to) },
         Cond::Some(s) => Cond::Some(b(s)),
         Cond::Count(s, op, n) => Cond::Count(b(s), op, n),
-        Cond::Not(c) => Cond::Not(within(*c).into()),
-        Cond::And(v) => Cond::And(v.into_iter().map(within).collect()),
-        Cond::Or(v) => Cond::Or(v.into_iter().map(within).collect()),
+        Cond::Not(c) => Cond::Not(within(db, *c).into()),
+        Cond::And(v) => Cond::And(v.into_iter().map(|c| within(db, c)).collect()),
+        Cond::Or(v) => Cond::Or(v.into_iter().map(|c| within(db, c)).collect()),
         c @ (Cond::Test { .. } | Cond::Compare(..)) => c,
     }
 }
@@ -506,7 +532,7 @@ pub fn values(db: &Database, from: &[Source], i: u32) -> Result<Vec<(Val, bool)>
 /// of them at once.
 pub fn count(db: &Database, p: &Plan, s: &Set, rows: &[&[u32]]) -> Result<Option<Vec<(usize, usize)>>> {
     if rows.len() < MANY || !p.define.is_empty() { return Ok(None); }
-    let s = turned(s.clone());
+    let s = turned(db, s.clone());
     let free = s.free();
     let [x] = free.as_slice() else { return Ok(None) };
     let Some(col) = p.find.iter().position(|f| f.0 == *x) else { return Ok(None) };

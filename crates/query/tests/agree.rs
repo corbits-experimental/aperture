@@ -182,3 +182,36 @@ fn mistakes_are_named() {
     let odd = Plan::find(Set::name("odd")).defining("odd", Set::from("thing", vec![], 0).except(Set::name("odd")));
     assert!(say(odd).contains("`odd` is defined by what is not in it"));
 }
+/// What nothing of another colour calls: for each thing it is another set that
+/// must not call it, which must not be made from all there is.
+#[test]
+fn another_set_for_each_thing_is_not_made_from_all() {
+    struct Colour(std::sync::Arc<std::sync::atomic::AtomicUsize>, u32);
+    impl Relation for Colour {
+        fn name(&self) -> &str { "colour" }
+        fn columns(&self) -> &[&'static str] { &["thing", "colour"] }
+        fn cost(&self, known: &[bool]) -> Option<f64> { Some(if known[0] { 1.0 } else { self.1 as f64 }) }
+        fn rows(&self, known: &[Option<Val>], _: &[bool], take: Take) -> Result<()> {
+            let of = known[0].as_ref().and_then(|v| v.id());
+            for i in of.map_or(0..self.1, |i| i..i + 1) {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let r = [Val::Id(i), Val::Int((i % 7) as i64)];
+                if r.iter().zip(known).all(|(v, k)| k.as_ref().is_none_or(|k| k == v)) { take(&r, true); }
+            }
+            Ok(())
+        }
+    }
+    let (n, read) = (2000, std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let calls = |i: u32| (i + if i % 2 == 0 { 7 } else { 1 }) % n;
+    let mut db = links(&(0..n).map(|i| (i, calls(i), true)).collect::<Vec<_>>());
+    db.add(Colour(read.clone(), n));
+    let (all, colour) = (|| Set::from("thing", vec![], 0), |v: &str| (v.to_string(), vec![plan::Source::new("colour", 1)]));
+    let other = Set::Where { set: all().into(), var: "a".into(), cond: Cond::Compare(colour("a"), Op::Ne, colour("f"), 0).into() };
+    let none = Cond::Not(Cond::Link { var: "f".into(), rel: "calls".into(), back: true, to: other.into() }.into());
+    let p = Plan::find(Set::Where { set: all().into(), var: "f".into(), cond: none.into() });
+    let found = fast::run(&p, &db).unwrap().found();
+    let called: std::collections::BTreeSet<u32> = (0..n).filter(|i| i % 7 != calls(*i) % 7).map(calls).collect();
+    assert_eq!(ids(&found.yes), (0..n).filter(|i| !called.contains(i)).collect::<Vec<_>>());
+    let read = read.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(read < 10 * n as usize, "{read} facts read for {n} things");
+}

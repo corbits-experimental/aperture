@@ -10,6 +10,7 @@
 //! - `caller`: the function that a call stands in, or `top`;
 //! - `unused`: whether nothing uses a definition, by the analysis `unused`;
 //! - `public`: whether its package offers a definition to other projects;
+//! - `test`: whether a file is one of tests;
 //! - `flow`: whether what `source()` gives reaches a call of `sink`;
 //! - `cycle`: the files that a file depends on in a circle, by `cycles`.
 use aperture_lib::{Aperture, model::*};
@@ -80,6 +81,10 @@ pub fn of(root: &Path, history: bool) -> Facts {
     // A fourth column says that a row is not certain.
     let shown: BTreeMap<String, bool> = rows.iter().map(|r| (r.iter().take(3).map(|c| c.as_str().map_or(c.to_string(), String::from)).collect::<Vec<_>>().join(" "), r.get(3).is_none_or(|c| c == "yes"))).collect();
     for (_, n) in g.symbols() { let known = shown.get(&format!("{} {} {}", n.path(), n.qname(), n.line)); out.entry(("public".into(), format!("{}:{}:{}", n.path(), line(&n), n.name()))).or_insert(Said { certain: known != Some(&false), ..Default::default() }).answers.insert(if known.is_some() { "yes" } else { "no" }.into()); }
+    let files = ap.analyze("ask", serde_json::json!({ "query": "find files f where f.is_test", "limit": 1_000_000 }).as_object().unwrap()).unwrap();
+    let Shape::Table { rows, .. } = files.shape else { panic!("no table") };
+    let tests: BTreeSet<&str> = rows.iter().filter_map(|r| r[0].as_str()).collect();
+    for (_, n) in g.nodes().filter(|(_, n)| n.kind == NodeKind::File) { out.insert(("test".into(), n.path().into()), Said { answers: [if tests.contains(n.path()) { "yes" } else { "no" }.to_string()].into(), certain: true, call: false }); }
     // The dependencies that hold each circle together name all of a small one.
     let circles = ap.analyze("cycles", serde_json::json!({ "tests": true, "view": "cuts", "limit": 1_000_000 }).as_object().unwrap()).unwrap();
     let Shape::Sections { sections } = circles.shape else { panic!("no sections") };
