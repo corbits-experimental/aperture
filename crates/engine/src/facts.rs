@@ -4,6 +4,7 @@
 
 use crate::Engine;
 use aperture_model::{sheet::Part, *};
+use aperture_module_api::Bodies;
 use aperture_store_api::*;
 use bytemuck::{Pod, Zeroable, cast_slice};
 use rayon::prelude::*;
@@ -185,7 +186,19 @@ impl Outline {
 
 /// Bump when the shape of [`Outline`] changes.
 const OUTLINES: u64 = 0x0720;
-fn outline_key(k: &FactKey) -> FactKey { FactKey { extractor: mix(k.extractor ^ OUTLINES), ..*k } }
+fn outline_key(k: &FactKey) -> FactKey { beside(k, OUTLINES) }
+/// Files of an earlier version that are larger are left out.
+pub(crate) const LARGEST: usize = 3 << 20;
+/// Bump when what is kept in [`Engine::bodies`] changes.
+const BODIES: u64 = 0x0100;
+
+/// The first bits of a key say what read the file, so that what an earlier
+/// program read can be told from what is still of use.
+const READER: u64 = 0xffff << 48;
+pub(crate) fn key_of(reader: u64, rest: u64) -> u64 { reader & READER | rest & !READER }
+fn beside(k: &FactKey, what: u64) -> FactKey { FactKey { extractor: key_of(k.extractor, mix(k.extractor ^ what)), ..*k } }
+/// Who read what is in the cache.
+const READERS: &str = "readers";
 
 /// Facts on their way into the cache, as they are written.
 pub(crate) type Put = [(FactKey, Vec<u8>); 2];
@@ -216,6 +229,48 @@ impl Engine {
             out.par_extend(self.stores.facts.get_many(part)?.into_par_iter().map(|b| postcard::from_bytes(&b?).ok().map(Arc::new)));
         }
         Ok(out)
+    }
+    /// The name of each function in these versions of files, and a hash of its
+    /// code. A long history has very many versions, so no more is kept of them.
+    pub(crate) fn bodies(&self, path: &str, blobs: &[BlobId]) -> Result<Vec<Option<Bodies>>> {
+        let (Some(l), Some(extractor)) = (self.language(path), self.extractor(path)) else { return Ok(vec![None; blobs.len()]) };
+        let keys: Vec<FactKey> = blobs.iter().map(|b| FactKey { blob: *b, extractor }).collect();
+        let small: Vec<FactKey> = keys.iter().map(|k| beside(k, BODIES)).collect();
+        let mut out: Vec<Option<Bodies>> = self.stores.facts.get_many(&small)?.into_par_iter().map(|b| postcard::from_bytes(&b?).ok()).collect();
+        let of = |f: &FileFacts| -> Bodies { f.defs.iter().enumerate().filter(|(_, d)| d.kind.is_callable()).map(|(i, d)| (f.qualified_name(i), d.ast_hash)).collect() };
+        let need: Vec<usize> = (0..keys.len()).filter(|i| out[*i].is_none()).collect();
+        for part in need.chunks(READ) {
+            // What is indexed now was read already.
+            let known = self.facts(&part.iter().map(|i| keys[*i]).collect::<Vec<_>>())?;
+            let mut made: Vec<(usize, Bodies)> = part.iter().zip(&known).filter_map(|(i, f)| Some((*i, of(f.as_deref()?)))).collect();
+            let rest: Vec<usize> = part.iter().zip(&known).filter(|(_, f)| f.is_none()).map(|(i, _)| *i).collect();
+            if !rest.is_empty() && let Some(v) = &self.stores.vcs {
+                let texts = v.blobs(&rest.iter().map(|i| blobs[*i]).collect::<Vec<_>>())?;
+                made.par_extend(rest.par_iter().zip(texts).filter_map(|(i, b)| {
+                    let b = b.filter(|b| b.len() < LARGEST)?;
+                    let src = std::str::from_utf8(&b).ok()?;
+                    Some((*i, of(&l.extract(path, src, &l.parse(path, src)?, &self.config.limits))))
+                }));
+            }
+            self.stores.facts.put_many(&made.iter().map(|(i, b)| Ok((small[*i], postcard::to_allocvec(b).map_err(|e| Error::backend("facts", e))?))).collect::<Result<Vec<_>>>()?)?;
+            for (i, b) in made { out[i] = Some(b); }
+        }
+        Ok(out)
+    }
+    /// What reads the files of all languages, and that as it is kept.
+    pub(crate) fn readers(&self) -> Result<(Vec<u64>, Vec<u8>)> {
+        let mut v: Vec<u64> = self.modules.languages.iter().map(|l| self.reader(&**l) & READER).collect();
+        v.sort_unstable();
+        let b = postcard::to_allocvec(&v).map_err(|e| Error::backend("facts", e))?;
+        Ok((v, b))
+    }
+    /// Drop what earlier versions of the program read, which is of no use to
+    /// this one. What views said (`kept`) does not depend on who read the files.
+    pub(crate) fn drop_superseded(&self, kept: &FxHashSet<u64>) -> Result<()> {
+        let (readers, now) = self.readers()?;
+        if self.stores.facts.meta(READERS)?.is_some_and(|b| b == now) { return Ok(()); }
+        self.stores.facts.retain(&|k| readers.binary_search(&(k.extractor & READER)).is_ok() || kept.contains(&k.extractor))?;
+        self.stores.facts.set_meta(&[(READERS, &now)])
     }
     /// Facts as the cache has them, and their outline.
     pub(crate) fn put(&self, k: FactKey, f: &FileFacts) -> Result<Put> {

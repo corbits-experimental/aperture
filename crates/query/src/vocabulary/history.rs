@@ -155,13 +155,13 @@ fn touched(s: &Setting, past: &Past) -> Result<Vec<(usize, u32)>> {
     // history has gigabytes of facts. What was read stays in the index, so
     // whoever stops this goes on from there the next time.
     s.cx.files.may_read_history()?;
-    let mut facts: FxHashMap<BlobId, Vec<(String, u64)>> = FxHashMap::default();
+    let mut facts: FxHashMap<BlobId, Bodies> = FxHashMap::default();
     let step = s.cx.progress.step("read earlier versions of functions (new ones only; they are kept for next time)", want.values().map(|x| x.1.len()).sum());
     for (path, blobs) in want.values() {
         for some in blobs.chunks(AT_ONCE) {
-            for (b, f) in some.iter().zip(s.cx.files.historical(path, some)?) {
+            for (b, f) in some.iter().zip(s.cx.files.bodies(path, some)?) {
                 step.tick()?;
-                if let Some(f) = f { facts.insert(*b, f.defs.iter().enumerate().filter(|(_, d)| d.kind.is_callable()).map(|(i, d)| (f.qualified_name(i), d.ast_hash)).collect()); }
+                if let Some(f) = f { facts.insert(*b, f); }
             }
         }
     }

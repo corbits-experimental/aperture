@@ -359,3 +359,21 @@ fn a_new_version_of_a_module_reads_every_file_again() {
         assert!(f.attrs.contains(&format!("\"says\":{v}")), "{v}: {}", f.attrs);
     }
 }
+
+/// What another version of the program read goes; what is of use stays.
+#[test]
+fn superseded_facts_are_dropped() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("a.ts"), "export function f() { return 1 }\n").unwrap();
+    let a = open(d.path());
+    let f = &a.stores().facts;
+    let old = FactKey { blob: BlobId([7; 20]), extractor: 0x1234_0000_0000_0001 };
+    f.put_many(&[(old, b"old".to_vec())]).unwrap();
+    // As long as the readers are the same, nothing is looked through.
+    a.rebuild().unwrap();
+    assert!(f.get_many(&[old]).unwrap()[0].is_some());
+    f.set_meta(&[("readers", b"others")]).unwrap();
+    a.rebuild().unwrap();
+    assert!(f.get_many(&[old]).unwrap()[0].is_none());
+    assert_eq!(a.rebuild().unwrap().parsed, 0, "what this one read is still there");
+}

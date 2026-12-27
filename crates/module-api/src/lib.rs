@@ -438,16 +438,21 @@ pub struct SymbolChange {
     #[serde(skip)]
     pub measured: Vec<(String, f64)>,
 }
+/// Functions of a file by name, and a hash of the code of each.
+pub type Bodies = Vec<(String, u64)>;
 pub trait FactsView: Sync {
     fn paths(&self) -> Vec<String>;
     fn facts(&self, path: &str) -> Option<Arc<FileFacts>>;
-    /// Extract facts for a historical blob, using the cache.
     /// May the whole history be read now? Fails if someone should ask for it
     /// first, because it takes long and never was.
     fn may_read_history(&self) -> Result<()> { Ok(()) }
     /// It was read, down to the last version.
     fn history_was_read(&self) -> Result<()> { Ok(()) }
+    /// Facts of earlier versions of a file, using the cache.
     fn historical(&self, path: &str, blobs: &[BlobId]) -> Result<Vec<Option<Arc<FileFacts>>>>;
+    /// Only the functions in them: enough to tell which ones changed, and much
+    /// less to keep and read. Any path of the same language will do.
+    fn bodies(&self, path: &str, blobs: &[BlobId]) -> Result<Vec<Option<Bodies>>>;
     fn source(&self, path: &str) -> Option<String>;
     /// The same, and whether the index is about this very text.
     fn source_now(&self, path: &str) -> Option<(String, bool)>;
