@@ -100,7 +100,10 @@ enum Cmd {
     Blame(T),
     /// Symbols added, removed, moved or edited since a revision, as a plain
     /// list; `review` says what the change means
-    Diff { from: String, to: Option<String> },
+    Diff { from: String, to: Option<String>, /// Only what was added, removed, moved, renamed, or changed its signature, or was only modified, as in `--only moved,renamed`
+        #[arg(long)] only: Option<String>, /// Only this kind, such as function, method or struct
+        #[arg(short, long)] kind: Option<String>, /// Only in this directory, file or glob, now or before
+        #[arg(short, long)] path: Option<String> },
     /// What a reviewer should know about a change: risk, what it breaks and
     /// reaches, tests to run, and what it left out
     Review { /// Compare with the point where work left this revision, such as main; without it, uncommitted changes or the last commit
@@ -260,7 +263,7 @@ fn run(cli: Cli) -> Result<u8, Error> {
         Cmd::History(t) => ("history", json!({ "target": p(&t.target) })),
         Cmd::Log { path } => ("log", json!({ "path": p(path) })),
         Cmd::Blame(t) => ("blame", json!({ "target": p(&t.target) })),
-        Cmd::Diff { from, to } => ("diff", json!({ "from": from, "to": to })),
+        Cmd::Diff { from, to, only, kind, path } => ("diff", json!({ "from": from, "to": to, "only": only.clone().unwrap_or_default(), "kind": kind, "path": path.clone().unwrap_or_default() })),
         Cmd::Backfill { commits } => ("backfill", json!({ "commits": commits })),
         Cmd::Limits => ("limits", json!({})),
         Cmd::Analyze { analysis: None, .. } if !cli.bare && matches!(cli.format.as_deref(), None | Some("text" | "compact")) => ("catalogue", json!({})),

@@ -60,10 +60,12 @@ def grade(q, r):
     want, got = set(map(plain, q['answer'])), set(map(plain, said(r['answer']))); both = len(want & got)
     return dict(exact=want == got, found=both / len(want), right=both / len(got) if got else 0.0, missing=sorted(want - got), extra=sorted(got - want))
 jobs = [(q, arm) for q in questions for arm in arms]
-done = list(ThreadPoolExecutor(o.at_once).map(lambda j: (lambda r: dict(id=j[0]['id'], kind=j[0]['kind'], ask=j[0]['ask'], arm=j[1], **r, **grade(j[0], r)))(session(*j)), jobs))
+def one(job):
+    q, arm = job; r = session(q['ask'], arm); d = dict(id=q['id'], kind=q['kind'], ask=q['ask'], arm=arm, **r, **grade(q, r))
+    if o.print: print(f"{d['id']:14} {d['arm']:8} {'exact' if d['exact'] else '     '} found {d['found']:4.0%} right {d['right']:4.0%} ${d['cost']:.2f} {d['turns']:3} steps {d['s']:4.0f} s{'' if d['ended'] else ' NOT ENDED'}", flush=True)
+    return d
+done = list(ThreadPoolExecutor(o.at_once).map(one, jobs))
 if o.save: json.dump(done, open(o.save, 'w'), indent=1)
-if o.print:
-    for d in done: print(f"{d['id']:14} {d['arm']:8} {'exact' if d['exact'] else '     '} found {d['found']:4.0%} right {d['right']:4.0%} ${d['cost']:.2f} {d['turns']:3} steps {d['s']:4.0f} s{'' if d['ended'] else ' NOT ENDED'}")
 def line(name, v):
     k = len(v); m = lambda f: sum(d[f] for d in v) / k
     print(f"{name:24} exact {sum(d['exact'] for d in v):2}/{k:<2} found {m('found'):4.0%} right {m('right'):4.0%}  ${m('cost'):.2f} {m('turns'):4.1f} steps {m('s'):4.0f} s {m('tokens') / 1000:5.0f}k tokens  unfinished {sum(not d['ended'] for d in v)}, used it {sum(d['used'] > 0 for d in v)}")

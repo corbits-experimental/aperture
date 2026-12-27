@@ -57,6 +57,7 @@ diff_file_moved_one_changed	blame	diff_file_moved_one_changed/lib/b.py:one	one	A
 diff_file_moved_one_changed	blame	diff_file_moved_one_changed/lib/b.py:two	two	Ann=1 Bob=1
 diff_file_moved_one_changed	diff	diff_file_moved_one_changed/first:diff_file_moved_one_changed/a.py:one	one	added
 diff_file_moved_one_changed	diff	diff_file_moved_one_changed/first:diff_file_moved_one_changed/a.py:two	two	added
+diff_file_moved_one_changed	diff	diff_file_moved_one_changed/second:diff_file_moved_one_changed/lib/b.py:file	file	moved
 diff_file_moved_one_changed	diff	diff_file_moved_one_changed/second:diff_file_moved_one_changed/lib/b.py:one	one	nothing
 diff_file_moved_one_changed	diff	diff_file_moved_one_changed/second:diff_file_moved_one_changed/lib/b.py:two	two	modified
 diff_file_moved_one_changed	file	diff_file_moved_one_changed/lib/b.py	-	diff_file_moved_one_changed/first diff_file_moved_one_changed/second
@@ -68,6 +69,7 @@ diff_file_moved_untouched	blame	diff_file_moved_untouched/lib/b.py:one	one	Ann=2
 diff_file_moved_untouched	blame	diff_file_moved_untouched/lib/b.py:two	two	Ann=2
 diff_file_moved_untouched	diff	diff_file_moved_untouched/first:diff_file_moved_untouched/a.py:one	one	added
 diff_file_moved_untouched	diff	diff_file_moved_untouched/first:diff_file_moved_untouched/a.py:two	two	added
+diff_file_moved_untouched	diff	diff_file_moved_untouched/second:diff_file_moved_untouched/lib/b.py:file	file	moved
 diff_file_moved_untouched	diff	diff_file_moved_untouched/second:diff_file_moved_untouched/lib/b.py:one	one	nothing
 diff_file_moved_untouched	diff	diff_file_moved_untouched/second:diff_file_moved_untouched/lib/b.py:two	two	nothing
 diff_file_moved_untouched	file	diff_file_moved_untouched/lib/b.py	-	diff_file_moved_untouched/first diff_file_moved_untouched/second
@@ -152,18 +154,21 @@ file_moved_to_folder	asked	file_moved_to_folder/src/deep/a.ts:one	one	file_moved
 file_moved_to_folder	blame	file_moved_to_folder/src/deep/a.ts:one	one	Ann=2 Cem=1
 file_moved_to_folder	diff	file_moved_to_folder/change:file_moved_to_folder/src/deep/a.ts:one	one	modified
 file_moved_to_folder	diff	file_moved_to_folder/first:file_moved_to_folder/a.ts:one	one	added
+file_moved_to_folder	diff	file_moved_to_folder/move:file_moved_to_folder/src/deep/a.ts:file	file	moved
 file_moved_to_folder	diff	file_moved_to_folder/move:file_moved_to_folder/src/deep/a.ts:one	one	nothing
 file_moved_to_folder	file	file_moved_to_folder/src/deep/a.ts	-	file_moved_to_folder/change file_moved_to_folder/first file_moved_to_folder/move
 file_moved_to_folder	touched	file_moved_to_folder/src/deep/a.ts:one	one	file_moved_to_folder/change file_moved_to_folder/first maybe=file_moved_to_folder/move
 file_renamed	asked	file_renamed/b.ts:one	one	file_renamed/first maybe=file_renamed/rename
 file_renamed	blame	file_renamed/b.ts:one	one	Ann=3
 file_renamed	diff	file_renamed/first:file_renamed/a.ts:one	one	added
+file_renamed	diff	file_renamed/rename:file_renamed/b.ts:file	file	renamed
 file_renamed	diff	file_renamed/rename:file_renamed/b.ts:one	one	nothing
 file_renamed	file	file_renamed/b.ts	-	file_renamed/first file_renamed/rename
 file_renamed	touched	file_renamed/b.ts:one	one	file_renamed/first maybe=file_renamed/rename
 file_renamed_and_changed	asked	file_renamed_and_changed/b.ts:one	one	file_renamed_and_changed/first file_renamed_and_changed/rename_and_change
 file_renamed_and_changed	blame	file_renamed_and_changed/b.ts:one	one	Ann=6 Bob=1
 file_renamed_and_changed	diff	file_renamed_and_changed/first:file_renamed_and_changed/a.ts:one	one	added
+file_renamed_and_changed	diff	file_renamed_and_changed/rename_and_change:file_renamed_and_changed/b.ts:file	file	renamed
 file_renamed_and_changed	diff	file_renamed_and_changed/rename_and_change:file_renamed_and_changed/b.ts:one	one	modified
 file_renamed_and_changed	file	file_renamed_and_changed/b.ts	-	file_renamed_and_changed/first file_renamed_and_changed/rename_and_change
 file_renamed_and_changed	touched	file_renamed_and_changed/b.ts:one	one	file_renamed_and_changed/first file_renamed_and_changed/rename_and_change
@@ -173,6 +178,7 @@ file_renamed_and_replaced	blame	file_renamed_and_replaced/a.ts:other	other	Cem=3
 file_renamed_and_replaced	blame	file_renamed_and_replaced/b.ts:one	one	Ann=3
 file_renamed_and_replaced	diff	file_renamed_and_replaced/first:file_renamed_and_replaced/a.ts:one	one	added
 file_renamed_and_replaced	diff	file_renamed_and_replaced/new_at_old_place:file_renamed_and_replaced/a.ts:other	other	added
+file_renamed_and_replaced	diff	file_renamed_and_replaced/rename:file_renamed_and_replaced/b.ts:file	file	renamed
 file_renamed_and_replaced	diff	file_renamed_and_replaced/rename:file_renamed_and_replaced/b.ts:one	one	nothing
 file_renamed_and_replaced	file	file_renamed_and_replaced/a.ts	-	file_renamed_and_replaced/first file_renamed_and_replaced/new_at_old_place file_renamed_and_replaced/rename
 file_renamed_and_replaced	file	file_renamed_and_replaced/b.ts	-	file_renamed_and_replaced/first file_renamed_and_replaced/rename
@@ -180,8 +186,10 @@ file_renamed_and_replaced	touched	file_renamed_and_replaced/a.ts:other	other	fil
 file_renamed_and_replaced	touched	file_renamed_and_replaced/b.ts:one	one	file_renamed_and_replaced/first maybe=file_renamed_and_replaced/rename
 file_renamed_twice	asked	file_renamed_twice/c.ts:one	one	file_renamed_twice/first maybe=file_renamed_twice/again maybe=file_renamed_twice/rename
 file_renamed_twice	blame	file_renamed_twice/c.ts:one	one	Ann=3
+file_renamed_twice	diff	file_renamed_twice/again:file_renamed_twice/c.ts:file	file	renamed
 file_renamed_twice	diff	file_renamed_twice/again:file_renamed_twice/c.ts:one	one	nothing
 file_renamed_twice	diff	file_renamed_twice/first:file_renamed_twice/a.ts:one	one	added
+file_renamed_twice	diff	file_renamed_twice/rename:file_renamed_twice/b.ts:file	file	renamed
 file_renamed_twice	diff	file_renamed_twice/rename:file_renamed_twice/b.ts:one	one	nothing
 file_renamed_twice	file	file_renamed_twice/c.ts	-	file_renamed_twice/again file_renamed_twice/first file_renamed_twice/rename
 file_renamed_twice	touched	file_renamed_twice/c.ts:one	one	file_renamed_twice/first maybe=file_renamed_twice/again maybe=file_renamed_twice/rename

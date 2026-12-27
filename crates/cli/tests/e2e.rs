@@ -84,6 +84,9 @@ fn history_follows_renames_and_moves() {
     assert_eq!(p.json(&["blame", "src/lib.rs"])["commits"], 1);
     let d = p.json(&["diff", "HEAD~1", "HEAD"]);
     assert!(d.as_array().unwrap().iter().any(|x| x["change"] == "moved" && x["old_name"] == "alpha"), "{d}");
+    let d = p.json(&["diff", "HEAD~1", "HEAD", "--only", "moved,removed", "-p", "src/m.rs", "-k", "function"]);
+    assert!(!d.as_array().unwrap().is_empty() && d.as_array().unwrap().iter().all(|x| x["change"] == "moved" && x["kind"] == "function"), "{d}");
+    assert_ne!(p.raw(&["diff", "HEAD~1", "--only", "shifted"]).0, 0);
     let b = p.json(&["backfill"]);
     assert_eq!(b["commits"], 3);
     assert_eq!(p.json(&["analyze", "trend"])["lines"][0]["points"].as_array().unwrap().len(), 3);

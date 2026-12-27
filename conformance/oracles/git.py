@@ -41,6 +41,7 @@ for line in git('log', '--no-merges', '--format=%H %s').strip().split('\n'):
     for l in git('diff-tree', '-r', '-M', '--name-status', h + '^', h).strip().split('\n'):
         if not l: continue
         s, *ps = l.split('\t'); a, b = ps[0], ps[-1]
+        if s[0] == 'R': print(c, 'diff', f'{subject}:{b}:file'.replace(' ', '_'), 'file', 'renamed' if a.rpartition('/')[0] == b.rpartition('/')[0] else 'moved', sep='\t')
         if s[0] != 'A': old |= {(b if s[0] == 'R' else a, n): v for n, v in code(a, git('show', f'{h}^:{a}')).items()}
         if s[0] != 'D': new |= {(b, n): v for n, v in code(b, git('show', f'{h}:{b}')).items()}
     # Several of one name: those that are the same go together, then by order.

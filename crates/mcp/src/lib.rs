@@ -40,7 +40,7 @@ fn tools() -> Vec<Tool> {
         t("annotate", "Keep knowledge about code for later sessions. `add` attaches a note to a symbol, file, line range or the project; `list` finds notes and says whether the code changed since; `plan` lists important symbols that still lack a note of a kind.",
             json!({ "action": pick("What to do", &["add", "list", "confirm", "remove", "plan"]), "target": target(), "kind": s("For example summary, invariant, gotcha, decision"), "body": s("The note"), "data": { "type": "object" }, "author": s("Who writes it"), "id": s("confirm, remove"), "status": pick("list", &["fresh", "moved", "stale", "orphaned"]) }), &["action"], true),
         t("history", "`symbol`: commits that changed a symbol, through renames and moves. `log`: commits of a file. `blame`: who wrote it. `diff`: symbols changed between two revisions. `comments`: comments of a file, range or symbol.",
-            json!({ "mode": pick("Default: symbol", &["symbol", "log", "blame", "diff", "comments"]), "target": s("Symbol, file or range"), "from": s("diff: older revision"), "to": s("diff: newer revision; default: the files as they are now"), "marker": s("comments: TODO, FIXME, … or any") }), &[], false),
+            json!({ "mode": pick("Default: symbol", &["symbol", "log", "blame", "diff", "comments"]), "target": s("Symbol, file or range"), "from": s("diff: older revision"), "to": s("diff: newer revision; default: the files as they are now"), "only": s("diff: added, removed, moved, renamed, signature or modified; several with commas"), "path": s("diff: directory, file or glob"), "marker": s("comments: TODO, FIXME, … or any") }), &[], false),
     ]
 }
 

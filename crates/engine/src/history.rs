@@ -115,7 +115,18 @@ impl Engine {
     }
 
     /// Symbols added, removed, moved, renamed or changed between two revisions.
-    pub fn semantic_diff(&self, from: &str, to: Option<&str>) -> Result<Vec<SymbolChange>> { Ok(self.changes(from, to)?.symbols) }
+    /// A file that moved takes what is in it along: that is one change, of
+    /// kind `file`, and what is in it is only listed if it changed besides.
+    pub fn semantic_diff(&self, from: &str, to: Option<&str>) -> Result<Vec<SymbolChange>> {
+        let c = self.changes(from, to)?;
+        let split = |p: &str| p.rsplit_once('/').map_or((String::new(), p.to_string()), |(d, n)| (d.into(), n.into()));
+        let files = c.files.iter().filter(|f| self.language(&f.path).is_some()).filter_map(|f| {
+            let old = f.old_path.as_ref().filter(|o| **o != f.path)?;
+            let ((d, n), (e, m)) = (split(&f.path), split(old));
+            Some(SymbolChange { change: if d == e { "renamed" } else { "moved" }.into(), kind: "file".into(), old_name: (n != m).then_some(m), name: n, path: f.path.clone(), old_path: Some(old.clone()), ..Default::default() })
+        });
+        Ok(files.chain(c.symbols.iter().cloned()).collect())
+    }
     /// Files that changed; without `to`, up to what is indexed now, which
     /// includes files Git does not track yet.
     fn changed_files(&self, from: &str, to: Option<&str>) -> Result<Vec<FileChange>> {

@@ -32,6 +32,8 @@ impl Args<'_> {
         match self.map.keys().find(|k| !s.contains(&k.as_str())) { Some(k) => Err(Error::invalid(format!("{} has no argument `{k}`; it accepts: {}", self.op, s.join(", ")))), None => Ok(()) }
     }
 }
+/// What can happen to a definition between two revisions.
+const CHANGES: [&str; 6] = ["added", "removed", "moved", "renamed", "signature", "modified"];
 fn js(v: impl Serialize) -> Result<Value> { serde_json::to_value(v).map_err(|e| Error::backend("json", e)) }
 enum Out { One(Value), /// The full list, or its start, and how many there are.
     List(Vec<Value>, usize), /// An object with one list field that pages.
@@ -142,7 +144,12 @@ impl Service {
                 if s.len() > max_bytes { return Err(Error::invalid(format!("the answer is {} bytes, over the limit of {max_bytes}; narrow the request with a path or a lower limit", s.len()))); }
                 v
             }
-            Out::List(v, n) => page(v, n, max_bytes),
+            Out::List(v, n) => {
+                let says = (r.op == "diff" && n > limit).then(|| CHANGES.iter().filter_map(|c| { let k = v.iter().filter(|x| x["change"] == **c).count(); (k > 0).then(|| format!("{k} {c}")) }).collect::<Vec<_>>().join(", "));
+                let data = page(v, n, max_bytes);
+                if let Some(s) = says { reply.warnings.push(format!("in all {s}; `only`, `kind` and `path` pick some of them")); }
+                data
+            }
             Out::Within(mut o, k, n) => { let Value::Array(v) = o[k].take() else { return Err(Error::backend("service", "paged field is not a list")) }; let p = page(v, n, max_bytes.saturating_sub(o.to_string().len())); o[k] = p; o }
         };
         Ok(reply)
@@ -249,7 +256,15 @@ impl Service {
                 full(if t.is_empty() { v.history("HEAD", take + 1)? } else { v.file_history(&t, take + 1)? })
             }
             "blame" => { let t = a.need("target")?; a.done()?; Ok(Out::One(js(e.blame(&t)?)?)) }
-            "diff" => { let (f, t) = (a.need("from")?, a.opt::<String>("to")?.filter(|t| t != "WORKTREE")); a.done()?; full(e.semantic_diff(&f, t.as_deref())?) }
+            "diff" => {
+                let (f, t) = (a.need("from")?, a.opt::<String>("to")?.filter(|t| t != "WORKTREE"));
+                let (only, kind, path) = (a.get::<String>("only")?, a.opt::<String>("kind")?, a.get::<String>("path")?);
+                a.done()?;
+                let only: Vec<&str> = only.split(',').map(str::trim).filter(|w| !w.is_empty()).collect();
+                if let Some(w) = only.iter().find(|w| !CHANGES.contains(w)) { return Err(Error::invalid(format!("`only` is one or more of {}, with a comma between them, and not `{w}`", CHANGES.join(", ")))); }
+                let within = aperture_lib::module_api::within(&path)?;
+                full(e.semantic_diff(&f, t.as_deref())?.into_iter().filter(|c| (only.is_empty() || only.contains(&c.change.as_str())) && kind.as_ref().is_none_or(|k| c.kind == *k) && (within(&c.path) || c.old_path.as_deref().is_some_and(&within))).collect())
+            }
             "backfill" => { let n = a.opt("commits")?.unwrap_or(1000); a.done()?; Ok(Out::One(js(e.backfill(n)?)?)) }
             "import_view" => {
                 let (v, f): (ViewId, _) = (a.opt("view")?.unwrap_or(ViewId::Scip), a.need("file")?);
@@ -320,6 +335,9 @@ pub fn to_report(title: &str, d: &Value) -> Report {
     if title == "outline" { return Report::new(title, Shape::Tree { root: TreeNode { label: title.into(), size: 0.0, color: 0.0, at: None, children: tree(d.as_array().map(|a| a.as_slice()).unwrap_or(&[])) } }); }
     let (mut cols, mut all): (Vec<String>, Vec<Vec<(String, Value)>>) = Default::default();
     for r in rows { let mut o = vec![]; flat(r, "", &mut o); for (k, _) in &o { if !cols.contains(k) { cols.push(k.clone()); } } all.push(o); }
+    // What something is and where stands before all that is known of it.
+    const FIRST: [&str; 7] = ["change", "kind", "name", "old_name", "path", "old_path", "line"];
+    cols.sort_by_key(|c| FIRST.iter().position(|f| f == c).unwrap_or(FIRST.len()));
     let rows = all.into_iter().map(|o| cols.iter().map(|c| o.iter().find(|x| x.0 == *c).map_or(Value::Null, |x| x.1.clone())).collect()).collect();
     Report::new(title, Shape::Table { columns: cols, rows })
 }
