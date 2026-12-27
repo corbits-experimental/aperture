@@ -2,6 +2,7 @@
 # `crates/module-api/src/lib.rs`.
 Seq : Vec,List,VecDeque,HashSet,BTreeSet,FxHashSet,IndexSet,BinaryHeap,SmallVec,Iterator,IntoIterator,DoubleEndedIterator,ExactSizeIterator,Iter,IntoIter,Peekable,ParallelIterator
 Table : HashMap,BTreeMap,FxHashMap,IndexMap,DashMap,AHashMap
+[*] -> index
 Box,Rc,Arc,Cow,Pin,Ref,RefMut,MutexGuard,RwLockReadGuard,RwLockWriteGuard,ManuallyDrop,Weak,Cell,RefCell,Mutex,RwLock,OnceCell,OnceLock,LazyLock,Lazy,Reverse,Wrapping = 0
 Mutex,RwLock,RefCell .lock .read .write .borrow .borrow_mut .get_mut .into_inner .try_lock = 0
 OnceCell,OnceLock .get = Option<0>

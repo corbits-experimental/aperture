@@ -3,6 +3,9 @@ name = "aperture-analysis-inventory"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). What is here, what is marked, and what nothing uses"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-model.workspace = true

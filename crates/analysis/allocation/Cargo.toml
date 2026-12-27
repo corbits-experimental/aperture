@@ -3,6 +3,9 @@ name = "aperture-analysis-allocation"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Allocation sites found in syntax, weighted by the loops around them"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-model.workspace = true

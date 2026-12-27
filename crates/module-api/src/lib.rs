@@ -8,6 +8,15 @@ use std::sync::Arc;
 
 pub use tree_sitter;
 
+/// Parts of a text that its tree leaves out, since the rest is only understood
+/// without them: `LanguageModule::parse` may do so where code is broken.
+pub fn left_out(tree: &tree_sitter::Tree) -> Vec<std::ops::Range<usize>> {
+    let mut from = 0;
+    tree.included_ranges().iter().filter_map(|r| { let gap = from..r.start_byte; from = r.end_byte; (!gap.is_empty()).then_some(gap) }).collect()
+}
+/// Whether a tree tells all of its text, without an error.
+pub fn is_whole(tree: &tree_sitter::Tree) -> bool { !tree.root_node().has_error() && left_out(tree).is_empty() }
+
 mod change;
 pub mod catalogue;
 mod compose;
@@ -43,9 +52,15 @@ pub enum ImportTarget {
 /// configuration (tsconfig, Cargo.toml, go.mod) is read once.
 pub trait ImportResolver: Send + Sync {
     fn resolve(&self, from: &str, import: &ImportFact, project: &dyn ProjectView) -> Vec<ImportTarget>;
-    /// Rewrite a specifier written inside `depth` nested inline modules as if
-    /// it stood at the top of its file.
-    fn from_top(&self, specifier: &str, _depth: u32) -> String { specifier.into() }
+    /// Rewrite a specifier written `inside` modules that are written in place,
+    /// outermost first, as if it stood at the top of its file.
+    fn from_top(&self, specifier: &str, _inside: &[&str]) -> String { specifier.into() }
+    /// Is what an import calls `name` the file at `path` itself, and not
+    /// something of that name in it? `from package import module`.
+    fn names_file(&self, _from: &str, _specifier: &str, _name: &str, _path: &str) -> bool { false }
+    /// May a type and a function, or a macro, have one name and nothing to do
+    /// with each other?
+    fn separate_names(&self) -> bool { false }
     /// Whether an import depends on where a name is defined rather than on the
     /// module that passes it on. True where that module is not run for it.
     fn sees_through(&self) -> bool { false }
@@ -53,10 +68,32 @@ pub trait ImportResolver: Send + Sync {
     /// comes before what is in it (`m::run`), a name that stands alone is
     /// something else.
     fn modules_are_values(&self) -> bool { true }
+    /// Does code in `inner` see what `outer` keeps to itself, when it takes
+    /// all that `outer` has?
+    fn within(&self, _outer: &str, _inner: &str) -> bool { true }
+    /// Which of several ancestors a member is taken from.
+    fn order(&self) -> Ancestors { Ancestors::Deep }
+    /// Whether a call of `x.name()` is one of the part `name`, whatever that
+    /// holds. Where parts are not declared, only the function in it counts.
+    fn parts_are_called(&self) -> bool { true }
+    /// Whether all other files see what this one defines without importing it.
+    /// Asked only of files that import and export nothing.
+    fn for_all(&self, _path: &str) -> bool { false }
     /// Files that share a namespace with `path` without importing each other.
     fn same_scope(&self, _path: &str, _project: &dyn ProjectView) -> Vec<String> {
         vec![]
     }
+}
+
+/// The order in which the ancestors of a type are asked for a member.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ancestors {
+    /// All above the first one, then the next.
+    Deep,
+    /// By C3 linearization: none before those that extend it.
+    Linear,
+    /// The nearest, by the number of steps.
+    Near,
 }
 
 /// Shared by whatever walks syntax trees while the index is made.
@@ -73,6 +110,9 @@ pub trait LanguageModule: Send + Sync {
     }
     /// Is this symbol a test, or part of one, although its file is not?
     fn is_test(&self, _n: &Node<'_>) -> bool { false }
+    /// By the name of a file of this language, without its directories: does
+    /// it have tests? Whoever does not define it follows what is usual.
+    fn is_test_file(&self, name: &str) -> bool { signal::usual_test_file(name) }
     /// The file extension that selects the grammar for a language of this
     /// name; one module may know several, such as `typescript` and `tsx`.
     fn extension(&self, name: &str) -> Option<&'static str>;
@@ -102,6 +142,10 @@ pub trait LanguageModule: Send + Sync {
     /// Arc,Box = 0                         # these stand for what is in them
     /// useRef() = Ref<0>                   # a function
     /// * .clone = Self                     # any type
+    /// Record .[*] .* = 1                  # `.*` is any part that has no rule
+    /// FC .() (0)                          # it can be called, and takes that
+    /// [*] -> __getitem__                  # the method that `x[i]` runs
+    /// global window = Window              # a variable that is always there
     /// Lists : Vec,List                    # a name for several
     /// - .get .push                        # names that say nothing of a type
     /// ```
@@ -406,7 +450,8 @@ pub trait Opened: Send + Sync { fn ask(&self, work: Work) -> Result<()>; }
 /// already about the text of files. Whoever puts the modules together knows how.
 pub type Opener = fn(OtherFiles, &toml_value::Config, Arc<dyn aperture_store_api::FactStore>) -> Result<Arc<dyn Opened>>;
 #[derive(Clone, Debug, Default)]
-pub struct Changes { pub files: Vec<aperture_store_api::FileChange>, pub symbols: Vec<SymbolChange> }
+pub struct Changes { pub files: Vec<aperture_store_api::FileChange>, pub symbols: Vec<SymbolChange>, /// What is as it was, in a file that moved.
+    pub along: Vec<SymbolChange> }
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct SymbolChange {
     /// added, removed, moved, renamed, signature or modified
@@ -438,11 +483,22 @@ pub struct SymbolChange {
     #[serde(skip)]
     pub measured: Vec<(String, f64)>,
 }
+/// Functions of a file by name, with a hash of the code of each and one of its
+/// text, which has comments and layout as well.
+pub type Bodies = Vec<(String, u64, u64)>;
 pub trait FactsView: Sync {
     fn paths(&self) -> Vec<String>;
     fn facts(&self, path: &str) -> Option<Arc<FileFacts>>;
-    /// Extract facts for a historical blob, using the cache.
+    /// May the whole history be read now? Fails if someone should ask for it
+    /// first, because it takes long and never was.
+    fn may_read_history(&self) -> Result<()> { Ok(()) }
+    /// It was read, down to the last version.
+    fn history_was_read(&self) -> Result<()> { Ok(()) }
+    /// Facts of earlier versions of a file, using the cache.
     fn historical(&self, path: &str, blobs: &[BlobId]) -> Result<Vec<Option<Arc<FileFacts>>>>;
+    /// Only the functions in them: enough to tell which ones changed, and much
+    /// less to keep and read. Any path of the same language will do.
+    fn bodies(&self, path: &str, blobs: &[BlobId]) -> Result<Vec<Option<Bodies>>>;
     fn source(&self, path: &str) -> Option<String>;
     /// The same, and whether the index is about this very text.
     fn source_now(&self, path: &str) -> Option<(String, bool)>;
@@ -639,6 +695,9 @@ pub mod toml_value {
     #[serde(default, deny_unknown_fields)]
     pub struct Config {
         pub ignore: Vec<String>,
+        /// Index a project that has no index at the first question, instead of
+        /// asking for `aperture index`.
+        pub auto_index: bool,
         pub store: Store,
         #[serde(rename = "layer")]
         pub layers: Vec<Layer>,

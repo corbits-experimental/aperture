@@ -73,7 +73,7 @@ impl Analysis for AffectedTests {
         }
         let mut items: Vec<RankItem> = best.iter().map(|(p, (l, d, i))| RankItem { label: p.to_string(), value: thousandths(*l), at: location(&g.at(*i)), extra: [("steps".to_string(), json!(d)), ("because".into(), json!(if *d == 0 { "it changed".to_string() } else { format!("{} uses changed code", if g.at(*i).qname().is_empty() { "the file" } else { g.at(*i).qname() }) }))].into_iter().collect() }).collect();
         for (i, n) in g.files().filter(|(_, n)| r.paths.contains(n.path())) {
-            if t.file(n.path()) && !best.contains_key(n.path()) { best.insert(n.path(), (1.0, 0, i)); items.push(RankItem { label: n.path().to_string(), value: 1.0, at: location(&n), extra: [("steps".to_string(), json!(0)), ("because".into(), json!("it changed"))].into_iter().collect() }); }
+            if !n.lang().is_empty() && t.file(n.path()) && !best.contains_key(n.path()) { best.insert(n.path(), (1.0, 0, i)); items.push(RankItem { label: n.path().to_string(), value: 1.0, at: location(&n), extra: [("steps".to_string(), json!(0)), ("because".into(), json!("it changed"))].into_iter().collect() }); }
             for (_, j) in g.inc(i).filter(|e| e.0.kind == EdgeKind::Imports) {
                 let user = &g.at(j);
                 if t.file(user.path()) && !best.contains_key(user.path()) { best.insert(user.path(), (0.1, 1, j)); items.push(RankItem { label: user.path().to_string(), value: 0.1, at: location(user), extra: [("steps".to_string(), json!(1)), ("because".into(), json!(format!("imports {}", n.path())))].into_iter().collect() }); }

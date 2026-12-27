@@ -3,6 +3,7 @@ name = "aperture-testkit"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+publish = false
 
 [dependencies]
 aperture-model.workspace = true

@@ -1,0 +1,60 @@
+@ broken_statement syntax.broken
+=== a.go
+package a
+func greet() {}
+func one() {
+	greet()
+!! 	x := 
+	greet()
+}
+func after() { one(); greet() }
+@ broken_member syntax.broken
+=== a.go
+package a
+type cup struct{}
+func (cup) open() {}
+func (c cup) shut() { c.open() }
+func one(c cup) {
+	c.open()
+!! 	c.
+	c.shut()
+}
+func after(c cup) { one(c); c.open() }
+@ broken_call syntax.broken
+=== a.go
+package a
+func greet(x ...int) {}
+func one() {
+	greet()
+!! 	greet(1,
+	greet(2)
+}
+func after() { one(); greet() }
+@ broken_function_begun syntax.broken
+=== a.go
+package a
+func greet() {}
+!! func half(a 
+func after() { greet() }
+func last() { after() }
+@ broken_import syntax.broken
+=== b/b.go
+package b
+func Greet() {}
+=== a.go
+package a
+!! import "
+import "pool/CASE/b"
+func one() { b.Greet() }
+@ broken_merge syntax.broken
+=== a.go
+package a
+func greet() {}
+func one() {
+!! <<<<<<< HEAD
+	greet()
+!! =======
+!! 	leave()
+!! >>>>>>> other
+}
+func after() { one(); greet() }

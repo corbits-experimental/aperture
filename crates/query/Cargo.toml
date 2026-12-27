@@ -3,6 +3,9 @@ name = "aperture-query"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Aperture's own query language (experimental)"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-core.workspace = true
@@ -15,5 +18,5 @@ rayon.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-aperture-lib = { workspace = true, features = ["default"] }
+aperture-lib = { path = "../lib", default-features = false, features = ["default"] }
 tempfile.workspace = true

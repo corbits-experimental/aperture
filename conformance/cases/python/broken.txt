@@ -1,0 +1,52 @@
+@ broken_statement syntax.broken
+=== main.py
+def greet(): pass
+def go():
+    greet()
+!!     x = 
+    greet()
+def after(): go(); greet()
+after()
+@ broken_member syntax.broken
+=== main.py
+class Cup:
+    def open(self): pass
+    def shut(self): self.open()
+def go(c: Cup):
+    c.open()
+!!     c.
+    c.shut()
+go(Cup())
+@ broken_call syntax.broken
+=== main.py
+def greet(x=0): pass
+def go():
+    greet()
+!!     greet(1, 
+    greet(2)
+def after(): go(); greet()
+after()
+@ broken_function_begun syntax.broken
+=== main.py
+def greet(): pass
+!! def half(a, 
+def after(): greet()
+after()
+@ broken_import syntax.broken
+=== a.py
+def greet(): pass
+=== main.py
+!! from CASE.a import (
+from CASE.a import greet
+greet()
+@ broken_merge syntax.broken
+=== main.py
+def greet(): pass
+def go():
+!! <<<<<<< HEAD
+    greet()
+!! =======
+!!     leave()
+!! >>>>>>> other
+def after(): go(); greet()
+after()

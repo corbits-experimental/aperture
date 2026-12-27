@@ -303,6 +303,9 @@ impl<'a> Build<'a> {
         if let (Form::Build { list: true }, [k]) = (self.form(n), &list[..]) { let v = self.eval(*k); self.same(v, p); return; }
         let mut spread = false;
         let mut named: Vec<usize> = vec![];
+        // What comes after `...o`, or stands beside Rust's `..o`, replaces parts of it.
+        let (mut given, mut fills): (Vec<u32>, bool) = (vec![], false);
+        let mut spreads: Vec<(usize, usize)> = vec![];
         let keyed = self.keyed;
         if self.w.flow.keyed.contains(&n.kind()) { self.keyed = self.keyed.max(1); }
         for (i, k) in self.positions(n) {
@@ -315,9 +318,22 @@ impl<'a> Build<'a> {
             let to = self.element(k, p, i);
             // What comes later can replace what was given a name before.
             if name || form == Form::Spread { for i in &named { let l = &mut self.v.links[*i]; if to == ANY || [ANY, to].contains(&self.v.paths[l.path as usize][0]) { l.certain = false; } } }
+            if form == Form::Fill { fills = true; }
+            if matches!(form, Form::Spread | Form::Fill) { spreads.extend((first..self.v.links.len()).filter(|l| self.v.links[*l].to == p && self.v.links[*l].how == How::Spread).map(|l| (l, given.len()))); }
+            if name && !loose(to) { given.push(to); }
             if name { named.extend((first..self.v.links.len()).filter(|l| self.v.links[*l].to == p && self.v.links[*l].how == How::Write)); }
         }
         self.keyed = keyed;
+        for (l, from) in spreads {
+            let from = if fills { 0 } else { from };
+            let mut last = l;
+            for name in &given[from..] {
+                let (j, path) = (self.joint(), self.path(&[*name]));
+                self.v.links[last].to = j;
+                last = self.v.links.len();
+                self.link(j, p, How::Keep, path, true);
+            }
+        }
     }
     /// Children with their position, which counts holes: `[a, , b]`.
     pub(super) fn positions<'t>(&self, n: Syn<'t>) -> Vec<(usize, Syn<'t>)> {

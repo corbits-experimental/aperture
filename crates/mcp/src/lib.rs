@@ -40,14 +40,14 @@ fn tools() -> Vec<Tool> {
         t("annotate", "Keep knowledge about code for later sessions. `add` attaches a note to a symbol, file, line range or the project; `list` finds notes and says whether the code changed since; `plan` lists important symbols that still lack a note of a kind.",
             json!({ "action": pick("What to do", &["add", "list", "confirm", "remove", "plan"]), "target": target(), "kind": s("For example summary, invariant, gotcha, decision"), "body": s("The note"), "data": { "type": "object" }, "author": s("Who writes it"), "id": s("confirm, remove"), "status": pick("list", &["fresh", "moved", "stale", "orphaned"]) }), &["action"], true),
         t("history", "`symbol`: commits that changed a symbol, through renames and moves. `log`: commits of a file. `blame`: who wrote it. `diff`: symbols changed between two revisions. `comments`: comments of a file, range or symbol.",
-            json!({ "mode": pick("Default: symbol", &["symbol", "log", "blame", "diff", "comments"]), "target": s("Symbol, file or range"), "from": s("diff: older revision"), "to": s("diff: newer revision; default: the files as they are now"), "marker": s("comments: TODO, FIXME, … or any") }), &[], false),
+            json!({ "mode": pick("Default: symbol", &["symbol", "log", "blame", "diff", "comments"]), "target": s("Symbol, file or range"), "from": s("diff: older revision"), "to": s("diff: newer revision; default: the files as they are now"), "only": s("diff: added, removed, moved, renamed, signature or modified; several with commas"), "path": s("diff: directory, file or glob"), "marker": s("comments: TODO, FIXME, … or any") }), &[], false),
     ]
 }
 
 fn route(tool: &str, mut a: Map<String, Value>, limits: &Limits) -> Result<(Request, Option<String>), Error> {
     let map = a.contains_key("budget") || a.contains_key("focus");
     let asks = a.get("analysis").is_some_and(|x| x == "ask");
-    if tool == "analyze" && (!a.contains_key("analysis") || a.remove("help").is_some_and(|h| h == true)) { return Ok((Request::new("catalogue", a.remove("analysis").map(|n| ("name".to_string(), n)).into_iter().collect()), None)); }
+    if tool == "analyze" && (a.get("analysis").and_then(Value::as_str).is_none_or(|n| n.contains(' ')) || a.remove("help").is_some_and(|h| h == true)) { return Ok((Request::new("catalogue", a.remove("analysis").map(|n| ("name".to_string(), n)).into_iter().collect()), None)); }
     let mut take = |k: &str| a.remove(k).and_then(|v| v.as_str().map(String::from)).filter(|s| !s.is_empty());
     let mut format = None;
     let op = match tool {
@@ -120,7 +120,7 @@ fn call(c: &Client, p: &Value, watch: &Progress) -> Value {
     let args = p["arguments"].as_object().cloned().unwrap_or_default();
     let r = route(name, args, c.limits()).and_then(|(q, format)| {
         let mut r = c.call_with(&q, watch)?;
-        if let Some(f) = format { r.data = c.call(&Request::new("render", json!({ "report": aperture_service::to_report(&q.op, &r.data), "format": f }).as_object().unwrap().clone()))?.data; if let Value::String(s) = r.data { return Ok(s); } }
+        if let Some(f) = format { r.data = c.call(&Request::new("render", json!({ "report": aperture_service::to_report(&q.op, &r.data), "format": f }).as_object().unwrap().clone()))?.data; if let Value::String(mut s) = r.data { for w in &r.warnings { s.push_str(&format!("\n{w}\n")); } return Ok(s); } }
         if q.op == "catalogue" && let Value::String(s) = r.data { return Ok(s); }
         serde_json::to_string(&r).map_err(|e| Error::backend("json", e))
     });

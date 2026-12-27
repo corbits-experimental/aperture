@@ -186,7 +186,7 @@ pub fn analyze_file(module: &dyn LanguageModule, path: &str, src: &str) -> Optio
     let tree = module.parse(path, src)?;
     let reparse = |code: &str| {
         let frames = module.opaque().map_or(&[][..], |o| o.1);
-        frames.iter().find_map(|(a, b)| { let s = format!("{a}{code}{b}"); let t = module.parse(path, &s).filter(|t| !t.root_node().has_error())?; Some((s, t, a.len())) })
+        frames.iter().find_map(|(a, b)| { let s = format!("{a}{code}{b}"); let t = module.parse(path, &s).filter(aperture_module_api::is_whole)?; Some((s, t, a.len())) })
     };
     Some(analyze(src, &tree, module.vocabulary(), &reparse, &Limits::default()))
 }

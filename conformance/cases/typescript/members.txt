@@ -1,0 +1,206 @@
+@ method_call members.method
+=== main.ts
+export class Box { open() {} close() { this.open(); } }
+new Box().close();
+@ method_on_variable members.method
+=== main.ts
+export class Box { open() {} }
+const b = new Box();
+b.open();
+@ method_on_parameter members.method
+=== a.ts
+export class Box { open() {} }
+export class Door { open() {} }
+=== main.ts
+import { Door } from "./a";
+export function use(d: Door) { d.open(); }
+@ field_read_write members.field
+=== main.ts
+export class Box { size = 1; grow() { this.size = this.size + 1; } }
+new Box().size;
+@ field_method members.field
+=== main.ts
+export class Tool { run() {} }
+export class Box { tool = new Tool(); go() { this.tool.run(); } }
+@ field_arrow members.field
+=== main.ts
+export class Box { open = () => 1; }
+new Box().open();
+@ static_member members.static
+=== main.ts
+export class Box { static count = 0; static make() { return new Box(); } open() {} }
+Box.count;
+Box.make().open();
+@ static_this members.static
+=== main.ts
+export class Box { static make() { return 1; } static all() { return this.make(); } }
+@ static_and_instance members.static
+=== main.ts
+export class Box { static open() {} open() {} }
+Box.open();
+new Box().open();
+@ private_name members.private
+=== main.ts
+export class Box { #size = 1; #grow() { this.#size++; } go() { this.#grow(); } }
+@ accessor members.accessor
+=== main.ts
+export class Box { get size() { return 1; } set size(_: number) {} }
+const b = new Box();
+b.size;
+b.size = 2;
+@ parameter_property members.constructor
+=== main.ts
+export class Box { constructor(private size: number) {} get() { return this.size; } }
+@ parameter_property_method members.constructor
+=== main.ts
+export class Log { write() {} }
+export class Box { constructor(private readonly log: Log) {} go() { this.log.write(); } }
+@ constructor_assigned members.constructor
+=== main.ts
+export class Log { write() {} }
+export class Box { log; constructor() { this.log = new Log(); } go() { this.log.write(); } }
+@ inherited_method members.inherited
+=== a.ts
+export class Base { open() {} }
+=== main.ts
+import { Base } from "./a";
+export class Box extends Base { go() { this.open(); } }
+new Box().open();
+@ inherited_two_levels members.inherited
+=== main.ts
+class A { open() {} }
+class B extends A {}
+class C extends B {}
+new C().open();
+@ super_method members.inherited
+=== main.ts
+class A { open() {} }
+export class B extends A { open() { super.open(); } }
+@ overriding members.inherited
+=== main.ts
+class A { open() {} }
+class B extends A { open() {} }
+new B().open();
+new A().open();
+@ inherited_static members.inherited
+=== main.ts
+class A { static make() {} }
+class B extends A {}
+B.make();
+@ mixin members.inherited
+=== main.ts
+class Base { open() {} }
+function tagged(C: typeof Base) { return class extends C { tag() {} }; }
+class Box extends tagged(Base) {}
+new Box().open();
+new Box().tag();
+@ mixins_chained members.inherited
+=== main.ts
+type New = new (...a: any[]) => {};
+function one<T extends New>(Base: T) { return class extends Base { first() {} }; }
+const two = <T extends New>(Base: T) => class extends Base { second() {} };
+class Plain { open() {} }
+class Box extends one(two(Plain)) { shut() {} }
+const box = new Box();
+box.first();
+box.second();
+box.open();
+@ prototype_given functions.attached
+=== main.js
+function Cup() {}
+function openIt() {}
+Cup.prototype.open = openIt;
+new Cup().open();
+@ element_access members.computed
+=== main.ts
+export class Box { open() {} }
+new Box()["open"]();
+@ optional_chain members.optional
+=== main.ts
+export class Box { open() {} next?: Box }
+export function use(b?: Box) { b?.open(); b?.next?.next?.open(); }
+@ non_null members.optional
+=== main.ts
+export class Box { open() {} }
+export function use(b: Box | null) { b!.open(); }
+@ this_returned members.chain
+=== main.ts
+export class Query { where() { return this; } limit(): this { return this; } run() {} }
+new Query().where().limit().run();
+@ call_chain members.chain
+=== main.ts
+class A { next() { return new B(); } }
+class B { next() { return new C(); } }
+class C { next() {} }
+new A().next().next().next();
+@ class_expression members.class_expression
+=== main.ts
+const Box = class { open() {} };
+new Box().open();
+@ object_methods data.object_literal
+=== main.ts
+const tools = { cut() {}, size: 1, glue: () => 1 };
+tools.cut();
+tools.size;
+tools.glue();
+@ object_nested data.object_literal
+=== main.ts
+const api = { user: { get() {} }, post: { get() {} } };
+api.post.get();
+@ object_shorthand data.object_literal
+=== main.ts
+function cut() {}
+const tools = { cut };
+tools.cut();
+@ object_spread data.object_literal
+=== main.ts
+const a = { cut() {} };
+const b = { ...a, glue() {} };
+b.cut();
+b.glue();
+@ object_given_type data.object_literal
+=== main.ts
+interface Options { size: number; color?: string }
+export function make(_: Options) {}
+make({ size: 1, color: "a" });
+@ enum_members data.enum
+=== a.ts
+export enum Color { Red, Blue }
+=== main.ts
+import { Color } from "./a";
+Color.Red;
+export const f = (c: Color) => c === Color.Blue;
+@ enum_const data.enum
+=== main.ts
+const enum Size { Big = 1, Small = Big + 1 }
+Size.Small;
+@ const_object data.enum
+=== main.ts
+export const Color = { Red: "red" } as const;
+export type Color = (typeof Color)[keyof typeof Color];
+export const c: Color = Color.Red;
+@ destructured_object data.destructuring
+=== main.ts
+interface Row { id: number; name: string }
+export function use(r: Row) { const { id, name: n } = r; return [id, n]; }
+@ destructured_parameter data.destructuring
+=== main.ts
+interface Row { id: number }
+export function use({ id }: Row) { return id; }
+@ destructured_method data.destructuring
+=== main.ts
+const tools = { cut() {} };
+const { cut } = tools;
+cut();
+@ destructured_nested data.destructuring
+=== main.ts
+interface Row { owner: { name: string } }
+export function use({ owner: { name } }: Row) { return name; }
+@ destructured_array data.destructuring
+=== main.ts
+class Box { open() {} }
+export function use(all: [Box, number]) { const [b] = all; b.open(); }
+@ destructured_default data.destructuring
+=== main.ts
+const SIZE = 1;
+export function use({ size = SIZE }: { size?: number }) { return size; }

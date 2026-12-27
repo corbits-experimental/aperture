@@ -166,7 +166,7 @@ fn matches(s: &Setting, pattern: &str) -> Result<Vec<(u32, String, Vec<Match>)>>
         let src = f.source(p)?;
         if !q.words().all(|w| src.contains(w.as_str())) { return None; }
         let (kind, frames) = f.opaque(p).unwrap_or(("", &[]));
-        let inner = |body: &str| frames.iter().find_map(|(a, b)| { let s = format!("{a}{body}{b}"); let t = f.parse(p, &s).filter(|t| !t.root_node().has_error())?; Some((s, t, a.len())) });
+        let inner = |body: &str| frames.iter().find_map(|(a, b)| { let s = format!("{a}{body}{b}"); let t = f.parse(p, &s).filter(aperture_module_api::is_whole)?; Some((s, t, a.len())) });
         let m = q.find(&src, &f.parse(p, &src)?, kind, &inner);
         (!m.is_empty()).then(|| Some((around.file(p)?, src, m)))?
     }).collect();

@@ -34,7 +34,7 @@ fn search(cx: &AnalysisContext, language: &str, t: &Texts, ok: &(dyn Fn(&str) ->
             let src = cx.files.source(path)?;
             if !q.words().all(|w| src.contains(w.as_str())) { return None; }
             let (kind, frames) = cx.files.opaque(path).unwrap_or(("", &[]));
-            let inner = |body: &str| frames.iter().find_map(|(a, b)| { let s = format!("{a}{body}{b}"); let t = cx.files.parse(path, &s).filter(|t| !t.root_node().has_error())?; Some((s, t, a.len())) });
+            let inner = |body: &str| frames.iter().find_map(|(a, b)| { let s = format!("{a}{body}{b}"); let t = cx.files.parse(path, &s).filter(aperture_module_api::is_whole)?; Some((s, t, a.len())) });
             let found: Vec<Match> = q.find(&src, &cx.files.parse(path, &src)?, kind, &inner);
             if found.is_empty() { return None; }
             let starts = line_starts(&src);

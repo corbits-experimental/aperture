@@ -121,7 +121,7 @@ impl Pattern {
         for (a, b) in frames {
             for body in &bodies {
                 let src = format!("{a}{body}{b}");
-                let Some(t) = parse(&src).filter(|t| !t.root_node().has_error()) else { continue };
+                let Some(t) = parse(&src).filter(aperture_module_api::is_whole) else { continue };
                 let (from, to) = (a.len(), a.len() + body.len());
                 let mut n = t.root_node();
                 let mut parts = loop {

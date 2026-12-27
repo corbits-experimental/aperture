@@ -43,6 +43,8 @@ fn review_of_uncommitted_work() {
         ("src/core.ts", &format!("{}export const build = 6;\n", CORE.replace("add(a: number, b: number)", "add(a: number, b: number, c: number)").replace("a + b", "a + b + c"))),
         ("src/fresh.ts", "export function report(x: number) {\n  console.log(x);\n}\n"),
         ("scripts/log.ts", "console.log(1);\n"),
+        // What a test reads is no test.
+        ("test/fixtures/user.ejs", "<p><%= name %></p>\n"),
     ]);
     let a = open(root);
     let r = sections(run(&a, "review", json!({})));
@@ -187,7 +189,7 @@ fn conflicts_do_not_hide_code() {
     write(root, &[("a.rs", "<<<<<<< HEAD\npub fn a() -> u32 { 2 }\n=======\npub fn a() -> u32 { 3 }\npub fn b() {}\n>>>>>>> other\npub fn k() -> u32 { a() }\n")]);
     let r = sections(run(&open(root), "review", json!({})));
     let sym: Vec<String> = rows(&part(&r, "Changed symbols")).iter().map(|r| format!("{} {} {}", r[0], r[2], r[3])).collect();
-    assert_eq!(sym.iter().map(|s| s.replace('"', "")).collect::<std::collections::BTreeSet<_>>(), ["added a a.rs:2", "added b a.rs:5", "modified a a.rs:2"].map(String::from).into());
+    assert_eq!(sym.iter().map(|s| s.replace('"', "")).collect::<std::collections::BTreeSet<_>>(), ["added a a.rs:4", "added b a.rs:5", "modified a a.rs:2"].map(String::from).into());
     assert_eq!(findings(&part(&r, "Problems")), [("merge-conflict".to_string(), "a.rs".to_string())]);
 }
 

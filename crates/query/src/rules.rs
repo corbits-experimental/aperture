@@ -1,7 +1,7 @@
 //! Plain logic rules and the most literal way to run them. Slow on purpose:
 //! this is what the fast operations are compared with.
 
-use crate::plan::{Cond, Op, Plan, Set, Source, Test};
+use crate::plan::{Cond, Op, Plan, Set, Source, Test, plus};
 use crate::relation::{Database, Val};
 use aperture_model::{Error, Result, strongly_connected};
 use rustc_hash::FxHashMap;
@@ -13,7 +13,7 @@ pub enum Term { Var(u8), Const(Val), Any }
 #[derive(Clone, Debug)]
 pub struct Atom { pub of: String, pub base: bool, pub args: Vec<Term> }
 #[derive(Clone, Debug)]
-pub enum Lit { Is(Atom), Not(Atom), Test(Term, Test), Compare(Term, Op, Term), /// `of(group, _)` holds for so many different things.
+pub enum Lit { Is(Atom), Not(Atom), Test(Term, Test), Compare(Term, Op, Term, i64), /// `of(group, _)` holds for so many different things.
     AtLeast { of: String, group: Vec<Term>, least: usize },
     /// Only which things matter: it claims nothing, so it need not be sure.
     About(Atom),
@@ -103,7 +103,7 @@ impl Rule {
             return Ok(());
         };
         match l {
-            Lit::Compare(x, op, y) => if let (Some(x), Some(y)) = (value(x, b), value(y, b)) { let is = op.told(&x, &y); if is != Some(false) { self.go(i + 1, b, sure && is.is_some(), db, t, only, out)?; } },
+            Lit::Compare(x, op, y, n) => if let (Some(x), Some(y)) = (value(x, b), value(y, b)) { let is = op.told(&x, &plus(y, *n)); if is != Some(false) { self.go(i + 1, b, sure && is.is_some(), db, t, only, out)?; } },
             Lit::Test(v, x) => if let Some(v) = value(v, b) { let is = x.told(&v); if is != Some(false) { self.go(i + 1, b, sure && is.is_some(), db, t, only, out)?; } },
             Lit::Not(a) => {
                 let row: Vec<Val> = a.args.iter().map(|x| value(x, b).expect("bound")).collect();
@@ -158,7 +158,7 @@ impl fmt::Display for Atom {
 impl fmt::Display for Program {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         for r in &self.rules {
-            fn say(l: &Lit) -> String { match l { Lit::About(a) => format!("about {a}"), Lit::Any { not, of } => format!("{}({})", if *not { "not " } else { "" }, of.iter().map(|b| b.iter().map(say).collect::<Vec<_>>().join(", ")).collect::<Vec<_>>().join("; ")), Lit::Is(a) => a.to_string(), Lit::Not(a) => format!("not {a}"), Lit::Test(v, t) => format!("{v} {t:?}"), Lit::Compare(a, o, b) => format!("{a} {} {b}", o.sign()), Lit::AtLeast { of, group, least } => format!("count {}({}_) >= {least}", of.replace(' ', "_"), group.iter().map(|g| format!("{g}, ")).collect::<String>()) } }
+            fn say(l: &Lit) -> String { match l { Lit::About(a) => format!("about {a}"), Lit::Any { not, of } => format!("{}({})", if *not { "not " } else { "" }, of.iter().map(|b| b.iter().map(say).collect::<Vec<_>>().join(", ")).collect::<Vec<_>>().join("; ")), Lit::Is(a) => a.to_string(), Lit::Not(a) => format!("not {a}"), Lit::Test(v, t) => format!("{v} {t:?}"), Lit::Compare(a, o, b, n) => format!("{a} {} {b}{}", o.sign(), if *n == 0 { String::new() } else { format!(" + {n}") }), Lit::AtLeast { of, group, least } => format!("count {}({}_) >= {least}", of.replace(' ', "_"), group.iter().map(|g| format!("{g}, ")).collect::<String>()) } }
             let body: Vec<String> = r.body.iter().map(say).collect();
             writeln!(f, "{} :- {}.", Atom { of: r.head.clone(), base: false, args: r.args.clone() }, body.join(", "))?;
         }
@@ -335,9 +335,9 @@ impl Lower<'_> {
             Cond::Test { var, from, test } => {
                 if let [s] = from.as_slice() { let (l, t) = read(self, var, s, v)?; vec![l, Lit::Test(t, test.clone())] } else { self.any(&from.iter().map(|s| Cond::Test { var: var.clone(), from: vec![s.clone()], test: test.clone() }).collect::<Vec<_>>(), around, v)? }
             }
-            Cond::Compare((a, x), op, (b, y)) => {
-                if let ([x], [y]) = (x.as_slice(), y.as_slice()) { let (l, s) = read(self, a, x, v)?; let (r, t) = read(self, b, y, v)?; vec![l, r, Lit::Compare(s, *op, t)] } else {
-                    self.any(&x.iter().flat_map(|x| y.iter().map(|y| Cond::Compare((a.clone(), vec![x.clone()]), *op, (b.clone(), vec![y.clone()]))).collect::<Vec<_>>()).collect::<Vec<_>>(), around, v)?
+            Cond::Compare((a, x), op, (b, y), n) => {
+                if let ([x], [y]) = (x.as_slice(), y.as_slice()) { let (l, s) = read(self, a, x, v)?; let (r, t) = read(self, b, y, v)?; vec![l, r, Lit::Compare(s, *op, t, *n)] } else {
+                    self.any(&x.iter().flat_map(|x| y.iter().map(|y| Cond::Compare((a.clone(), vec![x.clone()]), *op, (b.clone(), vec![y.clone()]), *n)).collect::<Vec<_>>()).collect::<Vec<_>>(), around, v)?
                 }
             }
             Cond::Not(c) => self.not(c, around, v)?,

@@ -7,6 +7,8 @@ use std::path::Path;
 
 const FACTS: TableDefinition<&[u8], &[u8]> = TableDefinition::new("facts");
 const META: TableDefinition<&str, &[u8]> = TableDefinition::new("meta");
+/// Much was dropped since the file was last made smaller.
+const ROOMY: &str = "roomy";
 
 pub struct RedbFacts(Database);
 fn err(e: impl std::fmt::Display) -> Error {
@@ -25,11 +27,14 @@ impl RedbFacts {
         if let Some(d) = path.parent() {
             std::fs::create_dir_all(d)?;
         }
-        let db = Database::builder().set_cache_size(limits.share(CACHE)).create(path).map_err(err)?;
+        let mut db = Database::builder().set_cache_size(limits.share(CACHE)).create(path).map_err(err)?;
         let tx = db.begin_write().map_err(err)?;
         tx.open_table(FACTS).map_err(err)?;
         tx.open_table(META).map_err(err)?;
+        let roomy = tx.open_table(META).map_err(err)?.remove(ROOMY).map_err(err)?.is_some();
         tx.commit().map_err(err)?;
+        // The file only gets smaller while no one else reads it.
+        if roomy { db.compact(Default::default()).map_err(err)?; }
         Ok(RedbFacts(db))
     }
 }
@@ -96,6 +101,7 @@ impl FactStore for RedbFacts {
                 n += !ok as usize;
                 ok
             }).map_err(err)?;
+            if n > 0 { tx.open_table(META).map_err(err)?.insert(ROOMY, [].as_slice()).map_err(err)?; }
         }
         tx.commit().map_err(err)?;
         Ok(n)

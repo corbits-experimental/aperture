@@ -3,6 +3,9 @@ name = "aperture-plugin-host"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Runs analyses written in any language as separate processes"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-model.workspace = true

@@ -71,13 +71,18 @@ impl Renames {
 pub struct Setting<'a> { pub cx: &'a AnalysisContext<'a>, pub graph: Arc<CodeGraph>, pub around: Arc<Around>, pub commits: usize, pub now: i64,
     /// Is this the project as it is now, with its past?
     pub history: bool, old: bool,
+    /// Does a use that could not be linked count for all that has its name?
+    pub by_name: bool,
     /// What whoever reads the answer should know.
     notes: Mutex<std::collections::BTreeSet<String>>, book: Mutex<Book>, ends: Mutex<FxHashMap<u32, Arc<[(u32, u32)]>>>, texts: Mutex<FxHashMap<u32, Option<Arc<str>>>>, unlinked: OnceLock<Arc<Unlinked>> }
 impl<'a> Setting<'a> {
-    pub fn new(cx: &'a AnalysisContext<'a>, commits: usize, now: i64, history: bool) -> Result<Self> { let graph = cx.graph()?; Ok(Setting { cx, around: cx.around()?, graph, commits, now, history: history && cx.vcs.is_some(), old: !history, notes: Default::default(), book: Default::default(), ends: Default::default(), texts: Default::default(), unlinked: OnceLock::new() }) }
+    pub fn new(cx: &'a AnalysisContext<'a>, commits: usize, now: i64, history: bool) -> Result<Self> { let graph = cx.graph()?; Ok(Setting { cx, around: cx.around()?, graph, commits, now, history: history && cx.vcs.is_some(), old: !history, by_name: true, notes: Default::default(), book: Default::default(), ends: Default::default(), texts: Default::default(), unlinked: OnceLock::new() }) }
     /// Uses that lead nowhere for certain.
     pub(crate) fn unlinked(&self) -> &Unlinked {
-        self.unlinked.get_or_init(|| self.cx.unlinked().unwrap_or_else(|_| Arc::new(Unlinked::new(&self.graph, self.cx.files, &self.around))))
+        self.unlinked.get_or_init(|| {
+            let all = self.cx.unlinked().unwrap_or_else(|_| Arc::new(Unlinked::new(&self.graph, self.cx.files, &self.around)));
+            if self.by_name { all } else { Arc::new(all.without_names()) }
+        })
     }
     pub fn note(&self, n: String) { self.notes.lock().unwrap().insert(n); }
     pub fn database(&'a self, all: &[Arc<dyn Supplier>]) -> Database<'a> { let mut db = Database::default(); db.limits = self.cx.config.limits.clone(); db.progress = self.cx.progress.clone(); for s in all { s.relations(self, &mut db); } db }

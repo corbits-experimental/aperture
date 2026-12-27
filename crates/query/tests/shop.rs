@@ -32,6 +32,44 @@ fn project() -> &'static Shop {
 }
 fn asked(q: &str) -> Result<Report> { project().ap.analyze("ask", serde_json::json!({ "query": q }).as_object().unwrap()) }
 /// Rows as the file above writes them.
+/// In plain words one gets the parts of the language they are about; pairs that stand there twice are said to.
+#[test]
+fn plain_words_and_pairs() {
+    let r = serde_json::to_string(&asked("a data path through calls").unwrap()).unwrap();
+    assert!(r.contains("About data paths"), "{r}");
+    let twice = "find functions f, g where f.name = g.name and f != g";
+    assert!(serde_json::to_string(&asked(twice).unwrap()).unwrap().contains("Each pair is here twice"));
+    assert!(!serde_json::to_string(&asked(&format!("{twice} and f.path < g.path")).unwrap()).unwrap().contains("Each pair is here twice"));
+}
+/// An answer without rows says which condition is the reason, as far as one is.
+#[test]
+fn nothing_found_is_explained() {
+    let notes = |q: &str| asked(q).unwrap().notes.join("\n");
+    let all = asked("find functions f where f.lines >= 1").unwrap();
+    let Shape::Table { rows, .. } = &all.shape else { panic!() };
+    let n = rows.len() + all.omitted as usize;
+    assert!(notes("find functions f where f.lines >= 1 and f.lines > 100000").contains(&format!("With one condition less there would be:\n- {n} without: f.lines > 100000")), "{}", notes("find functions f where f.lines >= 1 and f.lines > 100000"));
+    let two = notes("find functions f where f.lines >= 1 and f.lines > 100000 and\n  not   f.lines >= 1");
+    assert!(two.contains("Nothing at all fits:\n- f.lines > 100000\n- not f.lines >= 1"), "{two}");
+    // There is nothing to choose from, or something was found.
+    for q in ["find functions f where f.lines > 100000", "find functions f where f.lines >= 1 and f.lines < 100000"] { assert!(!notes(q).contains("without:") && !notes(q).contains("at all"), "{q}"); }
+}
+/// `*` is any text, in a path too.
+#[test]
+fn a_pattern_in_a_path_is_any_text() {
+    let all = rows("find files f where f in \"src/db\"");
+    assert!(!all.is_empty() && !all[0].starts_with('!'));
+    for q in ["f.path like \"src/db/*\"", "f.path like \"*c/db/*\"", "f.path like \"src/**/db/*\""] { assert_eq!(rows(&format!("find files f where {q}")), all, "{q}"); }
+    assert_eq!(rows("find files f where f.path like \"src/*.ts\""), rows("find files f where f in \"src\" and f.name like \"*.ts\""));
+}
+/// Unless a query says what to show, a commit comes with who and when.
+#[test]
+fn commits_say_who_and_when() {
+    let columns = |q: &str| { let Shape::Table { columns, .. } = asked(q).unwrap().shape else { panic!() }; columns };
+    assert_eq!(columns("find commits c limit 1"), ["c", "c.author", "c.date"]);
+    assert_eq!(columns("find commits c limit 1 show c"), ["c"]);
+    assert_eq!(columns("find functions f limit 1"), ["f"]);
+}
 fn rows(q: &str) -> Vec<String> {
     let r = match asked(q) { Ok(r) => r, Err(e) => return vec![format!("! {e}")] };
     let Shape::Table { columns, rows } = r.shape else { panic!() };
@@ -120,6 +158,7 @@ fn names_that_name_nothing_are_mistakes() {
         ("find files f where f.language = \"TypeScript\"", "try: \"typescript\""),
         ("find types t where t.kind = \"clas\"", "try: \"class\""),
         ("find commits c where c.author = \"An\"", "try: \"Ana\""),
+        ("find commits c where c.author = \"an\"", "try: \"Ana\""),
         ("find commits c at \"v1.0\"", "history cannot be asked about at an old version"),
     ] { let e = asked(q).err().unwrap_or_else(|| panic!("{q}")).to_string(); assert!(e.contains(say), "{q}\n{e}"); }
 }

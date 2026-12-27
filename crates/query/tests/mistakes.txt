@@ -19,6 +19,13 @@ define loops = loops
        ^^^^^ `loops` already is a word of the language and cannot be a name
 try: my_loops
 
+If this is what you mean, run it:
+define handlers = $H of `router.$_($_, $H)`
+define my_loops = loops
+find `fetch($$$)` x
+where x in loops
+  and handlers calls+ (functions f where f in x)
+
 
 find types in "src/models/**"
 where no users of it in "x"
@@ -33,8 +40,7 @@ where exported and changed since "v2.0"
 show name, count(files where uses it)
 ---
 show name, count(files where uses it)
-                                  ^^ inside ( ) `it` could mean the inner or the outer thing; use their names
-try: find functions f where count(functions g where g calls f and g.lines > f.lines) > 0
+                                  ^^ inside ( ) `it` could mean the inner or the outer thing; use their names, as in `count(functions g where g calls f and g.lines > f.lines) > 0`
 
 
 at v1.0
@@ -74,15 +80,13 @@ find functions f
 where some (callers of f where it.lines > f.lines)
 ---
 where some (callers of f where it.lines > f.lines)
-                               ^^ inside ( ) `it` could mean the inner or the outer thing; use their names
-try: find functions f where count(functions g where g calls f and g.lines > f.lines) > 0
+                               ^^ inside ( ) `it` could mean the inner or the outer thing; use their names, as in `count(functions g where g calls f and g.lines > f.lines) > 0`
 
 
 find functions where some (callers of it where it calls it)
 ---
 find functions where some (callers of it where it calls it)
-                                               ^^ inside ( ) `it` could mean the inner or the outer thing; use their names
-try: find functions f where count(functions g where g calls f and g.lines > f.lines) > 0
+                                               ^^ inside ( ) `it` could mean the inner or the outer thing; use their names, as in `count(functions g where g calls f and g.lines > f.lines) > 0`
 
 
 find callrs of "x"
@@ -98,12 +102,21 @@ find functions wher exported
                ^^^^ this would name them `wher`; is it meant to be `where`?
 try: where
 
+If this is what you mean, run it:
+find functions f
+where f.exported
+
 
 find functions where complexty > 3 and lnes < 4
 ---
 find functions where complexty > 3 and lnes < 4
                      ^^^^^^^^^ nothing can be said with `complexty` here
 try: complexity
+
+If this is what you mean, run it:
+find functions f
+where f.complexity > 3
+  and f.lines < 4
 
 
 find functions, types where exported
@@ -126,19 +139,11 @@ where f.name = "get*"
                ^^^^^^ `=` takes text as it is
 try: f.name like "get*"
 
-The whole query, as it is written here:
-find functions f
-where f.name = "get*"
-
 
 find functions where name > 3
 ---
 where f.name > 3
                ^ `name` is text, and this is a number
-
-The whole query, as it is written here:
-find functions f
-where f.name > 3
 
 
 find functions where lines
@@ -147,9 +152,9 @@ where f.lines
       ^^^^^^^ `lines` is not a yes or no; compare it
 try: f.lines > 0
 
-The whole query, as it is written here:
+If this is what you mean, run it:
 find functions f
-where f.lines
+where f.lines > 0
 
 
 find functions where nothing
@@ -164,29 +169,17 @@ where c.date > "yesterday"
                ^^^^^^^^^^^ this is not a date
 try: "2026-01-31"   or   "90 days ago"
 
-The whole query, as it is written here:
-find commits c
-where c.date > "yesterday"
-
 
 find commits where complexity > 3
 ---
 where c.complexity > 3
       ^^^^^^^^^^^^ `complexity` is known of a function, not of a commit, which has name, date, is_fix, is_merge, author, message
 
-The whole query, as it is written here:
-find commits c
-where c.complexity > 3
-
 
 find commits inside "src/api"
 ---
 where c in "src/api"
       ^^^^^^^^^^^^^^ a commit has no place among the files
-
-The whole query, as it is written here:
-find commits c
-where c in "src/api"
 
 
 find `fetch($$$)` where reached by "main"
@@ -195,10 +188,6 @@ where "main" calls+ x
                     ^ `calls` needs something of the project, and this is code
 try: "main" calls+ x.function
 
-The whole query, as it is written here:
-find `fetch($$$)` x
-where "main" calls+ x
-
 
 find callers of `fetch($$$)`
 ---
@@ -206,16 +195,16 @@ where g calls `fetch($$$)`
               ^^^^^^^^^^^^ `calls` needs something of the project, and this is code
 try: `fetch($$$)` in g
 
-The whole query, as it is written here:
-find anything g
-where g calls `fetch($$$)`
+If this is what you mean, run it:
+find `fetch($$$)` g
 
 
 find `fetch($$$)` except functions
 ---
 find `fetch($$$)` except functions
      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ sets are joined only by `or`; say the rest after `where`: … where not f in …
-try:
+
+If this is what you mean, run it:
 find `fetch($$$)` x
 where not x in functions
 
@@ -224,9 +213,6 @@ find $Y of `fetch($X)`
 ---
 find $Y of `fetch($X)` x
      ^^^^^^^^^^^^^^^^^ the code has no part `$Y`; it has $X
-
-The whole query, as it is written here:
-find $Y of `fetch($X)` x
 
 
 find `f($X)` where inside `g($X)`
@@ -253,32 +239,19 @@ find all files of commits
 where f in commits
       ^^^^^^^^^^^^ a file cannot be in a commit
 
-The whole query, as it is written here:
-find files f
-where f in commits
-
 
 find functions show count
 ---
 show count
-     ^^^^^ `count` alone counts the rows of a group; how many there are in all is said with every answer
+     ^^^^^ `count` alone counts the rows of a group; how many there are in all is said with every answer. A `count(…)` that is to be sorted by or shown is written out there again
 try: group by …   or   count(functions g where g calls f)
-
-The whole query, as it is written here:
-find functions f
-show count
 
 
 find functions group by path show name, count
 ---
 show f.name, count
      ^^^^^^ a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`
-try: max(f.name)   or   group by …, f.name
-
-The whole query, as it is written here:
-find functions f
-group by f.path
-show f.name, count
+try: group by …, f.name
 
 
 find functions having count > 3
@@ -286,20 +259,12 @@ find functions having count > 3
 having count > 3
        ^^^^^^^^^ `having` needs `group by`; conditions on single things go to `where`
 
-The whole query, as it is written here:
-find functions f
-having count > 3
-
 
 find functions group by path having lines > 3
 ---
 group by f.path having f.lines > 3
                        ^^^^^^^^^^^ `having` is about whole groups
 try: having count > 3   or, for single things, `where`
-
-The whole query, as it is written here:
-find functions f
-group by f.path having f.lines > 3
 
 
 find loops = loops
@@ -313,19 +278,11 @@ define a = a find a
 define a = a
 ^^^^^^ `a` is defined only by itself
 
-The whole query, as it is written here:
-define a = a
-find a g
-
 
 define a = functions except a find a
 ---
 define a = functions f where f != a
                              ^^^^^^ a function can never be nothing
-
-The whole query, as it is written here:
-define a = functions f where f != a
-find a g
 
 
 select name from functions
@@ -340,10 +297,6 @@ find functions where some path from it to exit avoiding `x()`
 where execution path from f to exit avoiding `x()`
                           ^ an execution path needs code, a part, a call, a loop, a branch, a try, an entry or an exit, and this is a function
 
-The whole query, as it is written here:
-find functions f
-where execution path from f to exit avoiding `x()`
-
 
 find notes
 ---
@@ -357,15 +310,15 @@ find functions where changed
                      ^^^^^^^ changed since when?
 try: changed since "main"
 
+If this is what you mean, run it:
+find functions f
+where f changed since "main"
+
 
 find functions where count(callers of it) > lines
 ---
 where count(anything g where g calls f) > f.lines
                                           ^^^^^^^ a count can only be compared with a number so far
-
-The whole query, as it is written here:
-find functions f
-where count(anything g where g calls f) > f.lines
 
 
 find "x
@@ -456,10 +409,6 @@ where f calls `db.query($$$)`
               ^^^^^^^^^^^^^^^ `calls` needs something of the project, and this is code
 try: `db.query($$$)` in f
 
-The whole query, as it is written here:
-find functions f
-where f calls `db.query($$$)`
-
 
 find functions f where f != "main"
 ---
@@ -494,7 +443,8 @@ find functions "chargeCard"
 ---
 find functions "chargeCard"
                ^^^^^^^^^^^^ a name is compared
-try:
+
+If this is what you mean, run it:
 find functions f
 where f.name = "chargeCard"
 
@@ -541,12 +491,18 @@ find files a, files b where in "src" and a imports b and b imports a
                             ^^ a row has several things; say which this is about: a or b
 try: a in
 
+If this is what you mean, run it:
+find files a, files b where a in "src" and a imports b and b imports a
+
 
 find files a, files b where a in "src" and b in "src" and not is_test and a imports b
 ---
 find files a, files b where a in "src" and b in "src" and not is_test and a imports b
                                                               ^^^^^^^ a row has several things; say which this is about: a or b
 try: a.is_test
+
+If this is what you mean, run it:
+find files a, files b where a in "src" and b in "src" and not a.is_test and a imports b
 
 
 find functions gone since v1.0 where exported and count(functions g where g.name = f.name) = 0
@@ -566,12 +522,9 @@ find calls of `fetch($$$)` where inside loops
 ---
 where c calls `fetch($$$)`
               ^^^^^^^^^^^^ `calls` needs something of the project, and this is code
-try: find `fetch($$$)` x
 
-The whole query, as it is written here:
-find calls c
-where c calls `fetch($$$)`
-  and c in loops
+If this is what you mean, run it:
+find `fetch($$$)` c where c in loops
 
 
 find functions f where reaches "chargeCard" and f != "chargeCard"
@@ -619,20 +572,15 @@ try: (functions c where c.…)
 find commits c where c touches "src/billing" show count
 ---
 find commits c where c touches "src/billing" show count
-                                                  ^^^^^ `count` alone counts the rows of a group; how many there are in all is said with every answer
+                                                  ^^^^^ `count` alone counts the rows of a group; how many there are in all is said with every answer. A `count(…)` that is to be sorted by or shown is written out there again
 try: group by …   or   count(functions g where g calls f)
 
 
 find commits c where c touches "src/billing" show author, count
 ---
 show c.author, count
-               ^^^^^ `count` alone counts the rows of a group; how many there are in all is said with every answer
+               ^^^^^ `count` alone counts the rows of a group; how many there are in all is said with every answer. A `count(…)` that is to be sorted by or shown is written out there again
 try: group by …   or   count(functions g where g calls f)
-
-The whole query, as it is written here:
-find commits c
-where c touches "src/billing"
-show c.author, count
 
 
 find `chargeCard($$$)` show line, function.qname
@@ -674,7 +622,8 @@ find F
 ---
 find F
      ^ give each of these a name, and speak of it by that: F g
-try:
+
+If this is what you mean, run it:
 define F = functions f where not f.is_test
 find F g
 
@@ -709,12 +658,7 @@ find functions group by name, body having count >= 2 show name, path
 ---
 show f.name, f.path
              ^^^^^^ a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`
-try: max(f.path)   or   group by …, f.path
-
-The whole query, as it is written here:
-find functions f
-group by f.name, f.body having count >= 2
-show f.name, f.path
+try: group by …, f.path
 
 
 find functions group by name having count >= 2 show name, count(file of it)
@@ -723,17 +667,12 @@ show f.name, count(files g where f in g)
                    ^^^^^^^^^^^^^^^^^^^^ in a group, only things named in `find` can be counted
 try: find …, files g   with its condition after `where`, and then   count(g)
 
-The whole query, as it is written here:
-find functions f
-group by f.name having count >= 2
-show f.name, count(files g where f in g)
-
 
 find files f, commits c where c touches f group by f show f.path, count(c)
 ---
 find files f, commits c where c touches f group by f show f.path, count(c)
                                                           ^^^^^^ a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`
-try: max(f.path)   or   group by …, f.path
+try: group by …, f.path
 
 
 find files f where f = "src/db/client.ts"
@@ -755,18 +694,15 @@ find types where text like "*id*" show name
 where t.text like "*id*"
       ^^^^^^ `text` is known of a comment, code, a loop, a branch, a try, a call or a parameter, not of a type, which has name, qname, path, file, directory, language, generated, function, line, kind, reexported, exported, public, is_test, lines, signature
 
-The whole query, as it is written here:
-find types t
-where t.text like "*id*"
-show t.name
-
 
 find functions f
 where f in call path from "handler" to "save"
 ---
 where f in call path from "handler" to "save"
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a path is found by itself, which shows every step
-try: find call path from "handler" to "save"
+
+If this is what you mean, run it:
+find call path from "handler" to "save"
 
 
 find functions f
@@ -789,7 +725,8 @@ find types t where t.implements "Repository" and not tests calls+ t
 ---
 find types t where t.implements "Repository" and not tests calls+ t
                      ^^^^^^^^^^ a verb stands by itself, without a dot: `f implements …`
-try:
+
+If this is what you mean, run it:
 find types t
 where t implements "Repository"
   and not tests calls+ t
@@ -799,7 +736,8 @@ find directories a, b where a.imports b and b.imports a
 ---
 find directories a, b where a.imports b and b.imports a
                               ^^^^^^^ a verb stands by itself, without a dot: `f imports …`
-try:
+
+If this is what you mean, run it:
 find directories a, b
 where a imports b
   and b imports a
@@ -809,7 +747,8 @@ find types t where t in "src/models" and not (anything g where g.file != t.file 
 ---
 find types t where t in "src/models" and not (anything g where g.file != t.file and g uses t)
                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ that there is one is `count(…) > 0`, and that there is none `count(…) = 0`
-try:
+
+If this is what you mean, run it:
 find types t
 where t in "src/models"
   and count(anything g where g.file != t.file and g uses t) = 0
@@ -819,7 +758,8 @@ find functions f where f.exported group by f sort by count(anything g where g us
 ---
 find functions f where f.exported group by f sort by count(anything g where g uses f) show f, count(anything g where g uses f)
                                            ^ each of these is a row already; leave out `group by`
-try:
+
+If this is what you mean, run it:
 find functions f
 where f.exported
 sort by count(anything g where g uses f)
@@ -847,7 +787,8 @@ find comments c where c.text like "TODO"
 ---
 find comments c where c.text like "TODO"
                                   ^^^^^^ in `like` a `*` stands for any text; text as it is takes `=`
-try:
+
+If this is what you mean, run it:
 find comments c
 where c.text like "*TODO*"
 
@@ -857,6 +798,9 @@ find functions f where f calls "save" and execution path from entry to "save" av
 find functions f where f calls "save" and execution path from entry to "save" avoiding "validate"
                                                                        ^^^^^^ an execution path needs code, a part, a call, a loop, a branch, a try, an entry or an exit, and this is a function, a type or a symbol
 try: `save($$$)`
+
+If this is what you mean, run it:
+find functions f where f calls "save" and execution path from entry to `save($$$)` avoiding `validate($$$)`
 
 
 find people c where c.date > "90 days ago"
@@ -878,3 +822,112 @@ find directories d, functions f where f in d group by d show d, count(functions 
 find directories d, functions f where f in d group by d show d, count(functions g where g in d)
                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^ in a group, only things named in `find` can be counted
 try: find …, functions g   with its condition after `where`, and then   count(g)
+
+
+find data path from `req.body` to `run($$$)` x avoiding `clean($$$)` where x.function.exported
+---
+find data path from `req.body` to `run($$$)` x avoiding `clean($$$)` where x.function.exported
+                                               ^^^^^^^^ expected the next clause, not `avoiding`
+
+
+find data path from `req.body` to `run($$$)` x where not path contains `clean($$$)` show path
+---
+find data path from `req.body` to `run($$$)` x where not path contains `clean($$$)` show path
+                                                                       ^^^^^^^^^^^^ expected text in quotes, not ``clean($$$)``
+
+
+find `$H = open($$$)` x where execution path from x to exit avoiding `$H.close()``
+---
+find `$H = open($$$)` x where execution path from x to exit avoiding `$H.close()``
+                                                                     ^^^^^^^^^^^^^ the code ends with `, as it starts
+
+If this is what you mean, run it:
+find `$H = open($$$)` x
+where execution path from x to exit avoiding `$H.close()`
+
+
+find functions f where f.name = "x" `
+---
+find functions f where f.name = "x" `
+                                    ^ a backtick too many: no code starts here
+
+If this is what you mean, run it:
+find functions f
+where f.name = "x"
+
+
+find functions f where f in (functions g where not g.exported) calls f
+---
+find functions f where f in (functions g where not g.exported) calls f
+                                                               ^^^^^ expected the next clause, not `calls`
+
+
+find calls c where c.text like "Date.now" and not c.is_test
+---
+find calls c where c.text like "Date.now" and not c.is_test
+                               ^^^^^^^^^^ in `like` a `*` stands for any text; text as it is takes `=`
+
+If this is what you mean, run it:
+find calls c
+where c.text like "*Date.now*"
+  and not c.is_test
+
+
+find `send(...)` x where x in loops
+---
+find `send(...)` x where x in loops
+     ^^^^^^^^^^^ any arguments are `$$$`
+
+If this is what you mean, run it:
+find `send($$$)` x
+where x in loops
+
+
+find call path from "main" to "x" where x in "src/db" show x
+---
+find call path from "main" to "x" where x in "src/db" show x
+                                        ^ nothing can be said with `x` here
+
+
+find commits c where c.is_fix group by c.author show c.author, c.message
+---
+find commits c where c.is_fix group by c.author show c.author, c.message
+                                                               ^^^^^^^^^ a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`
+try: group by …, c.message
+
+If this is what you mean, run it:
+find commits c where c.is_fix group by c.message, c.author show c.author, c.message
+
+
+find functions f group by f.owner show f.owner, f.lines
+---
+find functions f group by f.owner show f.owner, f.lines
+                                                ^^^^^^^ a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`
+try: max(f.lines)   or   group by …, f.lines
+
+
+find functions f where f.lines - f.lines at "main" >= 25
+---
+find functions f where f.lines - f.lines at "main" >= 25
+                               ^ a difference is not a value here: add to the other side of the comparison
+try: f.lines >= f.lines at "main" + 25
+
+
+find functions f where f.lines at "main" + 25 <= f.lines
+---
+find functions f where f.lines at "main" + 25 <= f.lines
+                                         ^ what is added stands on the right side of the comparison
+try: f.lines >= f.lines at "main" + 25
+
+
+find functions f where f.lines - 3 > 10
+---
+find functions f where f.lines - 3 > 10
+                               ^ what is added stands on the right side of the comparison
+try: f.lines > 13
+
+
+find functions f where f.name = f.file + 3
+---
+find functions f where f.name = f.file + 3
+                                ^^^^^^ `name` is no number, so nothing can be added to it

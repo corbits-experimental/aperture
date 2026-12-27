@@ -22,11 +22,12 @@ impl Pairs {
 }
 
 #[derive(Default)]
-pub struct Dispatch { below: Pairs, above: Pairs, holds: Pairs, held: Pairs }
+pub struct Dispatch { below: Pairs, above: Pairs, holds: Pairs, held: Pairs, /// See `fits`.
+    fits: Vec<(u32, u32, bool)>, /// See `open`.
+    open: Vec<u32> }
 
 fn kind(g: &CodeGraph, i: usize) -> SymbolKind { SymbolKind::parse(g.at(i).sub()).unwrap_or(SymbolKind::Other) }
 fn contract(k: SymbolKind) -> bool { matches!(k, SymbolKind::Interface | SymbolKind::Trait) }
-/// How many parameters a signature lists after the name, if it has a list.
 /// What a member is to who asks for it.
 #[derive(Clone, Copy, PartialEq)]
 enum Role { Function, Data, /// Data that runs code when read.
@@ -51,8 +52,73 @@ fn role(g: &CodeGraph, m: usize) -> Role {
         None => Role::Unknown,
     }
 }
+/// What a function of Go takes and gives back, each as the last name of its
+/// type, for in Go a method only fits if all are the same. None if it cannot
+/// be read from the signature.
+/// What follows the name that a signature declares. A receiver before it can
+/// have the same: `func (w word) word()`.
+fn after<'a>(signature: &'a str, name: &str) -> Option<&'a str> {
+    let part = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let whole = || signature.match_indices(name).map(|(i, _)| (&signature[..i], &signature[i + name.len()..])).filter(|(a, b)| !a.ends_with(part) && !b.starts_with(part)).map(|x| x.1);
+    whole().find(|r| r.trim_start().starts_with(['(', '[', '<'])).or_else(|| whole().next()).or_else(|| Some(&signature[signature.find(name)? + name.len()..]))
+}
+fn types_of(signature: &str, name: &str) -> Option<(Vec<String>, Vec<String>)> {
+    if signature.contains(['…', '`', '/']) { return None; }
+    let list = after(signature, name)?.trim_start();
+    let list = list.strip_prefix('(')?;
+    let mut open = 1;
+    let end = list.char_indices().find(|(_, c)| { match c { '(' => open += 1, ')' => open -= 1, _ => {} } open == 0 })?.0;
+    let gives = list[end + 1..].trim().trim_end_matches('{').trim();
+    let gives = gives.strip_prefix('(').and_then(|r| r.strip_suffix(')')).unwrap_or(gives);
+    let read = |s: &str| -> Option<Vec<String>> {
+        let (mut parts, mut open, mut from) = (vec![], 0i32, 0);
+        for (i, c) in s.char_indices() { match c { '(' | '[' | '{' => open += 1, ')' | ']' | '}' => open -= 1, ',' if open == 0 => { parts.push(s[from..i].trim()); from = i + 1; } _ => {} } }
+        parts.push(s[from..].trim());
+        parts.retain(|p| !p.is_empty());
+        // `a, b string`: a name stands before its type, or before the next.
+        fn named(p: &str) -> Option<&str> { p.split_once(char::is_whitespace).filter(|(n, _)| *n != "chan" && n.chars().all(|c| c.is_alphanumeric() || c == '_')).map(|x| x.1.trim()) }
+        let mut out: Vec<String> = vec![];
+        let any = parts.iter().any(|p| named(p).is_some());
+        let mut next = "";
+        for p in parts.iter().rev() {
+            if any { if let Some(t) = named(p) { next = t; } } else { next = p; }
+            // The names in the type of a function count for nothing, but differ.
+            if next.contains("func(") || next.contains("struct{") || next.contains("interface{") && next != "interface{}" { return None; }
+            let (mut t, mut word) = (String::new(), String::new());
+            for c in next.chars().chain([' ']) {
+                if c.is_alphanumeric() || c == '_' { word.push(c); continue; }
+                if c != '.' || word.is_empty() { t += match word.as_str() { "byte" => "uint8", "rune" => "int32", w => w }; if !c.is_whitespace() { t.push(c); } }
+                word.clear();
+            }
+            out.push(t.replace("interface{}", "any"));
+        }
+        out.reverse();
+        Some(out)
+    };
+    Some((read(&list[..end])?, read(gives)?))
+}
+/// Whether two functions of Go may give back the same: not if it is a
+/// different number of things, or `string` in one and `int` in the other.
+fn gives_same(a: &str, m: &str, b: &str, n: &str) -> bool {
+    const BASIC: &[&str] = &["bool", "error", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "float32", "float64", "complex64", "complex128"];
+    let all = |s: &str, name: &str| -> Option<Vec<String>> {
+        let list = after(s, name)?;
+        let list = &list[list.find('(')?..];
+        let mut open = 0;
+        let end = list.char_indices().find(|(_, c)| { match c { '(' => open += 1, ')' => open -= 1, _ => {} } open == 0 })?.0;
+        let r = list[end + 1..].trim().trim_end_matches('{').trim();
+        if r.contains(['…', '`', '/']) { return None; }
+        let r = r.strip_prefix('(').and_then(|r| r.strip_suffix(')')).unwrap_or(r);
+        if r.contains(['(', '[', '{']) { return None; }
+        Some(r.split(',').map(str::trim).filter(|p| !p.is_empty()).map(|p| match p.rsplit(' ').next().unwrap_or(p) { "byte" => "uint8", "rune" => "int32", t => t }.to_string()).collect())
+    };
+    let (Some(x), Some(y)) = (all(a, m), all(b, n)) else { return true };
+    let basic = |t: &String| BASIC.contains(&t.as_str());
+    x.len() == y.len() && x.iter().zip(&y).all(|(x, y)| x == y || !basic(x) || !basic(y))
+}
+/// How many parameters a signature lists after the name, if it has a list.
 fn arity(signature: &str, name: &str) -> Option<usize> {
-    let rest = &signature[signature.find(name)? + name.len()..];
+    let rest = after(signature, name)?;
     let list = &rest[rest.find('(')?..];
     let (mut deep, mut commas, mut any, mut before) = (0i32, 0, false, ' ');
     for c in list.chars() {
@@ -102,6 +168,14 @@ impl Dispatch {
     /// The functions in the value of this definition.
     pub fn holds(&self, i: usize) -> impl ExactSizeIterator<Item = usize> + '_ { self.holds.of(i as u32).map(|i| i as usize) }
 
+    /// Which types have all that an interface or object type asks for without
+    /// saying that they are one, and if that is certain.
+    pub fn fits(&self) -> impl Iterator<Item = (usize, usize, bool)> + '_ { self.fits.iter().map(|x| (x.0 as usize, x.1 as usize, x.2)) }
+
+    /// Types of Go that embed something from outside the project: which methods
+    /// they have from there is not known.
+    pub fn open(&self) -> &[u32] { &self.open }
+
     pub fn new(g: &CodeGraph) -> Dispatch {
         let folder = |i: usize| g.at(i).path().rsplit_once('/').map_or("", |p| p.0);
         let inside = |i: usize| g.out(i).filter(|(e, _)| e.kind == EdgeKind::Contains).map(|x| x.1);
@@ -110,7 +184,10 @@ impl Dispatch {
         let some: Vec<(usize, SymbolKind)> = g.par_nodes().filter(|(_, n)| n.kind == NodeKind::Symbol).filter_map(|(i, n)| SymbolKind::parse(n.sub()).filter(|k| k.is_type() || matches!(k, SymbolKind::Impl | SymbolKind::Method | SymbolKind::Property)).map(|k| (i, k))).collect();
         let types: Vec<usize> = some.iter().filter(|x| x.1.is_type()).map(|x| x.0).collect();
         let mut t = Types { g, own: types.iter().map(|t| (*t, inside(*t).filter(member).collect())).collect(), ups: Default::default() };
-        let by_name: FxHashMap<(&str, &str), usize> = types.iter().map(|t| ((folder(*t), g.at(*t).name()), *t)).collect();
+        // Of several with one name the first by place: rows have no fixed order.
+        let place = |i: usize| { let n = g.at(i); (n.path(), n.start) };
+        let mut by_name: FxHashMap<(&str, &str), usize> = FxHashMap::default();
+        for t in &types { by_name.entry((folder(*t), g.at(*t).name())).and_modify(|k| if place(*t) < place(*k) { *k = *t }).or_insert(*t); }
         // Implementation blocks by file, to find the one a link stands in.
         let mut blocks: FxHashMap<&str, Vec<(u32, u32, usize)>> = FxHashMap::default();
         let mut held = vec![];
@@ -175,10 +252,28 @@ impl Dispatch {
         let mut keys = vec![0u32; g.len()];
         for m in t.own.values().flatten() { let mut h = FxHasher::default(); g.at(*m).name().hash(&mut h); keys[*m] = (h.finish() >> 32) as u32 | 1; }
         let same = |a: usize, b: usize| (keys[a] == keys[b] || keys[a] == 0 || keys[b] == 0) && g.at(a).name() == g.at(b).name();
+        // `type A = B` is the same type under another name.
+        let alias: FxHashSet<&str> = types.iter().filter(|t| go(**t) && g.at(**t).signature().contains(" = ")).map(|t| g.at(*t).name()).collect();
+        // Whether two methods of Go have the same type, if that can be told.
+        let equal = |a: usize, b: usize| -> Option<bool> {
+            let (m, n) = (g.at(a), g.at(b));
+            if m.signature() == n.signature() { return Some(true); }
+            let (x, y) = (types_of(m.signature(), m.name())?, types_of(n.signature(), n.name())?);
+            if x == y { return Some(true); }
+            let odd = |v: &[String]| v.iter().any(|t| t.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w.len() == 1 || alias.contains(w)));
+            if [&x.0, &x.1, &y.0, &y.1].iter().any(|v| odd(v)) { None } else { Some(false) }
+        };
         let fits = |asked: usize, has: usize| {
             let (a, b) = (g.at(asked), g.at(has));
+            if go(asked) {
+                // A field is no method there, whatever its type.
+                if !kind(g, has).is_callable() { return false; }
+                // Only the same package can have a method that is not exported.
+                if a.name().starts_with(|c: char| !c.is_uppercase()) && folder(asked) != folder(has) { return false; }
+                if equal(asked, has) == Some(false) { return false; }
+            }
             match (role(asked), role(has)) { (Role::Function, Role::Data | Role::Getter) | (Role::Data, Role::Function) => return false, (Role::Function, Role::Function) => {}, _ => return true }
-            match (arity(a.signature(), a.name()), arity(b.signature(), b.name())) { (Some(x), Some(y)) => if a.lang() == "go" { x == y } else { y <= x || b.signature().contains("...") || a.signature().contains("...") }, _ => true }
+            match (arity(a.signature(), a.name()), arity(b.signature(), b.name())) { (Some(x), Some(y)) => if a.lang() == "go" { x == y && gives_same(a.signature(), a.name(), b.signature(), b.name()) } else { y <= x || b.signature().contains("...") || a.signature().contains("...") }, _ => true }
         };
         type Fit = (Vec<(usize, usize)>, Vec<(usize, Option<Vec<usize>>)>);
         let found: Vec<(usize, Fit)> = asked.par_iter().map(|(i, want)| {
@@ -206,6 +301,22 @@ impl Dispatch {
             }
             (*i, (objects, like))
         }).collect();
+        // What an interface takes over from outside is not known.
+        // `type List[T any]` has type parameters, `type Bytes []byte` has none.
+        let generic = |i: usize| { let n = g.at(i); n.signature().split_once(n.name()).is_some_and(|x| x.1.starts_with('[')) };
+        let known = |i: usize| {
+            let embeds = g.at(i).attrs().split_once("\"embeds\":").map_or(0, |x| x.1.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or(0));
+            t.ups.get(&i).map_or(0, |v| v.len()) >= embeds
+        };
+        let whole = |i: usize| go(i) && !generic(i) && known(i);
+        let open = types.iter().filter(|i| go(**i) && kind(g, **i) == SymbolKind::Struct && !known(**i)).map(|i| *i as u32).collect();
+        let mut fitting: Vec<(u32, u32, bool)> = found.par_iter().flat_map_iter(|(i, (_, like))| {
+            let ups = |i: usize| { let mut v = vec![i]; let mut n = 0; while n < v.len() { for u in t.ups.get(&v[n]).into_iter().flatten() { if !v.contains(u) { v.push(*u); } } n += 1; } v };
+            let firm = ups(*i).into_iter().all(whole);
+            let want = &asked[i];
+            like.iter().map(move |(k, has)| (*k as u32, *i as u32, firm && !generic(*k) && want.iter().all(|m| has.iter().flatten().any(|h| same(*h, *m) && equal(*m, *h) == Some(true))))).collect::<Vec<_>>()
+        }).collect();
+        fitting.sort_unstable();
         let mut objects: Vec<(usize, usize)> = vec![];
         for (i, (o, like)) in found { objects.extend(o); if !like.is_empty() { under.entry(i).or_default().extend(like); } }
         let mut below: Vec<(u32, u32)> = objects.iter().filter(|(m, o)| m != o && kind(g, *o).is_callable()).map(|(m, o)| (*m as u32, *o as u32)).collect();
@@ -230,7 +341,7 @@ impl Dispatch {
             for (_, ty) in g.out(*holder as usize).filter(|(e, _)| e.kind == EdgeKind::HasType) { below.extend(t.all(ty).into_iter().filter(|m| linked(*m, *o as usize)).map(|m| (m as u32, *o))); }
         }
         let turned = |v: &[(u32, u32)]| v.iter().map(|(a, b)| (*b, *a)).collect();
-        Dispatch { above: Pairs::new(turned(&below)), below: Pairs::new(below), holds: Pairs::new(turned(&held)), held: Pairs::new(held) }
+        Dispatch { above: Pairs::new(turned(&below)), below: Pairs::new(below), holds: Pairs::new(turned(&held)), held: Pairs::new(held), fits: fitting, open }
     }
 }
 

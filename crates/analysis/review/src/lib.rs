@@ -20,7 +20,7 @@ fn titled(cx: &AnalysisContext, c: &Change, r: Report) -> Report { if cx.nested 
 pub struct Review;
 impl Analysis for Review {
     fn manifest(&self) -> Manifest {
-        Manifest::new("review", "What should a reviewer know about this change: its risk, what it breaks and reaches, tests to run, and what it left out?").group("change").words("pull request,PR,diff,regression,what changed").of_change().param("commits", "history to compare with", 1000u64).param("only", "one part of it, or a part of a part, such as affected-tests or new-copies", "").param("limit", "rows of each part", 20u64)
+        Manifest::new("review", "What should a reviewer know about this change: its risk, what it breaks and reaches, tests to run, and what it left out?").group("change").words("pull request,PR,diff,regression,what changed,merge,summary,whole picture").of_change().param("commits", "history to compare with", 1000u64).param("only", "one part of it, or a part of a part, such as affected-tests or new-copies", "").param("limit", "rows of each part", 20u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let only = cx.params.str("only");

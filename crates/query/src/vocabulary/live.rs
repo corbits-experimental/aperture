@@ -13,15 +13,15 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// A relation between two things, worked out once, when first asked.
 pub struct Linked<'a> { name: &'static str, columns: [&'static str; 2], make: Box<dyn Fn() -> Result<Draft> + 'a>, net: OnceLock<std::result::Result<Arc<Net>, String>>,
-    keep: Option<&'a AnalysisContext<'a>> }
+    keep: Option<&'a AnalysisContext<'a>>, by_name: bool }
 impl<'a> Linked<'a> {
-    pub fn new(name: &'static str, columns: [&'static str; 2], make: impl Fn() -> Result<Draft> + 'a) -> Self { Linked { name, columns, make: Box::new(make), net: OnceLock::new(), keep: None } }
+    pub fn new(name: &'static str, columns: [&'static str; 2], make: impl Fn() -> Result<Draft> + 'a) -> Self { Linked { name, columns, make: Box::new(make), net: OnceLock::new(), keep: None, by_name: true } }
     /// For the next questions too, until the index changes. Not for what
     /// leads to things that were numbered for this question alone.
-    pub fn kept(mut self, s: &'a Setting<'a>) -> Self { self.keep = Some(s.cx); self }
+    pub fn kept(mut self, s: &'a Setting<'a>) -> Self { self.keep = Some(s.cx); self.by_name = s.by_name; self }
     fn get(&self) -> Result<&Net> { self.net.get_or_init(|| {
         let make = || (self.make)().map(Draft::done);
-        match self.keep { Some(cx) => cx.kept(&format!("links {}", self.name), make), None => make().map(Arc::new) }.map_err(|e| e.to_string())
+        match self.keep { Some(cx) => cx.kept(&format!("links {}{}", self.name, if self.by_name { "" } else { " without names" }), make), None => make().map(Arc::new) }.map_err(|e| e.to_string())
     }).as_deref().map_err(|e| Error::invalid(e.trim_start_matches("invalid: ").to_string())) }
 }
 impl Relation for Linked<'_> {

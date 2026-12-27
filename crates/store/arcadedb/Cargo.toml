@@ -3,6 +3,9 @@ name = "aperture-store-arcadedb"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Graph and text on an ArcadeDB server, over HTTP"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-model.workspace = true
@@ -13,4 +16,4 @@ rustc-hash.workspace = true
 ureq = { version = "3", features = ["rustls"], default-features = false }
 
 [dev-dependencies]
-aperture-testkit.workspace = true
+aperture-testkit = { path = "../../testkit" }

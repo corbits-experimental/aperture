@@ -9,7 +9,7 @@ use aperture_module_api::*;
 pub struct QueryRules { pub ask: Ask }
 impl Analysis for QueryRules {
     fn manifest(&self) -> Manifest {
-        way_params(Manifest::new("query-rules", "What does the `query` of a rule find?").group("search")).param("commits", "how much history to know", 20_000u64)
+        way_params(Manifest::new("query-rules", "What does the `query` of a rule find?").group("search")).param("commits", "how much history to know", 1_000_000u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let limit = cx.params.usize("limit");

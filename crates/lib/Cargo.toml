@@ -3,6 +3,9 @@ name = "aperture-lib"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). The assembled library"
+repository.workspace = true
+license-file.workspace = true
 
 [features]
 default = ["mapped", "ladybug", "tantivy", "tsink", "redb"]
@@ -72,5 +75,5 @@ serde_json.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
-aperture-watch.workspace = true
-aperture-testkit.workspace = true
+aperture-watch = { path = "../watch" }
+aperture-testkit = { path = "../testkit" }

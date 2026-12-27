@@ -1,0 +1,215 @@
+@ from_import modules.named
+=== a.py
+def greet(): pass
+SIZE = 1
+=== main.py
+from CASE.a import greet, SIZE
+greet()
+SIZE
+@ import_module modules.named
+=== a.py
+def greet(): pass
+=== main.py
+import CASE.a
+CASE.a.greet()
+@ import_module_renamed modules.rename
+=== a.py
+def greet(): pass
+=== main.py
+import CASE.a as b
+b.greet()
+@ from_import_renamed modules.rename
+=== a.py
+def greet(): pass
+=== main.py
+from CASE.a import greet as hello
+hello()
+@ from_package_module modules.namespace
+=== __init__.py
+
+=== a.py
+def greet(): pass
+=== main.py
+from CASE import a
+a.greet()
+@ relative_same modules.relative
+=== __init__.py
+
+=== a.py
+def greet(): pass
+=== main.py
+from .a import greet
+from . import a
+greet()
+a.greet()
+@ relative_parent modules.relative
+=== __init__.py
+
+=== a.py
+def greet(): pass
+=== deep/__init__.py
+
+=== deep/main.py
+from ..a import greet
+from .. import a
+greet()
+a.greet()
+@ star_import modules.glob
+=== a.py
+def greet(): pass
+def _hidden(): pass
+=== main.py
+from CASE.a import *
+greet()
+@ star_import_all modules.glob
+=== a.py
+__all__ = ["one"]
+def one(): pass
+def two(): pass
+=== b.py
+def two(): pass
+=== main.py
+from CASE.b import *
+from CASE.a import *
+one()
+two()
+@ package_init modules.package_init
+=== kit/__init__.py
+def greet(): pass
+=== main.py
+from CASE.kit import greet
+greet()
+@ package_init_reexports modules.reexport
+=== kit/__init__.py
+from .inner import greet
+from .inner import other as renamed
+=== kit/inner.py
+def greet(): pass
+def other(): pass
+=== main.py
+from CASE.kit import greet, renamed
+import CASE.kit as kit
+greet()
+renamed()
+kit.greet()
+@ reexport_chain modules.reexport_all
+=== a.py
+def greet(): pass
+=== b.py
+from CASE.a import *
+=== c.py
+from CASE.b import *
+=== main.py
+from CASE.c import greet
+greet()
+@ namespace_package modules.package_init
+=== kit/deep/a.py
+def greet(): pass
+=== main.py
+from CASE.kit.deep.a import greet
+greet()
+@ module_before_attribute modules.package_init
+=== kit/__init__.py
+from .run import run
+=== kit/run.py
+def run(): pass
+=== main.py
+from CASE.kit import run
+run()
+@ import_in_function modules.block
+=== a.py
+def greet(): pass
+=== main.py
+def go():
+    from CASE.a import greet
+    greet()
+go()
+@ import_try modules.conditional
+=== b.py
+def greet(): pass
+=== main.py
+try:
+    from no_such_module_at_all import greet
+except ImportError:
+    from CASE.b import greet
+greet()
+@ import_type_checking modules.type_only
+=== a.py
+class Cup: pass
+=== main.py
+from __future__ import annotations
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from CASE.a import Cup
+def go(c: Cup): pass
+go(1)
+@ import_dynamic modules.dynamic
+=== a.py
+def greet(): pass
+=== main.py
+import importlib
+a = importlib.import_module("CASE.a")
+a.greet()
+@ import_cycle modules.cycle
+=== a.py
+import CASE.b
+def even(n): return n == 0 or CASE.b.odd(n - 1)
+=== b.py
+import CASE.a
+def odd(n): return n != 0 and CASE.a.even(n - 1)
+=== main.py
+from CASE.a import even
+even(2)
+@ import_side_effect modules.side_effect
+=== a.py
+x = 1
+=== main.py
+import CASE.a
+@ external_standard modules.external
+=== main.py
+import json
+from os.path import join
+def dumps(x): return x
+json.dumps(1)
+join("a", "b")
+dumps(1)
+@ module_like_standard modules.external
+=== json.py
+def dumps(x): return x
+=== main.py
+import json
+from CASE.json import dumps
+json.dumps(1)
+dumps(1)
+@ same_name_two_modules modules.same_name
+=== a.py
+def run(): pass
+=== b.py
+def run(): pass
+=== main.py
+from CASE import a, b
+a.run()
+b.run()
+@ same_name_not_imported modules.same_name
+=== a.py
+def help_me(): pass
+=== main.py
+def help_me(): pass
+help_me()
+@ test_module modules.test_files
+=== a.py
+def greet(): pass
+=== test_a.py
+from CASE.a import greet
+def test_greet(): greet()
+@ module_named_in_docstring modules.package_init
+=== kit/__init__.py
+"""All of the kit.
+
+run is what does the work.
+"""
+=== kit/run.py
+def greet(): pass
+=== main.py
+from CASE.kit import run
+run.greet()

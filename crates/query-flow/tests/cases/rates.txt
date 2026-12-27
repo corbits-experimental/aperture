@@ -5,6 +5,6 @@ python, held out: found 30 of 38 reached (79%); 20 of 42 not reached were found 
 go, looked at: found 25 of 28 reached (89%); 17 of 31 not reached were found too (55%); yes 0, of them wrong 0; likely 21, of them wrong 9; possibly 21, of them wrong 8
 go, held out: found 18 of 26 reached (69%); 18 of 33 not reached were found too (55%); yes 0, of them wrong 0; likely 19, of them wrong 10; possibly 17, of them wrong 8
 rust, looked at: found 23 of 24 reached (96%); 8 of 27 not reached were found too (30%); yes 5, of them wrong 1; likely 13, of them wrong 3; possibly 13, of them wrong 4
-rust, held out: found 19 of 21 reached (90%); 16 of 25 not reached were found too (64%); yes 2, of them wrong 0; likely 6, of them wrong 2; possibly 27, of them wrong 14
+rust, held out: found 19 of 21 reached (90%); 16 of 25 not reached were found too (64%); yes 3, of them wrong 0; likely 6, of them wrong 2; possibly 26, of them wrong 14
 all, looked at: found 120 of 130 reached (92%); 56 of 146 not reached were found too (38%); yes 13, of them wrong 2; likely 83, of them wrong 23; possibly 80, of them wrong 31
-all, held out: found 106 of 129 reached (82%); 70 of 146 not reached were found too (48%); yes 9, of them wrong 1; likely 73, of them wrong 27; possibly 94, of them wrong 42
+all, held out: found 106 of 129 reached (82%); 70 of 146 not reached were found too (48%); yes 10, of them wrong 1; likely 73, of them wrong 27; possibly 93, of them wrong 42

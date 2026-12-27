@@ -3,6 +3,9 @@ name = "aperture-view-stack-graphs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Imports names resolved by sidecars/stack-graphs, a separate program because stack-graphs needs an older Tree-sitter than the rest"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-model.workspace = true

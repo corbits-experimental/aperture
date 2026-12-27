@@ -4,6 +4,7 @@
 
 use crate::Engine;
 use aperture_model::{sheet::Part, *};
+use aperture_module_api::Bodies;
 use aperture_store_api::*;
 use bytemuck::{Pod, Zeroable, cast_slice};
 use rayon::prelude::*;
@@ -45,11 +46,24 @@ struct ImportLine { specifier: Text, start: u32, end: u32, in_def: u32, names: u
 /// How many numbers a record is.
 const fn wide<T>() -> usize { size_of::<T>() / 4 }
 
+/// Is this `impl<T: Clone> Show for T`, so that anything has it?
+pub(crate) fn blanket(signature: &str, name: &str) -> bool {
+    signature.strip_prefix("impl<").and_then(|s| s.split_once('>')).is_some_and(|s| s.0.split(',').any(|p| p.split(':').next().unwrap_or("").trim() == name))
+}
+/// `<K, V>` of a type or a function, and what follows; in Python also
+/// `[T]` of `class Box(Generic[T])`.
+pub(crate) fn made_for<'a>(signature: &'a str, name: &str) -> Option<&'a str> {
+    let s = &signature[signature.find(name).filter(|_| !name.is_empty())? + name.len()..];
+    if s.starts_with(['<', '[']) { return Some(s); }
+    if !s.starts_with('(') || !signature.starts_with("class ") { return None; }
+    ["Generic[", "Protocol["].iter().find_map(|w| s.find(w).map(|i| &s[i + w.len() - 1..]))
+}
 /// A definition, as [`DefFact`] has it. Of the signatures only those are here
 /// that tell linking something: what a type is made for, as in `Store<T>`, and
 /// default exports.
 #[derive(Clone, Copy)]
-pub(crate) struct Def<'a> { pub name: &'a str, pub signature: &'a str, pub owner: Option<&'a str>, pub name_span: Span, pub parent: Option<u32>, pub params_hash: u32, pub kind: SymbolKind }
+pub(crate) struct Def<'a> { pub name: &'a str, pub signature: &'a str, pub owner: Option<&'a str>, pub name_span: Span, pub parent: Option<u32>, pub params_hash: u32, pub kind: SymbolKind, /// Not for those who take all there is, as `use x::*` does.
+    pub hidden: bool }
 /// See [`HoldFact`].
 #[derive(Clone, Copy)]
 pub(crate) struct Hold<'a> { pub of: u32, pub name: &'a str, pub holds: &'a str }
@@ -65,6 +79,8 @@ impl<'a> Import<'a> {
     pub fn specifier(self) -> &'a str { self.x.text(self.line.specifier) }
     pub fn mechanism(self) -> ImportMechanism { ImportMechanism::from_code(self.line.mechanism as u8) }
     pub fn exported(self) -> bool { self.line.exported & 1 != 0 }
+    /// See [`ImportFact::hidden`].
+    pub fn hidden(self) -> bool { self.line.exported & 4 != 0 }
     pub fn in_def(self) -> Option<u32> { (self.line.in_def != NONE).then_some(self.line.in_def) }
     pub fn names(self) -> impl Iterator<Item = Name<'a>> {
         let (from, n) = (self.line.names as usize, self.line.count as usize);
@@ -72,7 +88,7 @@ impl<'a> Import<'a> {
     }
     pub fn fact(self) -> ImportFact {
         let names = self.names().map(|n| ImportedName { name: n.name().into(), alias: n.alias().into() }).collect();
-        ImportFact { specifier: self.specifier().into(), mechanism: self.mechanism(), names, span: Span { start: self.line.start, end: self.line.end }, in_def: self.in_def(), exported: self.exported(), public: self.line.exported & 2 != 0 }
+        ImportFact { specifier: self.specifier().into(), mechanism: self.mechanism(), names, span: Span { start: self.line.start, end: self.line.end }, in_def: self.in_def(), exported: self.exported(), public: self.line.exported & 2 != 0, hidden: self.hidden() }
     }
 }
 impl<'a> Name<'a> {
@@ -97,10 +113,13 @@ impl Outline {
     fn write(f: &FileFacts) -> Vec<u32> {
         let (mut text, mut known) = (String::new(), FxHashMap::<&str, Text>::default());
         let mut put = |s| *known.entry(s).or_insert_with(|| { let at = text.len() as u32; text.push_str(s); Text { at, len: s.len() as u32 } });
-        let telling = |d: &DefFact| d.signature.starts_with("export default") || d.signature.split_once(d.name.as_str()).is_some_and(|x| x.1.starts_with(['<', '[']));
+        let telling = |d: &DefFact| d.kind == SymbolKind::Impl && blanket(&d.signature, &d.name) || d.signature.starts_with("export default") || made_for(&d.signature, &d.name).is_some();
+        // What `__all__` leaves out is not for those who take all there is.
+        let listed = |n: &str| f.offers.as_ref().map(|all| all.iter().any(|a| a == n));
+        let offered = |d: &DefFact| if d.parent.is_none() { listed(&d.name).unwrap_or(d.exported) } else { d.exported };
         let defs: Vec<Line> = f.defs.iter().map(|d| Line {
             name: put(&d.name), signature: put(if telling(d) { &d.signature } else { "" }), owner: d.owner.as_deref().map_or(NO_TEXT, &mut put),
-            name_start: d.name_span.start, name_end: d.name_span.end, parent: d.parent.unwrap_or(NONE), params_hash: d.params_hash, kind: d.kind as u32,
+            name_start: d.name_span.start, name_end: d.name_span.end, parent: d.parent.unwrap_or(NONE), params_hash: d.params_hash, kind: d.kind as u32 | (!offered(d) as u32) << 16,
         }).collect();
         let mut by_name: Vec<u32> = (0..f.defs.len() as u32).collect();
         by_name.sort_by(|a, b| f.defs[*a as usize].name.cmp(&f.defs[*b as usize].name).then(a.cmp(b)));
@@ -111,7 +130,7 @@ impl Outline {
         let imports: Vec<ImportLine> = f.imports.iter().map(|i| {
             let at = names.len() as u32;
             names.extend(i.names.iter().map(|n| [put(&n.name), put(&n.alias)]));
-            ImportLine { specifier: put(&i.specifier), start: i.span.start, end: i.span.end, in_def: i.in_def.unwrap_or(NONE), names: at, count: i.names.len() as u32, mechanism: i.mechanism as u16, exported: i.exported as u16 | (i.public as u16) << 1 }
+            ImportLine { specifier: put(&i.specifier), start: i.span.start, end: i.span.end, in_def: i.in_def.unwrap_or(NONE), names: at, count: i.names.len() as u32, mechanism: i.mechanism as u16, exported: i.exported as u16 | (i.public as u16) << 1 | ((i.hidden || i.names.iter().all(|n| listed(&n.alias) == Some(false)) && i.names.iter().all(|n| !n.alias.is_empty()) && !i.names.is_empty()) as u16) << 2 }
         }).collect();
         let mut says: Vec<u32> = f.names.iter().flat_map(|n| std::iter::once(said(n)).chain(words(n).filter(|w| w.len() < n.len()).map(said))).collect();
         says.sort_unstable();
@@ -152,7 +171,7 @@ impl Outline {
     pub fn len(&self) -> usize { self.head.defs as usize }
     fn lines(&self) -> &[Line] { self.some(wide::<Head>(), self.head.defs) }
     fn def_of(&self, d: &Line) -> Def<'_> {
-        Def { name: self.text(d.name), signature: self.text(d.signature), owner: self.maybe(d.owner), name_span: Span { start: d.name_start, end: d.name_end }, parent: (d.parent != NONE).then_some(d.parent), params_hash: d.params_hash, kind: SymbolKind::from_code(d.kind as u8) }
+        Def { name: self.text(d.name), signature: self.text(d.signature), owner: self.maybe(d.owner), name_span: Span { start: d.name_start, end: d.name_end }, parent: (d.parent != NONE).then_some(d.parent), params_hash: d.params_hash, kind: SymbolKind::from_code(d.kind as u8), hidden: d.kind >> 16 & 1 != 0 }
     }
     pub fn def(&self, i: u32) -> Def<'_> { self.def_of(&self.lines()[i as usize]) }
     pub fn defs(&self) -> impl Iterator<Item = (u32, Def<'_>)> { self.lines().iter().enumerate().map(|(i, d)| (i as u32, self.def_of(d))) }
@@ -185,7 +204,19 @@ impl Outline {
 
 /// Bump when the shape of [`Outline`] changes.
 const OUTLINES: u64 = 0x0720;
-fn outline_key(k: &FactKey) -> FactKey { FactKey { extractor: mix(k.extractor ^ OUTLINES), ..*k } }
+fn outline_key(k: &FactKey) -> FactKey { beside(k, OUTLINES) }
+/// Files of an earlier version that are larger are left out.
+pub(crate) const LARGEST: usize = 3 << 20;
+/// Bump when what is kept in [`Engine::bodies`] changes.
+const BODIES: u64 = 0x0100;
+
+/// The first bits of a key say what read the file, so that what an earlier
+/// program read can be told from what is still of use.
+const READER: u64 = 0xffff << 48;
+pub(crate) fn key_of(reader: u64, rest: u64) -> u64 { reader & READER | rest & !READER }
+fn beside(k: &FactKey, what: u64) -> FactKey { FactKey { extractor: key_of(k.extractor, mix(k.extractor ^ what)), ..*k } }
+/// Who read what is in the cache.
+const READERS: &str = "readers";
 
 /// Facts on their way into the cache, as they are written.
 pub(crate) type Put = [(FactKey, Vec<u8>); 2];
@@ -216,6 +247,48 @@ impl Engine {
             out.par_extend(self.stores.facts.get_many(part)?.into_par_iter().map(|b| postcard::from_bytes(&b?).ok().map(Arc::new)));
         }
         Ok(out)
+    }
+    /// The name of each function in these versions of files, and hashes of its
+    /// code and its text. A long history has very many versions, so no more is kept of them.
+    pub(crate) fn bodies(&self, path: &str, blobs: &[BlobId]) -> Result<Vec<Option<Bodies>>> {
+        let (Some(l), Some(extractor)) = (self.language(path), self.extractor(path)) else { return Ok(vec![None; blobs.len()]) };
+        let keys: Vec<FactKey> = blobs.iter().map(|b| FactKey { blob: *b, extractor }).collect();
+        let small: Vec<FactKey> = keys.iter().map(|k| beside(k, BODIES)).collect();
+        let mut out: Vec<Option<Bodies>> = self.stores.facts.get_many(&small)?.into_par_iter().map(|b| postcard::from_bytes(&b?).ok()).collect();
+        let of = |f: &FileFacts| -> Bodies { f.defs.iter().enumerate().filter(|(_, d)| d.kind.is_callable()).map(|(i, d)| (f.qualified_name(i), d.ast_hash, d.text_hash)).collect() };
+        let need: Vec<usize> = (0..keys.len()).filter(|i| out[*i].is_none()).collect();
+        for part in need.chunks(READ) {
+            // What is indexed now was read already.
+            let known = self.facts(&part.iter().map(|i| keys[*i]).collect::<Vec<_>>())?;
+            let mut made: Vec<(usize, Bodies)> = part.iter().zip(&known).filter_map(|(i, f)| Some((*i, of(f.as_deref()?)))).collect();
+            let rest: Vec<usize> = part.iter().zip(&known).filter(|(_, f)| f.is_none()).map(|(i, _)| *i).collect();
+            if !rest.is_empty() && let Some(v) = &self.stores.vcs {
+                let texts = v.blobs(&rest.iter().map(|i| blobs[*i]).collect::<Vec<_>>())?;
+                made.par_extend(rest.par_iter().zip(texts).filter_map(|(i, b)| {
+                    let b = b.filter(|b| b.len() < LARGEST)?;
+                    let src = std::str::from_utf8(&b).ok()?;
+                    Some((*i, of(&l.extract(path, src, &l.parse(path, src)?, &self.config.limits))))
+                }));
+            }
+            self.stores.facts.put_many(&made.iter().map(|(i, b)| Ok((small[*i], postcard::to_allocvec(b).map_err(|e| Error::backend("facts", e))?))).collect::<Result<Vec<_>>>()?)?;
+            for (i, b) in made { out[i] = Some(b); }
+        }
+        Ok(out)
+    }
+    /// What reads the files of all languages, and that as it is kept.
+    pub(crate) fn readers(&self) -> Result<(Vec<u64>, Vec<u8>)> {
+        let mut v: Vec<u64> = self.modules.languages.iter().map(|l| self.reader(&**l) & READER).collect();
+        v.sort_unstable();
+        let b = postcard::to_allocvec(&v).map_err(|e| Error::backend("facts", e))?;
+        Ok((v, b))
+    }
+    /// Drop what earlier versions of the program read, which is of no use to
+    /// this one. What views said (`kept`) does not depend on who read the files.
+    pub(crate) fn drop_superseded(&self, kept: &FxHashSet<u64>) -> Result<()> {
+        let (readers, now) = self.readers()?;
+        if self.stores.facts.meta(READERS)?.is_some_and(|b| b == now) { return Ok(()); }
+        self.stores.facts.retain(&|k| readers.binary_search(&(k.extractor & READER)).is_ok() || kept.contains(&k.extractor))?;
+        self.stores.facts.set_meta(&[(READERS, &now)])
     }
     /// Facts as the cache has them, and their outline.
     pub(crate) fn put(&self, k: FactKey, f: &FileFacts) -> Result<Put> {
@@ -252,7 +325,7 @@ mod tests {
     fn facts() -> FileFacts {
         let def = |name: &str, signature: &str, parent, owner: Option<&str>| DefFact {
             name: name.into(), kind: if parent == Some(0) { SymbolKind::Method } else { SymbolKind::Class }, name_span: Span { start: 3, end: 9 }, span: Span { start: 0, end: 90 }, parent, owner: owner.map(Into::into),
-            signature: signature.into(), params_hash: 7, exported: true, public: true, ast_hash: 1, shape_hash: 2, fingerprint: vec![], nodes: 3, metrics: vec![],
+            signature: signature.into(), params_hash: 7, exported: true, public: true, ast_hash: 1, text_hash: 1, shape_hash: 2, fingerprint: vec![], nodes: 3, metrics: vec![],
         };
         let reference = |name, qualifier, kind, in_def| RefFact { name, qualifier, span: Span { start: 1, end: 2 }, kind, in_def };
         let named = |name: &str, alias: &str| ImportedName { name: name.into(), alias: alias.into() };
@@ -261,9 +334,9 @@ mod tests {
             defs: vec![def("Store", "class Store<T>", None, None), def("get", "get(k: string): T", Some(0), None), def("Again", "class Again", None, Some("")), def("get", "get()", Some(0), Some("Trait"))],
             refs: vec![reference(0, NONE, RefKind::Extends, 0), reference(1, 0, RefKind::Implements, 2), reference(3, NONE, RefKind::Call, 1), reference(0, NONE, RefKind::Extends, NONE)],
             imports: vec![
-                ImportFact { specifier: "./a".into(), mechanism: ImportMechanism::ReExport, names: vec![named("*", "")], span: Span { start: 4, end: 5 }, in_def: None, exported: true, public: true },
-                ImportFact { specifier: "ünï".into(), mechanism: ImportMechanism::Dynamic, names: vec![], span: Span { start: 6, end: 7 }, in_def: Some(1), exported: false, public: false },
-                ImportFact { specifier: "./b".into(), mechanism: ImportMechanism::Static, names: vec![named("a", "b"), named("default", "x")], span: Span { start: 8, end: 9 }, in_def: None, exported: false, public: false },
+                ImportFact { specifier: "./a".into(), mechanism: ImportMechanism::ReExport, names: vec![named("*", "")], span: Span { start: 4, end: 5 }, in_def: None, exported: true, public: true, hidden: false },
+                ImportFact { specifier: "ünï".into(), mechanism: ImportMechanism::Dynamic, names: vec![], span: Span { start: 6, end: 7 }, in_def: Some(1), exported: false, public: false, hidden: false },
+                ImportFact { specifier: "./b".into(), mechanism: ImportMechanism::Static, names: vec![named("a", "b"), named("default", "x")], span: Span { start: 8, end: 9 }, in_def: None, exported: false, public: false, hidden: false },
             ],
             holds: vec![HoldFact { of: 0, name: "a".into(), holds: "Base".into() }, HoldFact { of: 0, name: "b".into(), holds: "x.y".into() }, HoldFact { of: NONE, name: "a".into(), holds: "ünï".into() }],
             ..Default::default()

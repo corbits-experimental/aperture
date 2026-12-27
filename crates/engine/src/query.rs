@@ -160,6 +160,7 @@ impl Engine {
         if p.start.is_some() && self.has_file(&p.path) {
             return self.goto(&p.path, p.start.unwrap(), p.column)?.into_iter().next().ok_or_else(|| Error::not_found(format!("symbol at {s}")));
         }
+        if self.has_file(s) { return Err(Error::invalid(format!("`{s}` is a file, and this takes one definition, such as `{s}#NAME`; `outline {s}` lists what is in the file"))); }
         let name = s.rsplit(['.', ':']).next().unwrap_or(s);
         let want = s.replace("::", ".");
         let v = self.nodes(&NodeQuery { kind: Some(NodeKind::Symbol), name: Some(name.into()), ..Default::default() })?;
@@ -295,35 +296,77 @@ impl Engine {
         Ok(Refs { symbol: (&n).into(), total, by_confidence: by, references, caution })
     }
 
-    /// Callers (`In`) or callees (`Out`) as a tree of at most `depth` levels.
-    pub fn calls(&self, target: &str, dir: Direction, depth: u32, limit: usize) -> Result<(TreeNode, bool)> {
+    /// Callers (`In`), at the line of the call, or callees (`Out`), at that of
+    /// their definition, as a tree of at most `depth` levels;
+    /// whether `limit` cut it, and how many of its ends go on further down.
+    pub fn calls(&self, target: &str, dir: Direction, depth: u32, limit: usize) -> Result<(TreeNode, bool, usize)> {
         let n = self.select(target)?;
         let g = self.code_graph()?;
         let v = self.kept(&g).index.get("dispatch", || Ok(Dispatch::new(&g)))?;
-        let label = |r: &Node<'_>| if r.qname().is_empty() { r.name() } else { r.qname() }.to_string();
-        let mut left = limit;
-        struct Cx<'a> { g: &'a CodeGraph, v: &'a Dispatch, dir: Direction, path: Vec<usize>, seen: FxHashSet<usize> }
-        fn go(cx: &mut Cx, i: usize, depth: u32, left: &mut usize, label: &dyn Fn(&Node<'_>) -> String) -> TreeNode {
-            let r = &cx.g.at(i);
-            let mut t = TreeNode { label: label(r), size: 1.0, color: 0.0, at: Some(Location { id: Some(r.id), path: r.path().to_string(), line: r.line }), children: vec![] };
-            if cx.path.contains(&i) { t.label.push_str(" (recursive)"); return t; }
-            if !cx.seen.insert(i) { t.label.push_str(" (shown above)"); return t; }
-            if depth == 0 { return t; }
-            let callers = |i: usize| cx.g.inc(i).filter(|e| e.0.kind == EdgeKind::Calls).map(|e| e.1);
-            let mut next: Vec<(usize, bool)> = match cx.dir {
-                Direction::In => callers(i).map(|j| (j, false)).chain(cx.v.above(i).flat_map(callers).map(|j| (j, true))).collect(),
-                Direction::Out => cx.g.out(i).filter(|e| e.0.kind == EdgeKind::Calls).flat_map(|e| std::iter::once((e.1, false)).chain(cx.v.below(e.1).map(|o| (o, true)))).collect(),
+        // How a call is known: linked, by dynamic dispatch, or guessed from a name.
+        const BY_TYPE: &str = " (dynamic dispatch)";
+        const GUESS: &str = " (a guess from the name)";
+        let told = |e: &Edge<'_>| if e.confidence() > Confidence::Heuristic { "" } else { GUESS };
+        let callers = |i: usize| g.inc(i).filter(|e| e.0.kind == EdgeKind::Calls);
+        let next = |i: usize| {
+            let mut next: Vec<(usize, &'static str, u32)> = match dir {
+                Direction::In => callers(i).map(|(e, j)| (j, told(&e), e.line)).chain(v.above(i).flat_map(callers).map(|(e, j)| (j, BY_TYPE, e.line))).collect(),
+                Direction::Out => g.out(i).filter(|e| e.0.kind == EdgeKind::Calls).flat_map(|(e, j)| std::iter::once((j, told(&e), 0)).chain(v.below(j).map(|o| (o, BY_TYPE, 0)))).collect(),
             };
-            next.sort_by_key(|(j, may)| (cx.g.at(*j).path().to_string(), cx.g.at(*j).start, *j, *may));
-            next.dedup_by_key(|x| x.0);
-            cx.path.push(i);
-            for (j, may) in next { if *left == 0 { break; } *left -= 1; let mut c = go(cx, j, depth - 1, left, label); if may { c.label.push_str(" (dynamic dispatch)"); } t.children.push(c); }
-            cx.path.pop();
-            t
+            next.sort_by_key(|(j, may, line)| (g.at(*j).path().to_string(), g.at(*j).start, *j, *may, *line));
+            next.dedup();
+            next
+        };
+        /// `up`: whom this was found from. `again`: what is below it stands elsewhere.
+        struct Found { i: usize, up: usize, may: &'static str, lines: Vec<u32>, below: Vec<usize>, again: bool, recurs: bool, left_out: usize }
+        let start = g.idx(n.id).ok_or_else(|| Error::not_found("symbol in graph"))?;
+        let mut all = vec![Found { i: start, up: 0, may: "", lines: vec![], below: vec![], again: false, recurs: false, left_out: 0 }];
+        let (mut level, mut left, mut cut, mut open, depth) = (vec![0], limit, false, 0, depth.min(32));
+        let mut seen: FxHashSet<usize> = [start].into_iter().collect();
+        // Step by step, and what is known before guesses, so that a limit
+        // leaves out what is furthest and least certain.
+        for step in 0..=depth {
+            let mut found: Vec<Found> = vec![];
+            for &up in &level {
+                let next = next(all[up].i);
+                if step == depth { open += usize::from(next.iter().any(|n| n.0 != all[up].i)); continue; }
+                for same in next.chunk_by(|a, b| a.0 == b.0) {
+                    let (i, may, line) = same[0];
+                    let mut lines: Vec<u32> = same.iter().map(|x| x.2).filter(|l| *l != line).collect();
+                    lines.sort_unstable();
+                    lines.dedup();
+                    lines.insert(0, line);
+                    found.push(Found { i, up, may, lines, below: vec![], again: false, recurs: false, left_out: 0 });
+                }
+            }
+            let known = found.iter().filter(|f| f.may != GUESS).count();
+            let (mut sure, mut guessed) = (left.min(known), left.saturating_sub(known));
+            level.clear();
+            for mut f in found {
+                let (up, at) = (f.up, all.len());
+                let room = if f.may == GUESS { &mut guessed } else { &mut sure };
+                if *room == 0 { cut = true; all[up].left_out += 1; continue; }
+                (*room, left) = (*room - 1, left - 1);
+                let mut p = up;
+                f.recurs = loop { if all[p].i == f.i { break true } if p == 0 { break false } p = all[p].up; };
+                f.again = !f.recurs && !seen.insert(f.i);
+                all[up].below.push(at);
+                if !f.recurs && !f.again { level.push(at); }
+                all.push(f);
+            }
         }
-        let i = g.idx(n.id).ok_or_else(|| Error::not_found("symbol in graph"))?;
-        let t = go(&mut Cx { g: &g, v: &v, dir, path: vec![], seen: Default::default() }, i, depth.min(32), &mut left, &label);
-        Ok((t, left == 0))
+        fn tree(g: &CodeGraph, all: &[Found], at: usize, told: &mut FxHashSet<usize>) -> TreeNode {
+            let (f, r) = (&all[at], g.at(all[at].i));
+            let mut label = if r.qname().is_empty() { r.name() } else { r.qname() }.to_string();
+            if f.recurs { label.push_str(" (recursive)"); } else if f.again { label.push_str(if told.contains(&f.i) { " (shown above)" } else { " (shown below)" }); } else { told.insert(f.i); }
+            label.push_str(f.may);
+            if f.lines.len() > 1 { label.push_str(&format!(" (also in line {})", f.lines[1..].iter().map(u32::to_string).collect::<Vec<_>>().join(", "))); }
+            if f.left_out > 0 { label.push_str(&format!(" ({} more not shown)", f.left_out)); }
+            // Whoever looks for a call wants its line, not that of the function around it.
+            let line = f.lines.first().copied().filter(|l| *l > 0).unwrap_or(r.line);
+            TreeNode { label, size: 1.0, color: 0.0, at: Some(Location { id: Some(r.id), path: r.path().to_string(), line }), children: f.below.iter().map(|b| tree(g, all, *b, told)).collect() }
+        }
+        Ok((tree(&g, &all, 0, &mut Default::default()), cut, open))
     }
 
     /// Import edges from (`Out`) or into (`In`) a file or package, transitively up to `depth`.

@@ -36,6 +36,8 @@ $X.unwrap_or($E): $X -> result, $E -> result
 $X.unwrap_or_default(): $X -> result
 $X.unwrap_or_else($F): $X -> result, $F() -> result
 $X.ok(): $X -> result
+$X.ok_or($E): $X -> result, $E -> result
+$X.ok_or_else($F): $X -> result, $F() -> result
 $X.is_some(): none
 $X.is_none(): none
 $X.is_ok(): none

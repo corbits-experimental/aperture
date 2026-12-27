@@ -21,6 +21,8 @@ pub(crate) struct Current {
     pub root: PathBuf,
     pub trust: bool,
     pub ephemeral: bool,
+    /// Index a new project without being told to.
+    pub auto: bool,
     /// Answer others, follow file events and work ahead between questions.
     pub stays: bool,
     /// Held for reading by every request, so that none loses its index.
@@ -30,8 +32,8 @@ pub(crate) struct Current {
     index: Mutex<Option<File>>,
 }
 impl Current {
-    pub fn new(root: PathBuf, trust: bool, ephemeral: bool, stays: bool) -> Result<Option<Self>> {
-        let c = Current { root, trust, ephemeral, stays, open: Default::default(), index: Default::default() };
+    pub fn new(root: PathBuf, trust: bool, ephemeral: bool, stays: bool, auto: bool) -> Result<Option<Self>> {
+        let c = Current { root, trust, ephemeral, stays, auto, open: Default::default(), index: Default::default() };
         Ok(if c.renew(c.basis())? { Some(c) } else { None })
     }
     fn basis(&self) -> Basis { Basis { config: aperture_lib::config_text(&self.root), trust: trust::changed() } }
@@ -64,6 +66,9 @@ impl Current {
         // Without events every request walks the project, as one-shot commands do.
         if self.stays && let Err(e) = a.watch_files() { eprintln!("aperture: not watching files: {e}"); }
         if self.stays { a.stay(); }
+        // A server was started to do this work. A command that someone waits
+        // for says first that it will take long.
+        a.ask_first(!(self.auto || self.stays || self.ephemeral || config.auto_index));
         let s = Arc::new(Service::new(a));
         if self.stays { s.keep_warm(); s.keep_precise(); }
         *g = (Some(now), Some(s));

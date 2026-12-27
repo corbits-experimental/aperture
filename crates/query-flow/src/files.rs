@@ -247,7 +247,7 @@ fn flow(view: &dyn FactsView, path: &str, src: &str) -> Option<FileFlow> {
     if packed(src, view.limits()) { return None; }
     let words = view.vocabulary(path)?;
     let tree = view.parse(path, src)?;
-    let reparse = |code: &str| view.opaque(path)?.1.iter().find_map(|(a, b)| { let s = format!("{a}{code}{b}"); let t = view.parse(path, &s).filter(|t| !t.root_node().has_error())?; Some((s, t, a.len())) });
+    let reparse = |code: &str| view.opaque(path)?.1.iter().find_map(|(a, b)| { let s = format!("{a}{code}{b}"); let t = view.parse(path, &s).filter(aperture_module_api::is_whole)?; Some((s, t, a.len())) });
     Some(analyze(src, &tree, words, &reparse, view.limits()))
 }
 fn meet(s: &Setting, file: u32, src: Arc<str>, flow: Arc<FileFlow>, groups: &FxHashMap<u32, u32>, kin: &Dispatch, models: &Models) -> Option<File> {
@@ -347,6 +347,15 @@ fn meet(s: &Setting, file: u32, src: Arc<str>, flow: Arc<FileFlow>, groups: &FxH
             continue;
         }
         if to.is_empty() && let Some((fields, sure)) = record(s, class_called(s, file, c.callee.end).map(|t| (t, true)).or_else(|| own(c).filter(|_| c.callee.text(&src) != base))) { said.fields(i as u32, &fields, sure, args, &mut known); continue; }
+        // `Kind::One(x)` and `Wrap(x)`: a struct or a variant that is called
+        // wraps what it is given. Of several values it is not said here which
+        // is where, so that stays a guess.
+        if to.is_empty() && let [a] = args && a.place != NONE && a.position == Position::At(0) && s.uses_ending(file, c.callee.end).iter().any(|e| e.kind.is_use() && e.confidence() > Confidence::Heuristic && g.idx(e.dst()).is_some_and(|t| matches!(SymbolKind::parse(g.at(t).sub()), Some(SymbolKind::Struct | SymbolKind::EnumMember)))) {
+            known.insert((a.place, c.place));
+            said.moves.entry(a.place).or_default().push(Move { to: To::Place(c.place), take: Take::Parts(0, true), put: vec![], sure: true });
+            said.modelled.insert(i as u32);
+            continue;
+        }
         let callee: String = c.callee.text(&src).replace("::", ".").chars().filter(|c| !c.is_whitespace() && !matches!(c, '?' | '!')).collect();
         let callee = callee.split('<').next().unwrap_or("");
         let object = args.iter().find(|a| a.position == Position::Receiver);

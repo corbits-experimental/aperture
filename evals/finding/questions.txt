@@ -1,0 +1,60 @@
+01 I'm about to merge and we've changed a bunch of stuff since the `before` branch. Can you give me the full picture of what's different and what it means?
+02 Given what changed since `before`, which tests do I actually need to run?
+03 Are we better or worse off overall than we were at `before`? I'd like numbers, not vibes.
+04 Did any functions get harder to follow with the changes since `before`, and which ones?
+05 Did we add anything since `before` that we already had somewhere else in the codebase?
+06 Will anyone using our package get bitten by the changes since `before`?
+07 Since `before`, which files have started importing each other's stuff, directly or otherwise, and which have stopped depending on one another?
+08 Something's pulling in way more of the codebase than it did at `before`. Which file is it, and which line is to blame?
+09 We rewrote a few functions since `before`. Did any of them quietly lose error handling, or stop awaiting something they used to await?
+10 There's a function that isn't where it was at `before` anymore. Where did it end up?
+11 How risky is this change since `before` compared to the ones we've shipped previously?
+12 Of the functions we touched since `before`, which ones have no tests at all?
+13 Did I forget to update a file in this change since `before`? Like one that usually gets changed along with the ones we edited.
+14 What else could be affected by the files we touched since `before`?
+15 Did the work since `before` actually get rid of any duplicated functions? Which ones?
+16 Do we have any files that depend on each other, either directly or round in a loop?
+17 So we've got this circular import chain. If I could only cut one link, which one should it be?
+18 Without actually editing anything, can you tell me if the cycle would go away if src/lib/workflow-registry.ts stopped importing src/lib/workflow-display-flow.ts?
+19 What exactly does src/blocks pull in from src/ui? Please list each thing.
+20 What all does the stuff in src/hooks depend on?
+21 What are the handful of bits of code that basically everything else sits on top of?
+22 I need to change `cn` in src/lib/utils.ts. What could break?
+23 Who calls `useTabs`?
+24 what does `useTabs` call
+25 where's `useTabs` defined?
+26 which files import src/lib/utils.ts
+27 What outside libraries are we using, and which folders use which?
+28 When someone makes a typical edit here, how far does it ripple? Basically, how tangled is this thing overall?
+29 Are there files living in the wrong folder, judging by the stuff they actually work with?
+30 Are there any files that are the only thing connecting otherwise separate chunks of the project?
+31 Nobody ever documented how this project is layered. Can you work out the layers from the code itself?
+32 Where is this project structurally fragile in general?
+33 Which folders does everyone lean on, and which ones lean on everyone else?
+34 What are the gnarliest functions in the codebase, the ones hardest to wrap your head around?
+35 Is there copy-pasted code lying around?
+36 What could we just delete because nothing needs it anymore?
+37 Where is the lack of tests most likely to really hurt us?
+38 Can you dig up all the TODO-type notes people left in comments?
+39 Do we switch anything on, like event listeners or intervals, and then never turn it off?
+40 Are there any function parameters that are pointless because every caller passes the exact same value?
+41 I'm worried about places where we check whether something was cancelled, then do something slow, and could miss a cancel that happens in the meantime. Are there any?
+42 Which functions are churning out loads of garbage inside loops?
+43 Which files are both complicated and constantly being changed?
+44 Are there files that always seem to get changed together even though neither one references the other?
+45 Which parts of the code does only one person really know? I'm worried about someone leaving.
+46 If you had to bet, which files is the next bug going to show up in?
+47 For the bugs we've fixed, which older commits introduced them in the first place?
+48 Which specific functions keep getting edited over and over?
+49 How did `cn` end up looking the way it does? Walk me through it change by change.
+50 Can you show me who last touched every line of src/lib/utils.ts?
+51 Find me every spot where we do useEffect(something, []).
+52 Are there other functions that are shaped like `useTabs`?
+53 Which exported functions are over 150 lines long?
+54 Which functions in src/hooks end up calling `cn`, whether directly or through something else?
+55 How do you get from `Tabs` to `cn`? Show me the chain of calls.
+56 I'm new here. Can you give me roughly a one-page rundown of the most important parts of the project?
+57 How big is this project, and what languages is it written in?
+58 How much of the codebase couldn't actually be parsed or understood in your analysis? I want to know how much I can trust it.
+59 What's in src/hooks/use-tabs.ts? Just give me an overview, I don't want to read the whole file.
+60 Where does "reduced motion" come into play in this project?

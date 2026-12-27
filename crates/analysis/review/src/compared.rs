@@ -41,7 +41,7 @@ impl Analysis for ComplexityChanged {
 
 pub struct ImportsChanged;
 impl Analysis for ImportsChanged {
-    fn manifest(&self) -> Manifest { Manifest::new("imports-changed", "Which dependencies between files are new, and which are gone?").group("change").words("new imports,coupling,removed imports,architecture diff").of_change().param("limit", "rows", 20u64).part_of("review") }
+    fn manifest(&self) -> Manifest { Manifest::new("imports-changed", "Which dependencies between files are new, and which are gone?").group("change").words("new imports,coupling,removed imports,started or stopped importing,architecture diff").of_change().param("limit", "rows", 20u64).part_of("review") }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (c, d) = (cx.change()?, drift(cx)?);
         // Those of a file that is new or gone follow from that.

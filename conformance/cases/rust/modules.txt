@@ -1,0 +1,190 @@
+@ use_function modules.named
+=== src/lib.rs
+mod a;
+use a::greet;
+pub fn go() { greet(); }
+=== src/a.rs
+pub fn greet() {}
+@ use_module modules.named
+=== src/lib.rs
+mod a;
+pub fn go() { a::greet(); crate::a::greet(); self::a::greet(); }
+=== src/a.rs
+pub fn greet() {}
+@ use_group modules.named
+=== src/lib.rs
+mod a;
+use a::{b::{two, self}, one};
+pub fn go() { one(); two(); b::two(); }
+=== src/a.rs
+pub fn one() {}
+pub mod b { pub fn two() {} }
+@ use_renamed modules.rename
+=== src/lib.rs
+mod a;
+use a::greet as hello;
+pub fn go() { hello(); }
+=== src/a.rs
+pub fn greet() {}
+@ use_glob modules.glob
+=== src/lib.rs
+mod a;
+use a::*;
+pub fn go() { greet(); }
+=== src/a.rs
+pub fn greet() {}
+@ use_glob_own_wins modules.glob
+=== src/lib.rs
+mod a;
+use a::*;
+fn greet() {}
+pub fn go() { greet(); }
+=== src/a.rs
+pub fn greet() {}
+@ use_enum_glob modules.glob
+=== src/lib.rs
+enum Color { Red, Blue }
+use Color::*;
+pub fn go() { let _ = Red; let _ = Blue; }
+@ reexport_named modules.reexport
+=== src/lib.rs
+mod a;
+mod b;
+pub fn go() { b::greet(); }
+=== src/a.rs
+pub fn greet() {}
+=== src/b.rs
+pub use crate::a::greet;
+@ reexport_renamed modules.reexport
+=== src/lib.rs
+mod a;
+mod b;
+pub fn go() { b::hello(); }
+=== src/a.rs
+pub fn greet() {}
+=== src/b.rs
+pub use super::a::greet as hello;
+@ reexport_glob_chain modules.reexport_all
+=== src/lib.rs
+mod a;
+mod b { pub use crate::a::*; }
+mod c { pub use crate::b::*; }
+pub fn go() { c::greet(); }
+=== src/a.rs
+pub fn greet() {}
+@ reexport_module modules.reexport_all
+=== src/lib.rs
+mod a { pub mod deep { pub fn greet() {} } }
+mod b { pub use crate::a::deep; }
+pub fn go() { b::deep::greet(); }
+@ module_folder modules.index
+=== src/lib.rs
+mod a;
+pub fn go() { a::b::greet(); }
+=== src/a/mod.rs
+pub mod b;
+=== src/a/b.rs
+pub fn greet() {}
+@ module_beside_folder modules.index
+=== src/lib.rs
+mod a;
+pub fn go() { a::b::greet(); }
+=== src/a.rs
+pub mod b;
+=== src/a/b.rs
+pub fn greet() {}
+@ module_path modules.index
+=== src/lib.rs
+#[path = "other/place.rs"]
+mod a;
+pub fn go() { a::greet(); }
+=== src/other/place.rs
+pub fn greet() {}
+@ module_super modules.relative
+=== src/lib.rs
+fn greet() {}
+mod a { mod b { pub fn go() { super::super::greet(); super::near(); } } fn near() {} }
+@ module_cycle modules.cycle
+=== src/lib.rs
+mod a;
+mod b;
+=== src/a.rs
+pub fn even(n: u32) -> bool { n == 0 || crate::b::odd(n - 1) }
+=== src/b.rs
+pub fn odd(n: u32) -> bool { n != 0 && crate::a::even(n - 1) }
+@ same_name_two_modules modules.same_name
+=== src/lib.rs
+mod a { pub fn run() {} }
+mod b { pub fn run() {} }
+pub fn go() { a::run(); b::run(); }
+@ same_name_not_imported modules.same_name
+=== src/lib.rs
+mod a { pub fn help() {} }
+fn help() {}
+pub fn go() { help(); }
+@ use_in_function modules.block
+=== src/lib.rs
+mod a { pub fn greet() {} }
+pub fn go() { use a::greet; greet(); }
+@ external_standard modules.external
+=== src/lib.rs
+use std::mem;
+fn swap() {}
+pub fn go() { let (mut a, mut b) = (1, 2); mem::swap(&mut a, &mut b); swap(); }
+@ cfg_test modules.test_files
+=== src/lib.rs
+pub fn greet() {}
+#[cfg(test)]
+mod tests { use super::*; #[test] fn greets() { greet(); } }
+@ integration_test modules.test_files
+=== src/lib.rs
+pub fn greet() {}
+=== tests/it.rs
+#[test]
+fn greets() { CASE::greet(); }
+@ cfg_two_ways modules.conditional
+=== src/lib.rs
+#[cfg(special)]
+fn system() {}
+#[cfg(not(special))]
+fn system() {}
+pub fn go() { system(); }
+@ workspace_crate modules.workspace
+=== lib/Cargo.toml
+[package]
+name = "CASE-lib"
+version = "0.1.0"
+edition = "2024"
+=== lib/src/lib.rs
+pub fn greet() {}
+=== Cargo.toml
+[package]
+name = "CASE"
+version = "0.1.0"
+edition = "2024"
+[dependencies]
+CASE-lib = { path = "lib" }
+=== src/lib.rs
+pub fn go() { CASE_lib::greet(); }
+@ workspace_crate_renamed modules.workspace
+=== lib/Cargo.toml
+[package]
+name = "CASE-lib"
+version = "0.1.0"
+edition = "2024"
+=== lib/src/lib.rs
+pub fn greet() {}
+=== Cargo.toml
+[package]
+name = "CASE"
+version = "0.1.0"
+edition = "2024"
+[dependencies]
+tools = { path = "lib", package = "CASE-lib" }
+=== src/lib.rs
+pub fn go() { tools::greet(); }
+@ library_and_program modules.workspace
+=== src/lib.rs
+pub fn greet() {}
+=== src/bin/tool_of_CASE.rs
+fn main() { CASE::greet(); }

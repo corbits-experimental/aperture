@@ -3,6 +3,9 @@ name = "aperture-store-ladybug"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Code graph on Ladybug"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-model.workspace = true
@@ -15,5 +18,5 @@ parquet = { version = "55", default-features = false, features = ["arrow"] }
 arrow = { version = "55", default-features = false, features = ["ffi"] }
 
 [dev-dependencies]
-aperture-testkit.workspace = true
+aperture-testkit = { path = "../../testkit" }
 tempfile.workspace = true

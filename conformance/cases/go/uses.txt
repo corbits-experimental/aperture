@@ -1,0 +1,89 @@
+@ public_package defs.public
+=== kit/a.go
+package kit
+
+type Cup struct { Size int; lid bool }
+
+func (c Cup) Fill() { c.shut() }
+func (c Cup) shut() { _ = c.lid }
+
+type inner struct { Size int }
+
+func (i inner) Fill() {}
+
+func Open() { hidden(inner{}) }
+func hidden(i inner) { i.Fill() }
+
+const Most, least = 3, 1
+
+var Shared = least
+
+type Shape interface { Area() int; edge() int }
+=== kit/a_test.go
+package kit
+
+func Helper() { Open() }
+@ public_internal defs.public
+=== kit/a.go
+package kit
+
+import "pool/CASE/internal/deep"
+
+func Open() { deep.Dig() }
+=== internal/deep/a.go
+package deep
+
+func Dig() {}
+=== cmd/main.go
+package main
+
+import "pool/CASE/kit"
+
+func Run() { kit.Open() }
+func main() { Run() }
+@ unused_calls_itself uses.unused
+=== a.go
+package a
+
+func loop(n int) int { if n > 0 { return loop(n - 1) }; return 0 }
+func low() {}
+func high() { low() }
+func used() {}
+
+type tree struct { next *tree }
+type leaf struct{}
+
+func (l leaf) shake() { used() }
+
+var _ = used
+@ unused_exported uses.unused
+=== kit/a.go
+package kit
+
+func Never() {}
+func Ever() {}
+=== main/a.go
+package main
+
+import "pool/CASE/kit"
+
+func main() { kit.Ever() }
+@ caller_nested uses.callers
+=== a.go
+package a
+
+func target() int { return 1 }
+
+type box struct{}
+
+func (b *box) run() { target() }
+
+func outer() {
+	inner := func() { target() }
+	inner()
+	go func() { target() }()
+	defer target()
+}
+
+var top = target()
+var fn = func() int { return target() }

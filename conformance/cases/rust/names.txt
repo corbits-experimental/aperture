@@ -1,0 +1,84 @@
+@ shadow_parameter names.shadowing
+=== src/lib.rs
+pub fn size() -> u32 { 1 }
+pub fn go(size: u32) -> u32 { size }
+@ shadow_local names.shadowing
+=== src/lib.rs
+pub fn size() -> u32 { 1 }
+pub fn go() -> u32 { let size = size(); size }
+@ shadow_again names.shadowing
+=== src/lib.rs
+pub fn go() -> usize { let x = 1; let x = x + 1; x }
+@ shadow_function_inside names.shadowing
+=== src/lib.rs
+pub fn size() -> u32 { 1 }
+pub fn go() -> u32 { fn size() -> u32 { 2 } size() }
+@ shadow_block names.shadowing
+=== src/lib.rs
+fn size() -> u32 { 1 }
+pub fn go() -> u32 { { let size = 2; let _ = size; } size() }
+@ shadow_pattern names.shadowing
+=== src/lib.rs
+pub fn row() {}
+pub fn go(x: Option<u32>) -> u32 { match x { Some(row) => row, None => 0 } }
+@ constant_in_pattern names.shadowing
+=== src/lib.rs
+const ONE: u32 = 1;
+pub fn go(x: u32) -> bool { match x { ONE => true, _ => false } }
+@ shadow_generic names.shadowing
+=== src/lib.rs
+pub struct Item;
+pub fn go<Item>(x: Item) -> Item { x }
+@ shadow_prelude names.shadowing
+=== src/lib.rs
+fn drop(_: u32) {}
+pub fn go() { drop(1); }
+@ closure names.nested
+=== src/lib.rs
+const TOTAL: u32 = 1;
+pub fn go() -> u32 { let add = |x: u32| x + TOTAL; add(1) }
+@ nested_function names.nested
+=== src/lib.rs
+pub fn go() { fn inner() { deep() } fn deep() {} inner(); }
+@ later_defined names.hoisting
+=== src/lib.rs
+pub fn go() { later(); }
+fn later() {}
+@ type_and_value names.spaces
+=== src/lib.rs
+pub struct Row { pub id: u32 }
+#[allow(non_snake_case)]
+pub fn Row(id: u32) -> Row { Row { id } }
+pub fn go() -> Row { Row(1) }
+@ method_of_unknown names.unrelated
+=== src/lib.rs
+pub struct Door;
+impl Door { pub fn len(&self) -> usize { 0 } }
+pub fn go(x: Vec<u32>) -> usize { x.len() }
+@ field_like_a_function names.unrelated
+=== src/lib.rs
+pub fn shut() {}
+pub struct Door { pub shut: bool }
+pub fn go(d: Door) -> bool { d.shut }
+@ in_comment syntax.text
+=== src/lib.rs
+pub fn greet() {}
+// greet() is said here
+/// Calls greet().
+pub const A: &str = "greet()";
+@ raw_string syntax.text
+=== src/lib.rs
+pub fn greet() {}
+pub const A: &str = r#"greet() "greet()" "#;
+@ raw_name syntax.unicode
+=== src/lib.rs
+pub fn r#type() {}
+pub fn go() { r#type(); }
+@ unicode_before syntax.unicode
+=== src/lib.rs
+fn greet(_: &str) {}
+pub fn go() { /* é漢😀 */ greet("é漢😀"); greet("a"); }
+@ lifetime_and_label names.unrelated
+=== src/lib.rs
+pub fn next() {}
+pub fn go<'next>(x: &'next u32) -> &'next u32 { 'next: loop { break 'next; } x }

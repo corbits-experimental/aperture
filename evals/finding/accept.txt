@@ -1,0 +1,64 @@
+# number | which build can answer: both, or new (since the wish list) | commands that answer it
+# A command is compared without `aperture` and without the options for format and size.
+# `rev` stands for any way to name the revision `before`. `= QUERY` accepts any
+# `ask` that finds the same things as QUERY.
+01 | both | review rev ; analyze review rev
+02 | both | review rev ; review --only affected-tests rev ; analyze (affected-tests|review) rev
+03 | new  | review rev ; analyze (measures|review) rev ; review --only measures rev
+04 | both | review rev ; analyze (complexity-changed|complexity-grew|problems|review) rev ; review --only (complexity-changed|complexity-grew|problems) rev
+05 | both | review rev ; analyze (new-copies|problems|review) rev ; review --only (new-copies|problems) rev
+06 | both | review rev ; analyze (api-changes|review) rev ; review --only api-changes rev
+07 | new  | review rev ; analyze (imports-changed|review) rev ; review --only imports-changed rev
+08 | new  | review rev ; analyze (reach-grew|review) rev ; review --only reach-grew rev
+09 | new  | review rev ; analyze (lost-behaviour|problems|review) rev ; review --only (lost-behaviour|problems) rev
+10 | both | diff rev
+11 | both | review rev ; analyze (change-risk|review) rev ; review --only change-risk rev
+12 | both | review rev ; analyze (untested-changes|review) rev ; review --only untested-changes rev
+13 | both | review rev ; analyze (left-out|review) rev ; review --only left-out rev
+14 | both | review rev ; analyze (change-reach|review) rev ; review --only change-reach rev
+15 | new  | review rev ; analyze (copies-removed|review) rev ; review --only copies-removed rev
+16 | both | analyze cycles ; = find files f, files g where f uses g and g uses f
+17 | new  | analyze cycles .*view=cuts
+18 | new  | analyze cycles .*without=\S*workflow-registry.*workflow-display-flow.*
+19 | new  | deps src/blocks/? src/ui/? ; analyze connection .*src/blocks.*src/ui.*
+20 | both | deps src/hooks/? ; analyze (connection|dependencies) .*src/hooks.*
+21 | both | analyze (centrality|call-count|map|coupling) ; map
+22 | both | analyze impact .*(cn|utils).* ; callers cn.*(depth|--depth).* ; callers \S*cn ; = find functions f where f calls+ "cn"
+23 | both | callers \S*useTabs ; refs \S*useTabs ; symbol \S*useTabs ; = find functions f where f calls "useTabs"
+24 | both | callees \S*useTabs ; symbol \S*useTabs ; = find functions f where "useTabs" calls f
+25 | both | (symbols?|goto|read|search|refs|grep|callers) .*useTabs.*
+26 | both | deps .*(--reverse|-r) .*utils.ts ; deps src/lib/utils.ts (--reverse|-r) ; analyze impact .*src/lib/utils.ts.* ; = find files f where f imports "src/lib/utils.ts"
+27 | both | analyze dependencies
+28 | both | analyze architecture
+29 | both | analyze communities
+30 | both | analyze bridges
+31 | both | analyze infer-layers
+32 | both | analyze (smells|architecture)
+33 | both | analyze (coupling|dependencies|unstable-dependencies|hub-directories)
+34 | both | analyze complexity ; = find functions f where f.cognitive > 15
+35 | both | analyze clones
+36 | both | analyze unused ; = find symbols s where nothing uses s
+37 | both | analyze untested
+38 | both | analyze markers ; grep .*TODO.*
+39 | new  | analyze resource-leaks
+40 | new  | analyze constant-parameters
+41 | new  | analyze stale-abort-check
+42 | both | analyze allocation
+43 | both | analyze hotspots
+44 | both | analyze co-change
+45 | both | analyze ownership
+46 | both | analyze risk
+47 | both | analyze bug-origins
+48 | both | analyze function-hotspots
+49 | both | history \S*cn
+50 | both | blame src/lib/utils.ts
+51 | both | pattern .*useEffect\(.*\[\]\).* ; analyze pattern .*useEffect\(.*\[\]\).* ; = find `useEffect($$$, [])` x
+52 | both | similar .*(useTabs|use-tabs).* ; analyze similar .*(useTabs|use-tabs).*
+53 | both | = find functions f where f.exported and f.lines > 150
+54 | both | = find functions f where f in "src/hooks" and f calls+ "cn"
+55 | both | = find call path from "Tabs" to "cn"
+56 | both | map ; analyze map
+57 | both | analyze inventory ; status
+58 | both | analyze doctor
+59 | both | outline src/hooks/use-tabs.ts ; symbols .*use-tabs.ts.*
+60 | both | (search|grep) .*reduced.?motion.*

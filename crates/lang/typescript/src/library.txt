@@ -1,6 +1,10 @@
 # What the standard library's and React's types hold and give back; see
 # `library` in `crates/module-api/src/lib.rs`.
 Arr : List,Array,ReadonlyArray
+global window,self,globalThis = Window
+global document = Document
+global navigator = Navigator
+global process = NodeJS/Process
 Readonly,Partial,Required,NonNullable,Awaited,Omit,Pick,Exclude,Extract,DeepReadonly,Mutable,NoInfer,WeakRef,Signal = 0
 Promise,PromiseLike .? = 0
 Promise,PromiseLike .then (fn(0)) = Promise<At<$,?>>
@@ -24,10 +28,12 @@ Map,ReadonlyMap .keys = List<0>
 Map,ReadonlyMap .entries = List<(0,1)>
 Map,ReadonlyMap .forEach (fn(1,0))
 Set,ReadonlySet .values = List<0>
-Record .[*] = 1
+Record .[*] .* = 1
 Record .values = List<1>
 Record .entries = List<(?,1)>
 Arr .all = List<At<0,?>>
+FC,FunctionComponent,VFC .() (0)
+forwardRef() = FC<1>
 Arr .race = 0
 useRef() = MutableRefObject<0>
 createRef() = RefObject<0>

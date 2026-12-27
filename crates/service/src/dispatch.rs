@@ -18,7 +18,8 @@ pub struct Service {
     stats: Mutex<IndexStats>,
     pub(crate) precise: crate::precise::Precise,
 }
-struct Args<'a> { op: &'a str, map: &'a Map<String, Value>, seen: Mutex<Vec<&'static str>> }
+struct Args<'a> { op: &'a str, map: &'a Map<String, Value>, seen: Mutex<Vec<&'static str>>, /// What to say along with the answer.
+    told: Mutex<Vec<String>> }
 impl Args<'_> {
     fn opt<T: DeserializeOwned>(&self, k: &'static str) -> Result<Option<T>> {
         self.seen.lock().unwrap().push(k);
@@ -32,6 +33,8 @@ impl Args<'_> {
         match self.map.keys().find(|k| !s.contains(&k.as_str())) { Some(k) => Err(Error::invalid(format!("{} has no argument `{k}`; it accepts: {}", self.op, s.join(", ")))), None => Ok(()) }
     }
 }
+/// What can happen to a definition between two revisions.
+const CHANGES: [&str; 6] = ["added", "removed", "moved", "renamed", "signature", "modified"];
 fn js(v: impl Serialize) -> Result<Value> { serde_json::to_value(v).map_err(|e| Error::backend("json", e)) }
 enum Out { One(Value), /// The full list, or its start, and how many there are.
     List(Vec<Value>, usize), /// An object with one list field that pages.
@@ -50,6 +53,7 @@ pub(crate) fn turn<T>(watch: &Progress, mut take: impl FnMut() -> Option<T>) -> 
     }
 }
 
+const NO_INDEX: &str = "this project has no index yet. Make it once with `aperture index`: it takes seconds for the code of most projects, and up to minutes for a long history. Later commands keep it up to date by themselves. To have it made whenever it is missing, add --auto-index, or `auto_index = true` to aperture.toml";
 impl Service {
     pub fn new(aperture: Aperture) -> Self { Service { aperture, gate: RwLock::new(()), last: Mutex::new(None), stats: Default::default(), precise: Default::default() } }
 
@@ -104,19 +108,24 @@ impl Service {
     pub fn call(&self, r: &Request) -> Result<Reply> { self.call_with(r, &Progress::default()) }
     /// `watch` says how far it is, and stops what takes long.
     pub fn call_with(&self, r: &Request, watch: &Progress) -> Result<Reply> {
-        let a = Args { op: &r.op, map: &r.args, seen: Mutex::new(vec![]) };
+        let a = Args { op: &r.op, map: &r.args, seen: Mutex::default(), told: Mutex::default() };
         let limit = a.opt::<usize>("limit")?.unwrap_or(100).clamp(1, 1_000_000);
         let max_bytes = a.opt::<usize>("max_bytes")?.unwrap_or(usize::MAX).max(2000);
         let from: usize = match a.opt::<String>("cursor")? { None => 0, Some(c) => c.parse().map_err(|_| Error::invalid("bad cursor"))? };
         let write = matches!(r.op.as_str(), "rebuild" | "import_view" | "backfill" | "annotate" | "annotation_remove" | "annotation_confirm");
         // Limits and rendering have nothing to do with the code.
-        if !matches!(r.op.as_str(), "rebuild" | "limits" | "render") { self.refresh(watch)?; }
+        // Neither does the list of what can be asked.
+        let lists = matches!(r.op.as_str(), "catalogue" | "analyses" | "extensions");
+        let new = self.aperture.asks_first() && !self.aperture.indexed();
+        if new && !lists && !matches!(r.op.as_str(), "refresh" | "rebuild" | "limits" | "render") { return Err(Error::invalid(NO_INDEX)); }
+        if !matches!(r.op.as_str(), "rebuild" | "limits" | "render") && !(new && lists) { self.refresh(watch)?; }
         let out = if r.op == "precise" {
             // Takes the gate itself, and only to store the result.
             a.done()?;
             full(self.index_precisely()?)?
         } else if write { let _g = turn(watch, || self.alone())?; self.run(&a, from + limit, watch)? } else { let _g = self.gate.read().unwrap(); self.run(&a, from + limit, watch)? };
         let mut reply = Reply { schema: 1, snapshot: self.aperture.generation(), truncated: false, total: None, next_cursor: None, warnings: self.aperture.warnings.clone(), data: Value::Null };
+        reply.warnings.append(&mut a.told.lock().unwrap());
         let mut page = |v: Vec<Value>, total: usize, room: usize| {
             let (mut size, mut out) = (0, vec![]);
             for x in v.into_iter().skip(from).take(limit) {
@@ -137,7 +146,12 @@ impl Service {
                 if s.len() > max_bytes { return Err(Error::invalid(format!("the answer is {} bytes, over the limit of {max_bytes}; narrow the request with a path or a lower limit", s.len()))); }
                 v
             }
-            Out::List(v, n) => page(v, n, max_bytes),
+            Out::List(v, n) => {
+                let says = (r.op == "diff" && n > limit).then(|| CHANGES.iter().filter_map(|c| { let k = v.iter().filter(|x| x["change"] == **c).count(); (k > 0).then(|| format!("{k} {c}")) }).collect::<Vec<_>>().join(", "));
+                let data = page(v, n, max_bytes);
+                if let Some(s) = says { reply.warnings.push(format!("in all {s}; `only`, `kind` and `path` pick some of them")); }
+                data
+            }
             Out::Within(mut o, k, n) => { let Value::Array(v) = o[k].take() else { return Err(Error::backend("service", "paged field is not a list")) }; let p = page(v, n, max_bytes.saturating_sub(o.to_string().len())); o[k] = p; o }
         };
         Ok(reply)
@@ -153,6 +167,15 @@ impl Service {
                 Ok(Out::One(json!({ "root": e.root(), "index": e.index_dir()?, "snapshot": e.generation(), "views": e.coverage(), "indexers": self.precise_status(), "languages": lang, "formats": e.modules().renderers.iter().map(|r| r.id()).collect::<Vec<_>>(), "history": e.stores().vcs.as_ref().and_then(|v| v.head().ok().flatten()) })))
             }
             "refresh" => { a.done()?; Ok(Out::One(js(&*self.stats.lock().unwrap())?)) }
+            // The same door that questions use, so that it reads what they need.
+            "read_history" => {
+                a.done()?;
+                let asks = e.asks_first();
+                e.ask_first(false);
+                let r = if e.has_history() { e.analyze_with("ask", None, json!({ "query": "find functions f sort by f.changes limit 1" }).as_object().unwrap(), watch).map(|_| true) } else { Ok(false) };
+                e.ask_first(asks);
+                Ok(Out::One(json!({ "read": r? })))
+            }
             "rebuild" => { a.done()?; Ok(Out::One(js(e.rebuild()?)?)) }
             "outline" => { let p: String = a.get("path")?; a.done()?; full(e.outline(&p)?) }
             "symbols" => {
@@ -196,11 +219,14 @@ impl Service {
                 Ok(Out::Within(js(r)?, "references", n))
             }
             "calls" => {
-                let (t, d, n) = (a.need("target")?, dir(a.opt("direction")?, Direction::In)?, a.opt("depth")?.unwrap_or(3));
+                let (t, d, n) = (a.need("target")?, dir(a.opt("direction")?, Direction::In)?, a.opt("depth")?.unwrap_or(1));
                 a.done()?;
-                let (tree, cut) = e.calls(&t, d, n, take)?;
+                let (tree, cut, open) = e.calls(&t, d, n, take)?;
                 let mut r = Report::new(if d == Direction::In { "Callers" } else { "Callees" }, Shape::Tree { root: tree });
+                if let Shape::Tree { root } = &r.shape && !root.children.is_empty() && !cut { r.notes.push(format!("{}: {}.", if d == Direction::In { "Direct callers" } else { "Called directly" }, root.children.len())); }
                 if cut { r = r.note("Cut at the limit; raise `limit` for more."); }
+                // Who sees no more takes this for all.
+                if open > 0 { r = r.note(format!("{open} of these {}, not shown: `depth` (`-d`), now {n}, is how many steps away they may be.{}", match (d == Direction::In, open) { (true, 1) => "has callers itself", (true, _) => "have callers themselves", (_, 1) => "calls others", _ => "call others" }, if d == Direction::In { format!(" All of them as a list, however many steps away: ask 'find functions f where f calls+ \"{t}\"'") } else { format!(" All of them as a list, however many steps away: ask 'find functions f where \"{t}\" calls+ f'") })); }
                 Ok(Out::One(js(r)?))
             }
             "deps" => { let (t, on, d, n, m) = (a.need("target")?, a.opt::<String>("on")?, dir(a.opt("direction")?, Direction::Out)?, a.opt("depth")?.unwrap_or(1), a.opt::<String>("mechanism")?);
@@ -232,7 +258,27 @@ impl Service {
                 full(if t.is_empty() { v.history("HEAD", take + 1)? } else { v.file_history(&t, take + 1)? })
             }
             "blame" => { let t = a.need("target")?; a.done()?; Ok(Out::One(js(e.blame(&t)?)?)) }
-            "diff" => { let (f, t) = (a.need("from")?, a.opt::<String>("to")?.filter(|t| t != "WORKTREE")); a.done()?; full(e.semantic_diff(&f, t.as_deref())?) }
+            "diff" => {
+                let (f, t) = (a.need("from")?, a.opt::<String>("to")?.filter(|t| t != "WORKTREE"));
+                let (only, kind, path) = (a.get::<String>("only")?, a.opt::<String>("kind")?, a.get::<String>("path")?);
+                a.done()?;
+                let only: Vec<&str> = only.split(',').map(str::trim).filter(|w| !w.is_empty()).collect();
+                if let Some(w) = only.iter().find(|w| !CHANGES.contains(w)) { return Err(Error::invalid(format!("`only` is one or more of {}, with a comma between them, and not `{w}`", CHANGES.join(", ")))); }
+                let within = aperture_lib::module_api::within(&path)?;
+                // As Git has it: what moved out of a directory is gone from
+                // there, and what moved in is new there.
+                let asked = |c: &aperture_lib::module_api::SymbolChange| only.is_empty() || only.contains(&c.change.as_str()) || c.old_path.as_deref().is_some_and(|o| match (within(o), within(&c.path)) { (true, false) => only.contains(&"removed"), (false, true) => only.contains(&"added"), _ => false });
+                let (v, other): (Vec<_>, Vec<_>) = e.semantic_diff(&f, t.as_deref(), kind.as_ref().is_some_and(|k| k != "file"))?.into_iter()
+                    .filter(|c| (within(&c.path) || c.old_path.as_deref().is_some_and(&within)) && kind.as_ref().is_none_or(|k| c.kind == *k))
+                    .partition(asked);
+                if only.iter().any(|w| matches!(*w, "added" | "removed")) {
+                    let left: Vec<String> = ["moved", "renamed"].into_iter().flat_map(|w| [false, true].map(|file| (w, file))).filter_map(|(w, file)| { let k = other.iter().filter(|c| c.change == w && (c.kind == "file") == file).count(); (k > 0).then(|| format!("{k} {w}{}", match (file, k) { (true, 1) => " file", (true, _) => " files", _ => "" })) }).collect();
+                    if !left.is_empty() { a.told.lock().unwrap().push(format!("besides these there are {}: add `moved,renamed` to `only` to see them", left.join(", "))); }
+                }
+                // Once is enough for what is as it was.
+                let same = |mut v: Value| { if let Some(o) = v.as_object_mut() { if o.get("before") == o.get("after") { o.remove("before"); } if o.get("was_exported") == o.get("exported") { o.remove("was_exported"); } } v };
+                full(v.into_iter().map(|c| js(c).map(same)).collect::<Result<Vec<_>>>()?)
+            }
             "backfill" => { let n = a.opt("commits")?.unwrap_or(1000); a.done()?; Ok(Out::One(js(e.backfill(n)?)?)) }
             "import_view" => {
                 let (v, f): (ViewId, _) = (a.opt("view")?.unwrap_or(ViewId::Scip), a.need("file")?);
@@ -253,7 +299,11 @@ impl Service {
                 let name: String = a.get("name")?;
                 a.done()?;
                 let all = e.analyses();
-                Ok(Out::One(match all.iter().find(|m| m.id == name) { _ if name.is_empty() => aperture_lib::module_api::catalogue::list(&all), Some(m) => aperture_lib::module_api::catalogue::page(m), None => return Err(Error::not_found(aperture_lib::module_api::catalogue::unknown(&all, &name))) }.into()))
+                Ok(Out::One(match all.iter().find(|m| m.id == name) { _ if name.is_empty() => aperture_lib::module_api::catalogue::list(&all), Some(m) => aperture_lib::module_api::catalogue::page(m), None => match aperture_lib::module_api::catalogue::commands(&all, &name) {
+                    // Several words are a search. One is a name, and a script must learn that it is wrong.
+                    Some(t) if name.contains(' ') => t + "\n",
+                    _ => return Err(Error::not_found(aperture_lib::module_api::catalogue::unknown(&all, &name)))
+                } }.into()))
             }
             "analyze" => {
                 let (n, about, p) = (a.need("analysis")?, a.opt::<String>("subject")?.filter(|s| !s.is_empty()), a.get::<Map<String, Value>>("params")?);
@@ -299,6 +349,9 @@ pub fn to_report(title: &str, d: &Value) -> Report {
     if title == "outline" { return Report::new(title, Shape::Tree { root: TreeNode { label: title.into(), size: 0.0, color: 0.0, at: None, children: tree(d.as_array().map(|a| a.as_slice()).unwrap_or(&[])) } }); }
     let (mut cols, mut all): (Vec<String>, Vec<Vec<(String, Value)>>) = Default::default();
     for r in rows { let mut o = vec![]; flat(r, "", &mut o); for (k, _) in &o { if !cols.contains(k) { cols.push(k.clone()); } } all.push(o); }
+    // What something is and where stands before all that is known of it.
+    const FIRST: [&str; 7] = ["change", "kind", "name", "old_name", "path", "old_path", "line"];
+    cols.sort_by_key(|c| FIRST.iter().position(|f| f == c).unwrap_or(FIRST.len()));
     let rows = all.into_iter().map(|o| cols.iter().map(|c| o.iter().find(|x| x.0 == *c).map_or(Value::Null, |x| x.1.clone())).collect()).collect();
     Report::new(title, Shape::Table { columns: cols, rows })
 }

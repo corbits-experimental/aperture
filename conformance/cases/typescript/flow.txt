@@ -1,0 +1,108 @@
+@ flow_variable flow.local
+=== main.ts
+import { source, sink } from "./io";
+const a = source();
+let b = a;
+sink(b);
+b = "x";
+sink(b);
+const text = `<${a}>`;
+sink(text);
+sink("a" + a);
+sink(a.length);
+@ flow_function flow.call
+=== main.ts
+import { source, sink } from "./io";
+function same(x: string, y: string) { return x; }
+function other(x: string, y: string) { return y; }
+sink(same(source(), "x"));
+sink(other(source(), "x"));
+function show(x: string) { sink(x); }
+show(source());
+const twice = (x: string) => x + x;
+sink(twice(source()));
+@ flow_files flow.files
+=== main.ts
+import { sink } from "./io";
+import { load, plain } from "./a";
+import wrap from "./b";
+sink(load());
+sink(plain());
+sink(wrap(load()));
+=== a.ts
+import { source } from "./io";
+export function load() { return source(); }
+export function plain() { source(); return "x"; }
+=== b.ts
+export default function wrap(x: string) { return { x }; }
+@ flow_fields flow.fields
+=== main.ts
+import { source, sink } from "./io";
+const o = { a: source(), b: "x" };
+sink(o.a);
+sink(o.b);
+sink(o);
+const { a, b } = o;
+sink(a);
+sink(b);
+const copy = { ...o, a: "y" };
+sink(copy.a);
+const all = { a: source(), b: source(), c: source() };
+const three = { ...all, a: "y", b: "y" };
+sink(three.a);
+sink(three.b);
+sink(three.c);
+o.b = source();
+sink(o.b);
+@ flow_class flow.fields
+=== main.ts
+import { source, sink } from "./io";
+class Box { private kept: string; other = "x"; constructor(x: string) { this.kept = x; } get() { return this.kept; } none() { return this.other; } }
+const box = new Box(source());
+sink(box.get());
+sink(box.none());
+const empty = new Box("x");
+sink(empty.other);
+@ flow_collections flow.collections
+=== main.ts
+import { source, sink } from "./io";
+const list = [source(), "x"];
+for (const x of list) sink(x);
+sink(list.map(x => x + "!"));
+const m = new Map<string, string>();
+m.set("a", source());
+sink(m.get("a"));
+const all: string[] = [];
+all.push(source());
+sink(all[0]);
+list.forEach(x => sink(x));
+@ flow_branches flow.local
+=== main.ts
+import { source, sink } from "./io";
+function pick(on: boolean) { let x = "x"; if (on) { x = source(); } return x; }
+sink(pick(true));
+let total = "";
+for (let i = 0; i < 3; i++) { sink(total); total += source(); }
+sink(total);
+const either = Math.random() < 2 ? source() : "x";
+sink(either);
+@ flow_closure flow.call
+=== main.ts
+import { source, sink } from "./io";
+const a = source();
+const read = () => a;
+sink(read());
+function run(f: (x: string) => void) { f(source()); }
+run(x => sink(x));
+function make(x: string) { return () => x; }
+sink(make(source())());
+@ flow_async flow.call
+=== main.ts
+import { source, sink } from "./io";
+async function load() { return source(); }
+async function go() {
+  sink(await load());
+  load().then(x => sink(x));
+  try { throw source(); } catch (e) { sink(e); }
+}
+go();

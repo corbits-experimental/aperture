@@ -88,6 +88,9 @@ pub struct Holds { pub of: Type, pub gives: Type, pub rel: &'static str }
 #[derive(Default)]
 pub struct Words { pub kinds: Vec<Kind>, pub verbs: Vec<Verb>, pub props: Vec<Prop>, pub since: Vec<Since>, pub holds: Vec<Holds>, pub within: Vec<Within>, pub along: Vec<Along>, pub named: Vec<Named>,
     pub was: Vec<(&'static str, Was)>,
+    /// What a thing of this type is shown with unless a query says what to
+    /// show: a commit without who and when says little.
+    pub beside: Vec<(Type, &'static [&'static str])>,
     /// Words that will mean something one day, and what is missing.
     pub later: Vec<(&'static str, &'static str)>,
     pub limits: Limits }
@@ -96,7 +99,7 @@ pub fn proper(word: &'static str) -> &'static str { word.split('|').next().unwra
 impl Words {
     pub fn add(&mut self, o: Words) {
         self.kinds.extend(o.kinds); self.verbs.extend(o.verbs); self.props.extend(o.props); self.since.extend(o.since); self.holds.extend(o.holds); self.within.extend(o.within); self.along.extend(o.along); self.named.extend(o.named);
-        self.was.extend(o.was); self.later.extend(o.later);
+        self.was.extend(o.was); self.beside.extend(o.beside); self.later.extend(o.later);
         // What one module lacks another may bring.
         let mut later = std::mem::take(&mut self.later);
         later.retain(|l| !self.is_word(l.0) && !self.along.iter().any(|a| a.word == l.0));
@@ -112,6 +115,13 @@ impl Words {
     }
     /// Does no other kind hold what this one does? Then all of its sort are one.
     pub fn only(&self, w: &str) -> bool { self.kind(w).is_some_and(|k| self.kinds.iter().filter(|o| o.gives == k.gives).count() == 1) }
+    /// The word to say for this one. Other names only help to find it: they are
+    /// never shown.
+    pub fn right<'a>(&self, w: &'a str) -> &'a str {
+        let mut all = self.kinds.iter().map(|k| k.word).chain(self.props.iter().map(|p| p.word)).chain(self.verbs.iter().map(|v| v.word)).filter(|x| spelled(x, w)).map(proper);
+        let first = all.next();
+        if first.is_none() || first == Some(w) || all.any(|x| x == w) { w } else { first.unwrap_or(w) }
+    }
     /// The property that this word names; a word that is right for some types
     /// is taken as it is.
     pub fn prop(&self, w: &str) -> Option<&'static str> { let all = || self.props.iter().filter(|p| spelled(p.word, w)).map(|p| proper(p.word)); all().find(|p| *p == w).or_else(|| all().next()) }

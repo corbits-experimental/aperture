@@ -1,0 +1,149 @@
+@ return_value types.inferred
+=== main.py
+class Cup:
+    def open(self): pass
+def make(): return Cup()
+make().open()
+c = make()
+c.open()
+@ return_annotation types.inferred
+=== a.py
+class Cup:
+    def open(self): pass
+def make() -> Cup: return Cup()
+=== main.py
+from CASE.a import make
+make().open()
+@ conditional_value types.inferred
+=== main.py
+class Cup:
+    def open(self): pass
+c = Cup() if 1 else None
+c.open()
+(None or Cup()).open()
+@ list_element types.collections
+=== main.py
+class Cup:
+    def open(self): pass
+cups = [Cup()]
+cups[0].open()
+for c in cups: c.open()
+[c.open() for c in cups]
+@ list_annotated types.collections
+=== main.py
+class Cup:
+    def open(self): pass
+def go(cups: list[Cup]):
+    cups[0].open()
+    for i, c in enumerate(cups): c.open()
+go([Cup()])
+@ dictionary_value types.collections
+=== main.py
+class Cup:
+    def open(self): pass
+def go(cups: dict[str, Cup]):
+    cups["a"].open()
+    cups.get("a").open()
+    for k, c in cups.items(): c.open()
+go({"a": Cup()})
+@ tuple_value types.collections
+=== main.py
+class Cup:
+    def open(self): pass
+def both() -> tuple[Cup, int]: return Cup(), 1
+c, n = both()
+c.open()
+both()[0].open()
+@ optional types.option
+=== main.py
+from typing import Optional
+class Cup:
+    def open(self): pass
+def go(a: Optional[Cup], b: Cup | None):
+    if a: a.open()
+    b.open()
+go(Cup(), Cup())
+@ narrowing_isinstance types.narrowing
+=== main.py
+class Cup:
+    def open(self): pass
+class Door:
+    def open(self): pass
+def go(x):
+    if isinstance(x, Cup): x.open()
+go(Cup())
+@ narrowing_match types.narrowing
+=== main.py
+class Cup:
+    def open(self): pass
+def go(x):
+    match x:
+        case Cup() as c: c.open()
+go(Cup())
+@ awaited types.promise
+=== main.py
+import asyncio
+class Cup:
+    def open(self): pass
+async def load(): return Cup()
+async def go():
+    (await load()).open()
+    c = await load()
+    c.open()
+asyncio.run(go())
+@ generic_function types.generic
+=== main.py
+from typing import TypeVar
+T = TypeVar("T")
+class Cup:
+    def open(self): pass
+def same(x: T) -> T: return x
+same(Cup()).open()
+@ generic_class types.generic
+=== main.py
+from typing import Generic, TypeVar
+T = TypeVar("T")
+class Cup:
+    def open(self): pass
+class Holder(Generic[T]):
+    def __init__(self, item: T): self.item = item
+    def get(self) -> T: return self.item
+def go(h: Holder[Cup]): h.get().open()
+go(Holder(Cup()))
+@ generator types.iteration
+=== main.py
+class Cup:
+    def open(self): pass
+def cups():
+    yield Cup()
+for c in cups(): c.open()
+@ alias_type types.alias
+=== main.py
+class Cup:
+    def open(self): pass
+Mug = Cup
+Mug().open()
+def go(m: Mug): m.open()
+go(Mug())
+@ self_type members.chain
+=== main.py
+from typing import Self
+class Query:
+    def where(self) -> Self: return self
+    def run(self) -> None: pass
+Query().where().run()
+@ with_generator types.iteration
+=== main.py
+from contextlib import contextmanager
+class Cup:
+    def open(self): pass
+@contextmanager
+def cup():
+    yield Cup()
+with cup() as c: c.open()
+@ dict_index_number types.collections
+=== main.py
+class Cup:
+    def open(self): pass
+def go(d: dict[int, Cup]): d[0].open()
+go({0: Cup()})

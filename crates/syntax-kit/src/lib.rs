@@ -1,8 +1,9 @@
 //! The shared syntactic extractor. A language supplies [`Rules`]; this walks
 //! the tree once and builds [`FileFacts`].
 
-mod types;
+pub mod types;
 pub use types::{Dialect, Pat, Types};
+mod mend;
 pub mod pattern;
 
 use aperture_model::*;
@@ -25,6 +26,8 @@ pub struct Def<'t> {
 /// A name bound locally and the bytes in which it hides outer names.
 pub struct Local { pub name: String, pub scope: Span }
 
+/// `qualifier` is what stands before the name, `?` if the walk is to find out, or
+/// `: T` for a part of the type `T`.
 pub struct Ref { pub kind: RefKind, pub qualifier: Option<String> }
 
 /// The nodes from the root to the one being visited. Tree-sitter finds a parent
@@ -53,9 +56,18 @@ pub trait Rules {
     fn lifts<'t>(&self, _at: Path<'_, 't>, _n: Node<'t>, _src: &str, _out: &mut Vec<Local>) {}
     /// Called for identifier-like leaves that are not definition names.
     fn reference<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref>;
+    /// For a name in an import that is not itself imported: what leads there,
+    /// as `a` in `use a::b::c` leads to `b`.
+    fn on_the_way<'t>(&self, _at: Path<'_, 't>, _n: Node<'t>, _src: &str) -> Option<Ref> { None }
+    /// A name without what only the grammar needs: `r#type`.
+    fn plain<'a>(&self, name: &'a str) -> &'a str { name }
     /// A call that runs a function of another name than it says: the name and
     /// what stands before it.
     fn runs<'t>(&self, _at: Path<'_, 't>, _n: Node<'t>, _src: &str) -> Option<(&'static str, String)> { None }
+    /// Giving a variable a value makes it, so a second time is a use of it.
+    fn made_by_value(&self) -> bool { false }
+    /// Written in a function, but run where that is defined: `def f(x=now())`.
+    fn runs_before<'t>(&self, _at: Path<'_, 't>, _n: Node<'t>) -> bool { false }
     fn is_comment(&self, kind: &str) -> bool { kind.ends_with("comment") }
     /// Names that a literal spells out, as in `"{total}"`, and what each is
     /// used as.
@@ -68,6 +80,8 @@ pub trait Rules {
     /// Names a part by the very name of what it holds: `{ db }`.
     fn is_use<'t>(&self, _at: Path<'_, 't>, _n: Node<'t>) -> bool { false }
     /// Attributes that may stand between a doc comment and its definition.
+    /// How many other interfaces an interface takes over, wherever they are.
+    fn takes_over(&self, _d: &Def) -> usize { 0 }
     fn is_attribute(&self, _kind: &str) -> bool { false }
     /// A documentation string written as code (Python).
     fn docstring<'t>(&self, _def_body: Node<'t>) -> Option<Node<'t>> { None }
@@ -80,7 +94,10 @@ pub trait Rules {
 pub fn parse(lang: &tree_sitter::Language, src: &str) -> Option<Tree> {
     let mut p = Parser::new();
     p.set_language(lang).ok()?;
-    match without_markers(src) { Some(s) => p.parse(s, None), None => p.parse(src, None) }
+    let clean = without_markers(src);
+    let src = clean.as_deref().unwrap_or(src);
+    let t = p.parse(src, None)?;
+    Some(mend::mend(&mut p, src, t))
 }
 /// Lines that Git writes into a file with a merge conflict.
 pub fn is_conflict_marker(line: &str) -> bool { ["<<<<<<< ", "||||||| ", ">>>>>>> "].iter().any(|m| line.starts_with(m)) || line.trim_end_matches('\r') == "=======" }
@@ -102,12 +119,13 @@ pub fn children(n: Node) -> impl Iterator<Item = Node> {
     n.named_children(&mut c).collect::<Vec<_>>().into_iter()
 }
 pub fn ancestor<'t>(at: Path<'_, 't>, n: Node<'t>, kinds: &[&str]) -> Option<Node<'t>> {
-    let mut p = at.parent(n);
-    while let Some(x) = p {
+    let mut x = n;
+    loop {
+        // From here on the way up is known.
+        if let Some(i) = at.0.iter().rposition(|y| y.id() == x.id()) { return at.0[..i].iter().rev().find(|y| kinds.contains(&y.kind())).copied(); }
+        x = x.parent()?;
         if kinds.contains(&x.kind()) { return Some(x); }
-        p = at.parent(x);
     }
-    None
 }
 /// Every identifier leaf below `n` whose kind is listed.
 pub fn leaves<'t>(n: Node<'t>, kinds: &[&str], out: &mut Vec<Node<'t>>) {
@@ -144,6 +162,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
     let mut path: Vec<Node> = Vec::new();
     let mut attrs: Vec<Option<u32>> = vec![None];
     let mut import_leaves: Vec<Span> = Vec::new();
+    let mut ways: Vec<(Span, Ref, u32)> = Vec::new();
     let mut raw_comments: Vec<Node> = Vec::new();
     let mut docstrings: Vec<(Span, Option<u32>)> = Vec::new();
     let mut leads: FxHashMap<u32, u32> = FxHashMap::default();
@@ -151,11 +170,13 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
     let mut open: Vec<(u32, u32)> = Vec::new(); // (def index, end byte)
     let (mut ds, mut ls, mut spelled) = (Vec::new(), Vec::new(), Vec::new());
 
+    f.parse_errors = aperture_module_api::left_out(tree).len() as u32;
     f.offers = rules.offers(tree.root_node(), src);
     if let Some(d) = rules.docstring(tree.root_node()) {
         docstrings.push((span(d), None));
     }
     let mut reader = types::Reader::new(rules.types(), limits.size(&types::LONG));
+    let (by_value, mut valued) = (rules.made_by_value(), rustc_hash::FxHashSet::default());
     let mut depth = 0u32;
     let mut c = tree.walk();
     'walk: loop {
@@ -189,9 +210,10 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
             for d in ds.drain(..) {
                 let i = f.defs.len() as u32;
                 let outer = span(d.outer);
+                let embeds = rules.takes_over(&d);
                 let public = rules.public(&d, within.map(|w| &f.defs[w as usize]), src);
-                let name = d.name_text.unwrap_or_else(|| text(d.name, src).to_string());
-                if name.is_empty() { continue; }
+                let name = d.name_text.unwrap_or_else(|| rules.plain(text(d.name, src)).to_string());
+                if name.is_empty() || by_value && matches!(d.kind, SymbolKind::Variable | SymbolKind::Constant | SymbolKind::Property) && !valued.insert((within, name.clone())) { continue; }
                 // An impl block has no name of its own; it mentions a type.
                 if d.kind != SymbolKind::Impl { def_names.insert(d.name.start_byte()); }
                 if let Some(a) = attrs[depth as usize] { leads.entry(a).or_insert(i); }
@@ -202,8 +224,8 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
                     name, kind: d.kind, name_span: span(d.name), span: outer, parent: within, owner: d.owner,
                     signature: signature(src.get(outer.start as usize..sig_end).unwrap_or(""), long),
                     params_hash: d.params.map_or(0, |p| stable_hash(squash(text(p, src)).as_bytes()) as u32),
-                    exported: d.exported, public, ast_hash: 0, shape_hash: 0, fingerprint: vec![], nodes: 0,
-                    metrics: if run_elsewhere(src.get(attrs[depth as usize].unwrap_or(outer.start).min(outer.start) as usize..d.name.start_byte()).unwrap_or("")) { vec![("framework".into(), 1.0)] } else { vec![] },
+                    exported: d.exported, public, ast_hash: 0, text_hash: 0, shape_hash: 0, fingerprint: vec![], nodes: 0,
+                    metrics: if run_elsewhere(src.get(attrs[depth as usize].unwrap_or(outer.start).min(outer.start) as usize..d.name.start_byte()).unwrap_or("")) { vec![("framework".into(), 1.0)] } else if let n @ 1.. = embeds { vec![("embeds".into(), n as f64)] } else { vec![] },
                 });
                 open.push((i, outer.end));
                 made = Some(i);
@@ -215,28 +237,36 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
             rules.lifts(at, n, src, &mut ls);
             lifted.extend(ls.drain(..).map(|l| (l.name, l.scope)));
             if rules.skip(n) { descend = false; }
-            if n.child_count() == 0 || rules.is_literal(kind) || rules.is_identifier(kind) {
+            let (literal, identifier) = (rules.is_literal(kind), rules.is_identifier(kind));
+            if n.child_count() == 0 || literal || identifier {
                 let t = stable_hash(text(n, src).as_bytes());
                 let is_name = def_names.contains(&n.start_byte());
-                let norm = if rules.is_identifier(kind) { 1 } else if rules.is_literal(kind) { 2 } else { t };
+                let norm = if identifier { 1 } else if literal { 2 } else { t };
                 if n.end_byte() > n.start_byte() {
                     toks.push(Tok { start: n.start_byte() as u32, text: t, norm, comment: false, name: is_name });
                 }
-                if rules.is_literal(kind) {
+                if literal {
                     rules.spelled(at, n, src, &mut spelled);
                     raw_refs.extend(spelled.drain(..).map(|(s, r)| (s, r, None, open.last().map_or(NONE, |o| o.0))));
                 }
                 // Interpolated strings contain code: still look inside them.
                 descend &= n.child_count() > 0;
-                if rules.is_identifier(kind) && f.imports.last().is_some_and(|i| i.span.contains(&span(n))) { import_leaves.push(span(n)); }
-                if rules.is_identifier(kind) && (!is_name || rules.is_use(at, n))
+                if identifier && f.imports.last().is_some_and(|i| i.span.contains(&span(n))) {
+                    import_leaves.push(span(n));
+                    if let Some(r) = rules.on_the_way(at, n, src) { ways.push((span(n), r, open.last().map_or(NONE, |o| o.0))); }
+                }
+                if identifier && (!is_name || rules.is_use(at, n))
                     && let Some(mut r) = rules.reference(at, n, src) {
-                        if r.qualifier.as_deref() == Some("?") && let Some(q) = reader.object(at, n, src, &locals) { r.qualifier = Some(q); }
+                        // `: Row` as it is written there.
+                        if let Some(t) = r.qualifier.as_deref().and_then(|q| q.strip_prefix(": ")) { r.qualifier = Some(reader.typed(t).map_or("?".into(), |t| format!(":{t}"))); }
+                        else if r.qualifier.as_deref() == Some("?") && let Some(q) = reader.object(at, n, src, &locals) { r.qualifier = Some(q); }
                         // `K::width()` asks the bound of `K`.
                         if let Some(q) = r.qualifier.as_deref().and_then(|q| reader.generic(q)) { r.qualifier = Some(q); }
                         let other = if r.kind == RefKind::Call { rules.runs(at, n, src) } else { None };
                         let name = other.map(|(name, of)| { r.qualifier = Some(of); name });
-                        raw_refs.push((span(n), r, name, open.last().map_or(NONE, |o| o.0)));
+                        let mut of = open.last().map_or(NONE, |o| o.0);
+                        if let Some(d) = f.defs.get(of as usize).filter(|d| d.kind.is_callable()) && rules.runs_before(at, n) { of = d.parent.unwrap_or(NONE); }
+                        raw_refs.push((span(n), r, name, of));
                     }
             }
         }
@@ -249,6 +279,10 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
         }
     }
 
+    let known = raw_refs.len();
+    raw_refs.extend(reader.take_parts().into_iter().map(|(s, of, d)| (s, Ref { kind: RefKind::Read, qualifier: Some(of) }, None, d)));
+    if raw_refs.len() > known { raw_refs.sort_by_key(|r| r.0.start); }
+
     // Pair each imported name with the identifier that spells it.
     let mut taken: rustc_hash::FxHashSet<u32> = Default::default();
     for (i, m) in f.imports.iter().enumerate() {
@@ -256,7 +290,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
         for (k, n) in m.names.iter().enumerate().filter(|(_, n)| n.name != "*") {
             // The last one: in `a::b::b` the name follows its path.
             // In `use a::{b::X, X as Y}` each spelling is used once.
-            let same = import_leaves[from..].iter().take_while(|l| l.start < m.span.end).filter(|l| l.text(src) == n.name && !taken.contains(&l.start));
+            let same = import_leaves[from..].iter().take_while(|l| l.start < m.span.end).filter(|l| rules.plain(l.text(src)) == n.name && !taken.contains(&l.start));
             if let Some(l) = same.last() { taken.insert(l.start); f.import_sites.push((i as u32, k as u32, *l)); }
         }
     }
@@ -277,7 +311,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
     for (s, r, name, in_def) in raw_refs {
         let k = import_spans.partition_point(|i| i.start <= s.start);
         if import_spans[..k].iter().rev().take(4).any(|i| i.contains(&s)) { continue; }
-        let t = s.text(src);
+        let t = rules.plain(s.text(src));
         // A local variable hides an outer name, unless this is a member (`x.name`).
         let head = r.qualifier.as_deref().map(first_segment).unwrap_or(t);
         // Nor does it hide the module in `project::load()`; a type does.
@@ -298,8 +332,15 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
         f.refs.push(RefFact { name, qualifier, span: s, kind: r.kind, in_def });
     }
 
+    for (s, r, in_def) in ways {
+        if taken.contains(&s.start) { continue; }
+        let qualifier = r.qualifier.map_or(NONE, |q| intern(&q, &mut f.names));
+        let name = intern(rules.plain(s.text(src)), &mut f.names);
+        f.refs.push(RefFact { name, qualifier, span: s, kind: r.kind, in_def });
+    }
     f.holds = reader.done();
     fingerprints(&mut f, &toks);
+    for d in &mut f.defs { d.text_hash = stable_hash(&src.as_bytes()[d.span.start as usize..d.span.end as usize]); }
     comments(rules, src, &mut f, &raw_comments, docstrings, &toks, &leads);
     f
 }
@@ -327,7 +368,7 @@ pub fn tokens(rules: &dyn Rules, src: &str, tree: &Tree) -> Vec<(Span, u64)> {
 /// Whether an attribute or decorator hands this definition to something that
 /// calls it by other means than its name: a test runner, a web framework, C.
 fn run_elsewhere(before: &str) -> bool {
-    const INERT: [&str; 37] = ["derive", "allow", "expect", "warn", "deny", "forbid", "doc", "cfg", "cfg_attr", "inline", "must_use", "deprecated", "repr", "cold", "track_caller", "non_exhaustive", "automatically_derived", "rustfmt", "target_feature",
+    const INERT: [&str; 39] = ["macro_export", "macro_use", "derive", "allow", "expect", "warn", "deny", "forbid", "doc", "cfg", "cfg_attr", "inline", "must_use", "deprecated", "repr", "cold", "track_caller", "non_exhaustive", "automatically_derived", "rustfmt", "target_feature",
         "staticmethod", "classmethod", "property", "dataclass", "dataclasses", "functools", "overload",
         "abstractmethod", "abc", "override", "final", "typing", "contextlib", "contextmanager", "asynccontextmanager", "cached_property", "lru_cache", "wraps"];
     before.lines().map(str::trim_start).filter_map(|l| l.strip_prefix("#[").or_else(|| l.strip_prefix('@'))).any(|a| {

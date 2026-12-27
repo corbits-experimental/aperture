@@ -1,0 +1,94 @@
+@ function_passed functions.value
+=== src/lib.rs
+fn one(x: u32) -> u32 { x }
+pub fn go(all: Vec<u32>) { all.into_iter().map(one).count(); }
+@ function_stored functions.value
+=== src/lib.rs
+fn one() {}
+pub fn go() { let f = one; f(); }
+@ function_table functions.value
+=== src/lib.rs
+fn one() {}
+static TABLE: [(&str, fn()); 1] = [("a", one)];
+pub fn go() { TABLE[0].1(); }
+@ method_as_value functions.value
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+pub fn go(all: Vec<Cup>) { all.iter().for_each(Cup::open); }
+@ constructor_as_value functions.value
+=== src/lib.rs
+pub struct Id(u32);
+pub fn go(all: Vec<u32>) -> Vec<Id> { all.into_iter().map(Id).collect() }
+@ recursive functions.recursive
+=== src/lib.rs
+pub fn fact(n: u32) -> u32 { if n == 0 { 1 } else { n * fact(n - 1) } }
+@ macro_defined syntax.macro
+=== src/lib.rs
+macro_rules! twice { ($x:expr) => { $x + $x } }
+fn one() -> u32 { 1 }
+pub fn go() -> u32 { twice!(one()) }
+@ macro_calls_inside syntax.macro
+=== src/lib.rs
+fn one() -> u32 { 1 }
+pub fn go() { println!("{}", one()); let _ = vec![one(), one()]; assert_eq!(one(), 1); }
+@ macro_method_inside syntax.macro
+=== src/lib.rs
+pub struct Cup { size: u32 }
+impl Cup { fn open(&self) -> u32 { 1 } }
+pub fn go(c: Cup) { println!("{} {}", c.open(), c.size); }
+@ macro_named_in_text syntax.macro
+=== src/lib.rs
+const WIDE: u32 = 4;
+pub fn go() -> String { format!("{WIDE}") }
+@ macro_body_uses syntax.macro
+=== src/lib.rs
+pub fn one() -> u32 { 1 }
+macro_rules! go { () => { $crate::one() } }
+pub fn run() -> u32 { go!() }
+@ macro_makes_items syntax.macro
+=== src/lib.rs
+macro_rules! make { ($n:ident) => { pub fn $n() {} } }
+make!(made);
+pub fn go() { made(); }
+@ macro_other_module syntax.macro
+=== src/lib.rs
+#[macro_use]
+mod a;
+pub fn go() -> u32 { one!() }
+=== src/a.rs
+macro_rules! one { () => { 1 } }
+@ attribute_name syntax.decorator
+=== src/lib.rs
+pub fn inline() {}
+#[inline]
+pub fn go() {}
+@ all_kinds defs.kinds
+=== src/lib.rs
+pub fn a() {}
+pub struct B { pub c: u32 }
+pub enum D { E }
+pub trait F { type G; const H: u32; fn i(&self); }
+pub type J = u32;
+pub const K: u32 = 1;
+pub static L: u32 = 1;
+pub mod m { pub fn n() {} }
+pub union O { pub p: u32 }
+impl B { pub const Q: u32 = 1; pub fn r(&self) {} }
+macro_rules! s { () => {} }
+s!();
+@ visibility defs.exports
+=== src/lib.rs
+pub fn a() {}
+fn b() {}
+pub(crate) fn c() {}
+mod d { pub(super) fn e() {} pub(in crate::d) fn f() {} }
+@ function_and_macro_one_name syntax.macro
+=== src/lib.rs
+macro_rules! greet { () => {}; }
+pub fn greet() {}
+pub fn go() { greet!(); greet(); }
+@ field_in_macro syntax.macro
+=== src/lib.rs
+pub struct Cup { pub size: u8 }
+pub fn go(c: Cup) -> String { format!("{}", c.size) }

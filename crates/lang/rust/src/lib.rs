@@ -13,7 +13,7 @@ struct RustRules;
 
 impl LanguageModule for Rust {
     fn id(&self) -> &'static str { "rust" }
-    fn version(&self) -> u32 { 9 }
+    fn version(&self) -> u32 { 12 }
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "rust" | "rs").then_some("rs") }
     /// `mod tests` beside the code it tests.
     fn is_test(&self, n: &aperture_model::Node<'_>) -> bool { n.qname().split('.').rev().skip(1).any(|p| matches!(p, "tests" | "test")) || n.sub() == "module" && matches!(n.name(), "tests" | "test") }
@@ -65,9 +65,58 @@ static VOCAB: Vocabulary = Vocabulary {
     inert: &[],
 };
 
+fn unraw(name: &str) -> &str { name.strip_prefix("r#").unwrap_or(name) }
+/// The attributes before a definition, last one first.
+fn attributes<'t>(n: Node<'t>) -> impl Iterator<Item = Node<'t>> {
+    std::iter::successors(n.prev_named_sibling(), |x| x.prev_named_sibling()).take_while(|x| x.kind() == "attribute_item" || x.kind().ends_with("comment")).filter(|x| x.kind() == "attribute_item")
+}
+/// Is this a new name that `let`, `if let` or `for` makes? What it hides is
+/// still there until then, but not meant.
+fn binds<'t>(at: Path<'_, 't>, n: Node<'t>, src: &str) -> bool {
+    if kit::text(n, src).starts_with(char::is_uppercase) { return false; }
+    let mut x = n;
+    while let Some(p) = at.parent(x) {
+        match p.kind() {
+            "let_declaration" | "let_condition" | "for_expression" => return p.child_by_field_name("pattern") == Some(x),
+            "field_pattern" => {}
+            k if k.ends_with("_pattern") && p.child_by_field_name("type") != Some(x) => {}
+            _ => return false,
+        }
+        x = p;
+    }
+    false
+}
+/// What stands before `.name` among tokens, `a.b`, or `?`.
+fn before_dot(n: Node, src: &str) -> String {
+    let mut v = vec![];
+    let mut x = n.prev_sibling();
+    while let Some(dot) = x.filter(|s| kit::text(*s, src) == ".") {
+        let Some(name) = dot.prev_sibling().filter(|s| matches!(s.kind(), "identifier" | "self")) else { return "?".into() };
+        v.push(kit::text(name, src));
+        x = name.prev_sibling();
+    }
+    if v.is_empty() || x.is_some_and(|s| matches!(kit::text(s, src), "::" | "?")) { return "?".into(); }
+    v.reverse();
+    v.join(".")
+}
 fn is_pub(n: Node) -> bool { children(n).any(|c| c.kind() == "visibility_modifier") }
 /// `pub`, and not only `pub(crate)` or the like.
 fn wide(n: Node) -> bool { children(n).any(|c| c.kind() == "visibility_modifier" && c.child_count() == 1) }
+/// Before a path that starts with the name of a module written beside it, though
+/// it does not say so with `self::`. No code can say this.
+const BESIDE: &str = "self::self::";
+/// Does the module that `n` is in have one of this name, written in place?
+fn beside(n: Node, name: &str, src: &str) -> bool {
+    let has = |p: Node| children(p).any(|m| m.kind() == "mod_item" && m.child_by_field_name("body").is_some() && m.child_by_field_name("name").is_some_and(|x| kit::text(x, src) == name));
+    let mut p = n.parent();
+    while let Some(x) = p {
+        // One that is in a function hides it, and no path leads there.
+        if has(x) { return x.kind() != "block"; }
+        if x.parent().is_none_or(|m| m.kind() == "mod_item") { return false; }
+        p = x.parent();
+    }
+    false
+}
 /// Is this written in an `impl` of a trait?
 fn implements(n: Node) -> bool { ancestor(Path(&[]), n, &["impl_item"]).is_some_and(|i| i.child_by_field_name("trait").is_some()) }
 /// `Vec<Foo>` → `Vec`, `a::B<T>` → `B`, `&mut C` → `C`.
@@ -79,6 +128,89 @@ fn type_name<'t>(n: Node<'t>) -> Option<Node<'t>> {
     }
 }
 
+impl RustRules {
+    fn named<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref> {
+        let p = at.parent(n)?;
+        let callee = |x: Node| {
+            let mut x = x;
+            if let Some(g) = at.parent(x).filter(|g| g.kind() == "generic_function") { x = g; }
+            at.parent(x).is_some_and(|g| g.kind() == "call_expression" && g.child_by_field_name("function").is_some_and(|f| f.id() == x.id()))
+        };
+        // Bounds and the trait of an impl.
+        let role = |x: Node| {
+            let mut c = x;
+            while let Some(y) = at.parent(c) {
+                match y.kind() {
+                    "scoped_type_identifier" | "generic_type" => c = y,
+                    "impl_item" if y.child_by_field_name("trait").is_some_and(|t| t.id() == c.id()) => return RefKind::Implements,
+                    "trait_bounds" if at.parent(y).is_some_and(|g| g.kind() == "trait_item") => return RefKind::Extends,
+                    _ => break,
+                }
+            }
+            RefKind::Type
+        };
+        let path = |x: Node| x.child_by_field_name("path").map(|q| {
+            let q = squash(kit::text(q, src)).replace("r#", "");
+            // `<Cup as Show>::show`: what the trait has.
+            let q = q.strip_prefix('<').map_or(q.as_str(), |r| { let r = r.trim_end_matches('>'); r.split_once(" as ").map_or(r, |x| x.1) });
+            q.split('<').next().unwrap_or("").trim_end_matches(':').to_string()
+        }).filter(|q| !q.is_empty());
+        // A field of what is written out or taken apart here.
+        let field = |f: Node<'t>| {
+            let mut around = at.parent(f)?;
+            if around.kind() == "field_initializer_list" { around = at.parent(around)?; }
+            let of = around.child_by_field_name("name").or_else(|| around.child_by_field_name("type"))?;
+            Some(Ref { kind: RefKind::Read, qualifier: Some(format!(": {}", kit::text(of, src).replace("::<", "<"))) })
+        };
+        match n.kind() {
+            "shorthand_field_identifier" => field(p),
+            "field_identifier" if matches!(p.kind(), "field_initializer" | "field_pattern") => field(p),
+            "field_identifier" => {
+                if p.kind() != "field_expression" { return None; }
+                let v = kit::text(p.child_by_field_name("value")?, src);
+                let q = if v.len() <= 80 && !v.starts_with(|c: char| c.is_ascii_digit()) && v.chars().all(|c| c.is_alphanumeric() || "_.".contains(c)) { v.to_string() } else { "?".into() };
+                Some(Ref { kind: if callee(p) { RefKind::Call } else { RefKind::Read }, qualifier: Some(q) })
+            }
+            "type_identifier" => {
+                let scoped = p.kind() == "scoped_type_identifier" && p.child_by_field_name("name").is_some_and(|x| x.id() == n.id());
+                Some(Ref { kind: role(n), qualifier: if scoped { path(p) } else { None } })
+            }
+            "identifier" => match p.kind() {
+                "scoped_identifier" => {
+                    if p.child_by_field_name("name").is_some_and(|x| x.id() == n.id()) {
+                        Some(Ref { kind: if callee(p) { RefKind::Call } else { RefKind::Read }, qualifier: path(p) })
+                    } else { Some(Ref { kind: RefKind::Read, qualifier: None }) }
+                }
+                "macro_invocation" => Some(Ref { kind: RefKind::Call, qualifier: Some(MACROS.into()) }),
+                "attribute" | "meta_item" | "lifetime" | "label" => None,
+                // Inside macro arguments the grammar sees only tokens.
+                "token_tree" => {
+                    let next = n.next_sibling().map(|s| s.kind() == "token_tree" && kit::text(s, src).starts_with('('));
+                    let prev = n.prev_sibling().map(|s| kit::text(s, src));
+                    let after = n.next_sibling().map_or("", |s| kit::text(s, src));
+                    if prev == Some(".") { return (after != "::").then(|| Ref { kind: if next == Some(true) { RefKind::Call } else { RefKind::Read }, qualifier: Some(before_dot(n, src)) }); }
+                    if prev != Some("::") && after == "!" { return Some(Ref { kind: RefKind::Call, qualifier: Some(MACROS.into()) }); }
+                    let mut q = None;
+                    if prev == Some("::") { q = n.prev_sibling().and_then(|s| s.prev_sibling()).map(|s| kit::text(s, src).to_string()); }
+                    Some(Ref { kind: if next == Some(true) { RefKind::Call } else { RefKind::Read }, qualifier: q })
+                }
+                _ => (!binds(at, n, src)).then(|| Ref { kind: if callee(n) { RefKind::Call } else { RefKind::Read }, qualifier: None }),
+            },
+            _ => None,
+        }
+    }
+}
+/// In the signature of a function of a module: is something of this name
+/// written or imported in the body? The signature does not see that.
+fn only_in_body<'t>(at: Path<'_, 't>, n: Node<'t>, name: &str, src: &str) -> bool {
+    let Some(f) = ancestor(at, n, &["function_item", "block"]).filter(|f| f.kind() == "function_item") else { return false };
+    let Some(b) = f.child_by_field_name("body").filter(|b| n.end_byte() <= b.start_byte()) else { return false };
+    let has = |c: Node| match c.kind() {
+        "use_declaration" => kit::text(c, src).split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|w| w == name),
+        k => k.ends_with("_item") && c.child_by_field_name("name").is_some_and(|x| kit::text(x, src) == name),
+    };
+    !matches!(name, "" | "self" | "Self" | "super" | "crate") && children(b).any(has) && ancestor(at, f, &["block"]).is_none()
+}
 impl Rules for RustRules {
     fn lang(&self) -> &'static str { "rust" }
     fn types(&self) -> kit::Types {
@@ -92,8 +224,9 @@ impl Rules for RustRules {
                 ("tuple_pattern", Row), ("tuple_struct_pattern", Of("type")), ("struct_pattern", Of("type"))],
             hands_on: &["Some", "Ok", "Arc::new", "Rc::new", "Box::new", "Mutex::new", "RwLock::new", "RefCell::new", "Cell::new", "Arc::clone", "Rc::clone", "Cow::Borrowed", "Cow::Owned", "std::mem::take", "mem::take"],
             makes: &[("struct_expression", "name"), ("type_cast_expression", "type")], members: &[("field_expression", "value", "field"), ("scoped_identifier", "path", "name")], calls: &[("call_expression", "function", "arguments")],
-            elements: &[("index_expression", "0")], lists: &["array_expression"], settles: &["await_expression", "try_expression"],
-            choices: &[("if_expression", "consequence"), ("block", ""), ("unsafe_block", ""), ("else_clause", "")], aliases: &[("type_item", "type"), ("associated_type", ""), ("impl_item", "type")],
+            elements: &[("index_expression", "0")], operators: &[("+", "add"), ("-", "sub"), ("*", "mul"), ("/", "div"), ("%", "rem"), ("&", "bitand"), ("|", "bitor"), ("^", "bitxor"), ("<<", "shl"), (">>", "shr")],
+            values: &[("string_literal", "str"), ("raw_string_literal", "str"), ("char_literal", "char"), ("boolean_literal", "bool"), ("integer_literal", ""), ("float_literal", "")], lists: &["array_expression"], settles: &["await_expression", "try_expression"],
+            choices: &[("binary_expression", ""), ("match_expression", "body"), ("match_block", "*"), ("match_arm", "value"), ("if_expression", "consequence"), ("block", ""), ("unsafe_block", ""), ("else_clause", "")], aliases: &[("type_item", "type"), ("associated_type", ""), ("impl_item", "type")],
             rows: &["ordered_field_declaration_list"], generics: &["type_parameters", "where_clause"], literals: &["closure_expression"],
             functions: &["function_item", "closure_expression", "function_signature_item"], result: "return_type", returns: "return_expression", same: &["parenthesized_expression", "reference_expression", "unary_expression", "mut_pattern"],
             gives: &["default"], this: &["self"], ..Default::default()
@@ -126,7 +259,7 @@ impl Rules for RustRules {
         match d.kind {
             SymbolKind::EnumMember | SymbolKind::Impl => true,
             // It then belongs to the crate, wherever it is written.
-            SymbolKind::Macro => { let mut a = d.outer.prev_named_sibling(); while let Some(x) = a.filter(|x| x.kind() == "attribute_item" || x.kind().ends_with("comment")) { if kit::text(x, src).contains("macro_export") { return true; } a = x.prev_named_sibling(); } false }
+            SymbolKind::Macro => { attributes(d.outer).any(|a| kit::text(a, src).contains("macro_export")) }
             // What a trait has is as public as the trait.
             _ => wide(d.outer) || within.is_some_and(|w| w.kind == SymbolKind::Trait || w.kind == SymbolKind::Impl && implements(d.outer) || w.kind == SymbolKind::EnumMember),
         }
@@ -134,13 +267,16 @@ impl Rules for RustRules {
     fn imports(&self, n: Node, src: &str, out: &mut Vec<ImportFact>) {
         match n.kind() {
             "mod_item" if n.child_by_field_name("body").is_none() => if let Some(name) = n.child_by_field_name("name") {
-                let t = kit::text(name, src).to_string();
+                let t = unraw(kit::text(name, src)).to_string();
                 // `#[path = "x.rs"] mod y;`
                 let path = n.prev_named_sibling().filter(|p| p.kind() == "attribute_item").and_then(|p| {
                     let a = kit::text(p, src);
                     a.contains("path").then(|| a.split('"').nth(1).map(String::from)).flatten()
                 });
-                out.push(ImportFact { specifier: path.unwrap_or_else(|| t.clone()), mechanism: ImportMechanism::Mod, names: vec![ImportedName { name: "*".into(), alias: t }], span: span(n), in_def: None, exported: true, public: wide(n) });
+                let mut names = vec![ImportedName { name: "*".into(), alias: t.clone() }];
+                // Its macros are known from here on, by their names alone.
+                if attributes(n).any(|a| kit::text(a, src).contains("macro_use")) { names.push(ImportedName { name: MACROS.into(), alias: MACROS.into() }); }
+                out.push(ImportFact { specifier: path.unwrap_or(t), mechanism: ImportMechanism::Mod, names, span: span(n), in_def: None, exported: true, public: wide(n), hidden: !is_pub(n) });
             },
             "use_declaration" => {
                 let mut leaves = Vec::new();
@@ -151,8 +287,8 @@ impl Rules for RustRules {
                 for (mut prefix, name, alias) in leaves {
                     // `use kind::*` may mean the module that stands beside it.
                     let first = prefix.split("::").next().unwrap_or("");
-                    if !matches!(first, "" | "crate" | "self" | "super" | "std" | "core" | "alloc" | "$crate") && n.parent().is_some_and(|p| children(p).any(|m| m.kind() == "mod_item" && m.child_by_field_name("body").is_some() && m.child_by_field_name("name").is_some_and(|x| kit::text(x, src) == first))) { prefix.insert_str(0, "self::"); }
-                    out.push(ImportFact { specifier: prefix, mechanism: ImportMechanism::Use, names: vec![ImportedName { name, alias }], span: span(n), in_def: None, exported, public: exported && wide(n) });
+                    if !matches!(first, "" | "crate" | "self" | "super" | "std" | "core" | "alloc" | "$crate") && beside(n, first, src) { prefix.insert_str(0, BESIDE); }
+                    out.push(ImportFact { specifier: prefix, mechanism: ImportMechanism::Use, names: vec![ImportedName { name, alias }], span: span(n), in_def: None, exported, public: exported && wide(n), hidden: !is_pub(n) });
                 }
             }
             _ => {}
@@ -192,58 +328,30 @@ impl Rules for RustRules {
             .map(|x| Local { name: kit::text(x, src).into(), scope }));
     }
     fn reference<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref> {
-        let p = at.parent(n)?;
-        let callee = |x: Node| {
-            let mut x = x;
-            if let Some(g) = at.parent(x).filter(|g| g.kind() == "generic_function") { x = g; }
-            at.parent(x).is_some_and(|g| g.kind() == "call_expression" && g.child_by_field_name("function").is_some_and(|f| f.id() == x.id()))
-        };
-        // Bounds and the trait of an impl.
-        let role = |x: Node| {
-            let mut c = x;
-            while let Some(y) = at.parent(c) {
-                match y.kind() {
-                    "scoped_type_identifier" | "generic_type" => c = y,
-                    "impl_item" if y.child_by_field_name("trait").is_some_and(|t| t.id() == c.id()) => return RefKind::Implements,
-                    "trait_bounds" if at.parent(y).is_some_and(|g| g.kind() == "trait_item") => return RefKind::Extends,
-                    _ => break,
-                }
-            }
-            RefKind::Type
-        };
-        let path = |x: Node| x.child_by_field_name("path").map(|q| squash(kit::text(q, src)).split('<').next().unwrap_or("").trim_end_matches(':').to_string()).filter(|q| !q.is_empty());
-        match n.kind() {
-            "field_identifier" => {
-                if p.kind() != "field_expression" { return None; }
-                let v = kit::text(p.child_by_field_name("value")?, src);
-                let q = if v.len() <= 80 && v.chars().all(|c| c.is_alphanumeric() || "_.".contains(c)) { v.to_string() } else { "?".into() };
-                Some(Ref { kind: if callee(p) { RefKind::Call } else { RefKind::Read }, qualifier: Some(q) })
-            }
-            "type_identifier" => {
-                let scoped = p.kind() == "scoped_type_identifier" && p.child_by_field_name("name").is_some_and(|x| x.id() == n.id());
-                Some(Ref { kind: role(n), qualifier: if scoped { path(p) } else { None } })
-            }
-            "identifier" => match p.kind() {
-                "scoped_identifier" => {
-                    if p.child_by_field_name("name").is_some_and(|x| x.id() == n.id()) {
-                        Some(Ref { kind: if callee(p) { RefKind::Call } else { RefKind::Read }, qualifier: path(p) })
-                    } else { Some(Ref { kind: RefKind::Read, qualifier: None }) }
-                }
-                "macro_invocation" => Some(Ref { kind: RefKind::Call, qualifier: None }),
-                "attribute" | "meta_item" | "lifetime" => None,
-                // Inside macro arguments the grammar sees only tokens.
-                "token_tree" => {
-                    let next = n.next_sibling().map(|s| s.kind() == "token_tree" && kit::text(s, src).starts_with('('));
-                    let prev = n.prev_sibling().map(|s| kit::text(s, src));
-                    if prev == Some(".") { return (next == Some(true)).then(|| Ref { kind: RefKind::Call, qualifier: Some("?".into()) }); }
-                    let mut q = None;
-                    if prev == Some("::") { q = n.prev_sibling().and_then(|s| s.prev_sibling()).map(|s| kit::text(s, src).to_string()); }
-                    Some(Ref { kind: if next == Some(true) { RefKind::Call } else { RefKind::Read }, qualifier: q })
-                }
-                _ => Some(Ref { kind: if callee(n) { RefKind::Call } else { RefKind::Read }, qualifier: None }),
-            },
-            _ => None,
+        let mut r = self.named(at, n, src)?;
+        if matches!(n.kind(), "type_identifier" | "identifier") {
+            let head = r.qualifier.as_deref().map_or(kit::text(n, src), |q| q.split("::").next().unwrap_or(""));
+            if only_in_body(at, n, head, src) { r.qualifier = Some(r.qualifier.map_or("self".into(), |q| format!("self::{q}"))); }
         }
+        Some(r)
+    }
+    fn plain<'a>(&self, name: &'a str) -> &'a str { unraw(name) }
+    fn on_the_way<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref> {
+        let mut prefix = String::new();
+        let mut x = n;
+        while let Some(p) = at.parent(x) {
+            let before = match p.kind() {
+                "scoped_identifier" if p.child_by_field_name("name") == Some(x) => p.child_by_field_name("path"),
+                "scoped_use_list" if p.child_by_field_name("list") == Some(x) => p.child_by_field_name("path"),
+                "use_as_clause" if p.child_by_field_name("alias") == Some(x) => return None,
+                "scoped_identifier" | "scoped_use_list" | "use_as_clause" | "use_list" | "use_wildcard" => None,
+                "use_declaration" => return Some(Ref { kind: RefKind::Read, qualifier: (!prefix.is_empty()).then(|| prefix.replace("r#", "")) }),
+                _ => return None,
+            };
+            if let Some(b) = before { prefix = if prefix.is_empty() { kit::text(b, src).into() } else { format!("{}::{prefix}", kit::text(b, src)) }; }
+            x = p;
+        }
+        None
     }
     /// `let b: B = a.into()` runs `B::from`, and so does an `into` whose value
     /// a function gives back that says it gives a `B`.
@@ -311,7 +419,7 @@ fn inline_arguments(s: &str) -> Vec<(usize, &str)> {
 }
 
 fn use_tree(n: Node, prefix: String, src: &str, out: &mut Vec<(String, String, String)>) {
-    let t = |n: Node| kit::text(n, src).to_string();
+    let t = |n: Node| kit::text(n, src).replace("r#", "");
     let join = |a: &str, b: &str| if a.is_empty() { b.to_string() } else if b.is_empty() { a.to_string() } else { format!("{a}::{b}") };
     match n.kind() {
         "scoped_use_list" => {
@@ -353,6 +461,8 @@ struct RustResolver {
     /// What one crate calls another, where that is not its name: folder of the
     /// manifest and name → crate root file.
     called: BTreeMap<String, BTreeMap<String, String>>,
+    /// What the package of a manifest depends on, by folder and by name in code.
+    needs: BTreeMap<String, BTreeSet<String>>,
     roots: Vec<String>,
     /// Module file → the file that declares it.
     parents: BTreeMap<String, String>,
@@ -363,7 +473,7 @@ struct RustResolver {
 }
 impl RustResolver {
     fn new(p: &dyn ProjectView) -> Self {
-        let mut r = RustResolver { crates: BTreeMap::new(), called: BTreeMap::new(), roots: vec![], parents: BTreeMap::new(), placed: BTreeMap::new(), beside: BTreeSet::new() };
+        let mut r = RustResolver { crates: BTreeMap::new(), called: BTreeMap::new(), needs: BTreeMap::new(), roots: vec![], parents: BTreeMap::new(), placed: BTreeMap::new(), beside: BTreeSet::new() };
         let (mut manifests, mut packages) = (BTreeMap::new(), BTreeMap::new());
         for path in p.paths().iter().filter(|x| x.as_str() == "Cargo.toml" || x.ends_with("/Cargo.toml")) {
             let dir = dir_of(path);
@@ -380,6 +490,7 @@ impl RustResolver {
             let tables = std::iter::once(v).chain(v.get("target").and_then(|t| t.as_table()).into_iter().flat_map(|t| t.values().filter_map(|x| x.as_table())));
             let mut called = BTreeMap::new();
             for (name, d) in tables.flat_map(|t| ["dependencies", "dev-dependencies", "build-dependencies"].iter().filter_map(|k| t.get(*k)?.as_table()).flatten()) {
+                r.needs.entry(dir.clone()).or_default().insert(name.replace('-', "_"));
                 let (at, d) = match shared.and_then(|(at, s)| Some((at, s.get(name)?))) { Some(s) if d.get("workspace").is_some() => s, _ => (dir.as_str(), d) };
                 let get = |k: &str| d.get(k).and_then(|x| x.as_str());
                 let package = get("package").unwrap_or(name);
@@ -442,18 +553,38 @@ impl RustResolver {
 impl ImportResolver for RustResolver {
     fn sees_through(&self) -> bool { true }
     fn modules_are_values(&self) -> bool { false }
-    fn from_top(&self, specifier: &str, depth: u32) -> String {
+    fn within(&self, outer: &str, inner: &str) -> bool {
+        let mut f = inner;
+        for _ in 0..64 {
+            if f == outer { return true; }
+            // Where a file belongs may be unknown; then nothing is ruled out.
+            let Some(up) = self.parents.get(f) else { return self.roots.binary_search_by(|r| r.as_str().cmp(f)).is_err() };
+            f = up;
+        }
+        true
+    }
+    fn separate_names(&self) -> bool { true }
+    fn from_top(&self, specifier: &str, inside: &[&str]) -> String {
+        if specifier.starts_with(BESIDE) { return specifier.into(); }
         let segs: Vec<&str> = specifier.split("::").collect();
         let up = segs.iter().take_while(|s| **s == "super").count();
-        if up == 0 { return specifier.into(); }
-        let cut = up.min(depth as usize);
-        let rest = segs[cut..].join("::");
-        if cut == up { if rest.is_empty() { "self".into() } else { format!("self::{rest}") } } else { rest }
+        if up == 0 && segs[0] != "self" { return specifier.into(); }
+        if up > inside.len() { return segs[inside.len()..].join("::"); }
+        let rest = &segs[up.max((segs[0] == "self") as usize)..];
+        std::iter::once("self").chain(inside[..inside.len() - up].iter().copied()).chain(rest.iter().copied()).collect::<Vec<_>>().join("::")
     }
     fn resolve(&self, from: &str, i: &ImportFact, p: &dyn ProjectView) -> Vec<ImportTarget> {
         if i.mechanism == ImportMechanism::Mod {
             let f = if i.specifier.ends_with(".rs") { join(dir_of(from), &i.specifier).filter(|f| p.exists(f)) } else { self.child(p, from, &i.specifier) };
             return f.map(ImportTarget::File).into_iter().collect();
+        }
+        if let Some(path) = i.specifier.strip_prefix(BESIDE) {
+            let first = path.split("::").next().unwrap_or("");
+            let mut out = vec![ImportTarget::Within { file: from.into(), path: path.split("::").map(String::from).collect() }];
+            // With a dependency of the same name this does not compile, unless
+            // the module is only there when the dependency is not.
+            if up(dir_of(from)).find_map(|d| self.needs.get(d)).is_some_and(|n| n.contains(first)) { out.extend(self.resolve(from, &ImportFact { specifier: path.into(), ..i.clone() }, p)); }
+            return out;
         }
         let mut segs: Vec<&str> = i.specifier.split("::").filter(|s| !s.is_empty()).collect();
         // `use foo;` or `use foo::{self}`: the crate is the name itself.

@@ -1,0 +1,229 @@
+@ return_type types.inferred
+=== main.ts
+class Box { open() {} }
+function make() { return new Box(); }
+make().open();
+@ return_type_other_file types.inferred
+=== a.ts
+export class Box { open() {} }
+export const make = () => new Box();
+=== main.ts
+import { make } from "./a";
+const b = make();
+b.open();
+@ conditional_value types.inferred
+=== main.ts
+class Box { open() {} }
+export function use(x: boolean, a: Box, b: Box) { (x ? a : b).open(); (a || b).open(); }
+@ assertion types.inferred
+=== main.ts
+class Box { open() {} }
+export function use(x: unknown) { (x as Box).open(); (<Box>x).open(); }
+@ satisfies_value types.inferred
+=== main.ts
+interface Tool { cut(): void }
+const t = { cut() {} } satisfies Tool;
+t.cut();
+@ array_element types.collections
+=== main.ts
+class Box { open() {} }
+export function use(all: Box[]) { all[0].open(); for (const b of all) b.open(); }
+@ array_callback types.collections
+=== main.ts
+class Box { open() {} size = 1 }
+export function use(all: Box[]) { all.forEach((b) => b.open()); all.filter((b) => b.size).map((b) => b.open()); all.find((b) => b.size)?.open(); }
+@ map_values types.collections
+=== main.ts
+class Box { open() {} }
+export function use(all: Map<string, Box>) { all.get("a")?.open(); for (const [, b] of all) b.open(); }
+@ record_values types.collections
+=== main.ts
+class Box { open() {} }
+export function use(all: Record<string, Box>) { all.a.open(); Object.values(all).forEach((b) => b.open()); }
+@ awaited types.promise
+=== main.ts
+class Box { open() {} }
+async function load() { return new Box(); }
+export async function use() { (await load()).open(); const b = await load(); b.open(); }
+@ awaited_all types.promise
+=== main.ts
+class Box { open() {} }
+class Door { open() {} }
+declare function box(): Promise<Box>;
+declare function door(): Promise<Door>;
+export async function use() { const [b, d] = await Promise.all([box(), door()]); b.open(); d.open(); }
+@ promise_then types.promise
+=== main.ts
+class Box { open() {} }
+async function load() { return new Box(); }
+load().then((b) => b.open());
+@ generic_function types.generic
+=== main.ts
+class Box { open() {} }
+function same<T>(x: T): T { return x; }
+same(new Box()).open();
+@ generic_class types.generic
+=== main.ts
+class Box { open() {} }
+class Holder<T> { constructor(public item: T) {} get(): T { return this.item; } }
+new Holder(new Box()).get().open();
+export function use(h: Holder<Box>) { h.item.open(); }
+@ generic_bound types.generic
+=== main.ts
+interface Closer { close(): void }
+export function use<T extends Closer>(x: T) { x.close(); }
+@ generic_default types.generic
+=== main.ts
+class Box { open() {} }
+interface Holder<T = Box> { item: T }
+export function use(h: Holder) { h.item.open(); }
+@ alias_type types.alias
+=== main.ts
+class Box { open() {} }
+type Crate = Box;
+type Maybe<T> = T | null;
+export function use(a: Crate, b: Maybe<Box>) { a.open(); b?.open(); }
+@ type_literal types.alias
+=== main.ts
+type Row = { id: number; next: { name: string } };
+export const f = (r: Row) => [r.id, r.next.name];
+@ intersection types.composed
+=== main.ts
+interface A { a(): void }
+interface B { b(): void }
+export function use(x: A & B) { x.a(); x.b(); }
+@ union_common types.composed
+=== main.ts
+class A { open() {} }
+class B { open() {} }
+export function use(x: A | B) { x.open(); }
+@ narrowing_instanceof types.narrowing
+=== main.ts
+class A { open() {} }
+class B { open() {} }
+export function use(x: A | B) { if (x instanceof A) x.open(); else x.open(); }
+@ narrowing_tag types.narrowing
+=== main.ts
+interface A { kind: "a"; open(): void }
+interface B { kind: "b"; open(): void }
+export function use(x: A | B) { if (x.kind === "a") x.open(); }
+@ narrowing_guard types.narrowing
+=== main.ts
+class A { open() {} }
+function isA(x: unknown): x is A { return x instanceof A; }
+export function use(x: unknown) { if (isA(x)) x.open(); }
+@ narrowing_in types.narrowing
+=== main.ts
+interface A { open(): void }
+interface B { shut(): void }
+export function use(x: A | B) { if ("open" in x) x.open(); else x.shut(); }
+@ interface_extends types.extends
+=== main.ts
+interface Base { open(): void }
+interface Box extends Base { shut(): void }
+export function use(b: Box) { b.open(); b.shut(); }
+@ mapped_types types.computed
+=== main.ts
+interface Row { id: number; name: string }
+export function use(a: Partial<Row>, b: Pick<Row, "id">, c: Readonly<Row>, d: Omit<Row, "id">) { a.id; b.id; c.name; d.name; }
+@ return_type_of types.computed
+=== main.ts
+function make() { return { cut() {} }; }
+export function use(x: ReturnType<typeof make>) { x.cut(); }
+@ instance_type_of types.computed
+=== main.ts
+class Box { open() {} }
+export function use(x: InstanceType<typeof Box>) { x.open(); }
+@ indexed_access types.computed
+=== main.ts
+class Box { open() {} }
+interface Row { box: Box }
+export function use(x: Row["box"]) { x.open(); }
+@ keyof_typeof types.computed
+=== main.ts
+const sizes = { big: 1 };
+export type Size = keyof typeof sizes;
+@ iterator types.iteration
+=== main.ts
+class Box { open() {} }
+function* all() { yield new Box(); }
+for (const b of all()) b.open();
+@ self_reference types.recursive
+=== main.ts
+interface Node2 { next: Node2; name: string }
+export const f = (n: Node2) => n.next.next.next.name;
+@ interface_implemented dispatch.interface
+=== a.ts
+export interface Shape { area(): number }
+=== b.ts
+import type { Shape } from "./a";
+export class Square implements Shape { area() { return 1; } }
+export class Circle implements Shape { area() { return 2; } }
+=== main.ts
+import type { Shape } from "./a";
+export const f = (s: Shape) => s.area();
+@ abstract_method dispatch.abstract
+=== main.ts
+abstract class Shape { abstract areaOf(): number; twice() { return this.areaOf() * 2; } }
+export class Square extends Shape { areaOf() { return 1; } }
+@ overridden_method dispatch.override
+=== main.ts
+class Shape { sides() { return 0; } }
+class Square extends Shape { sides() { return 4; } }
+export class Tilted extends Square { sides() { return 5; } }
+export const f = (s: Shape) => s.sides();
+@ structural dispatch.structural
+=== main.ts
+interface Runner { runs(): void }
+class Dog { runs() {} }
+export function use(r: Runner) { r.runs(); }
+use(new Dog());
+@ object_as_interface dispatch.structural
+=== main.ts
+interface Hook { fires(): void }
+export const h: Hook = { fires() {} };
+export function use(x: Hook) { x.fires(); }
+@ interface_inherited dispatch.interface
+=== main.ts
+interface Base { opens(): void }
+interface Box extends Base {}
+export class Crate implements Box { opens() {} }
+export function use(b: Base) { b.opens(); }
+@ awaited_return_type types.promise
+=== main.ts
+class Cup { open() {} }
+async function make() { const cup = new Cup(); return { cup }; }
+type Made = Awaited<ReturnType<typeof make>>;
+export function use(m: Made) { m.cup.open(); }
+@ tuple_index types.collections
+=== main.ts
+class Cup { open() {} }
+export function use(b: [Cup, number]) { b[0].open(); }
+@ narrowing_switch types.narrowing
+=== main.ts
+interface A { kind: "a"; open(): void }
+interface B { kind: "b"; open(): void }
+export function use(x: A | B) {
+  switch (x.kind) {
+    case "a": x.open(); break;
+    case "b": x.open(); break;
+  }
+}
+@ narrowing_early_return types.narrowing
+=== main.ts
+class Cup { open() {} }
+class Box { open() {} }
+export function use(x: Cup | Box) {
+  if (!(x instanceof Cup)) return;
+  x.open();
+}
+@ narrowing_else types.narrowing
+=== main.ts
+class Cup { open() {} shut() {} }
+class Box { open() {} seal() {} }
+export function use(x: Cup | Box) { if (x instanceof Cup) { x.open(); } else { x.open(); } }
+@ inferred_from_argument types.generic
+=== main.ts
+class Cup { open() {} }
+function same<T>(x: T): T { return x; }
+same(new Cup()).open();

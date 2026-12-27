@@ -1,8 +1,14 @@
 [package]
-name = "aperture-cli"
+name = "aperture-code"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Code intelligence for people and agents: a command line tool and MCP server that answers questions about a codebase"
+repository.workspace = true
+license-file.workspace = true
+readme = "../../README.md"
+keywords = ["code-analysis", "mcp", "code-search", "static-analysis", "cli"]
+categories = ["command-line-utilities", "development-tools"]
 
 [[bin]]
 name = "aperture"

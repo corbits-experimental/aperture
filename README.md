@@ -3,46 +3,96 @@
 ## ⚠️ WARNING: Here be dragons 🐉
 This is a highly volatile and unstable codebase that's still being molded. It already yielded great results and you're welcome to use it, but expect breaking changes often. Also, the prose is still generative, and while it has been deslopped, it might still read weird or be confusing. 
 
-Code intelligence for agents and people: a Rust library, a command line tool and an MCP server over one index.
+You can use Aperture as a command line tool, as an MCP server or as a Rust library. It indexes a project's code and Git history, then answers questions about them for people and AI agents.
 
-```bash
-cargo install --path crates/cli
+## Get started
+
+### With an AI agent
+
+Paste this into your agent, in the project you want to ask about:
+
+```text
+Install Aperture, a code intelligence tool, and learn to use it:
+
+1. Run `cargo install --locked aperture-code`. It installs a program named `aperture` and takes several minutes, so run it in the background or with a long timeout. It needs Rust 1.91 or newer and a C++ compiler; if one is missing, ask me before you install it.
+2. Run `curl -fsSL --create-dirs -o SKILLS/aperture/SKILL.md https://raw.githubusercontent.com/corbits-experimental/aperture/main/skills/aperture/SKILL.md`, where SKILLS is your folder for personal skills: `~/.claude/skills` for Claude Code, `~/.codex/skills` for Codex. If you have no such folder, save it as `.aperture-skill.md` in this project instead, and add a line to AGENTS.md that says to read it before answering questions about the code.
+3. In this project, run `aperture index`. It reads the code in seconds and then the Git history, which can take minutes, so run it in the background or with a long timeout too. If it is stopped, run it again: it goes on from there.
+4. Read the file from step 2, then run `aperture analyze architecture -f text` and tell me in a few sentences what it says.
 ```
 
+### By hand
+
+You need [Rust](https://rustup.rs) 1.91 or newer and a C++ compiler.
+
 ```bash
-aperture outline src/lib.rs
+cargo install --locked aperture-code
 ```
 
-There is no setup step: the first command builds the index in `.aperture/`, and later ones update it. Output is JSON, or `text`, `markdown`, `csv`, `mermaid`, `dot`, `svg` or `sarif` with `-f`; `ask` answers in `compact`, plain rows for agents.
+Index a project once. The code takes seconds, but a long Git history can take minutes. If you stop it, the next run continues from there.
+
+```bash
+aperture index
+```
+
+Later commands update the index before they answer:
+
+```bash
+aperture map -f text                      # what is in this project
+aperture callers chargeCard -f text       # who calls a function
+aperture review main -f text              # what your branch changes, and what to look at
+aperture ask 'find functions f where f.lines > 80 sort by f.complexity desc limit 10'
+```
+
+`aperture --help` lists every command. With `--auto-index`, a project without an index gets one at the first question.
+
+### To work on Aperture itself
+
+```bash
+git clone https://github.com/corbits-experimental/aperture.git
+cd aperture
+cargo test --workspace
+cargo run --release -p aperture-code -- outline crates/cli/src/main.rs
+```
+
+Read the [architecture](docs/architecture.md) first; `cargo xtask layers` checks that crates respect its layers. Every fix needs a [conformance case](conformance/README.md), a tiny program that shows the fault.
+
+## Commands
+
+Output is JSON unless you choose another format with `-f`: `text`, `markdown`, `csv`, `mermaid`, `dot`, `svg` or `sarif`.
 
 | To | Use |
 |---|---|
 | Read code | `outline`, `symbols`, `symbol`, `read`, `comments` |
-| Get to know a project | `map`, `map src/engine` (within a budget of tokens), `analyze architecture` |
-| Find code | `grep`, `search`, `similar`, `pattern` (code with placeholders: `pattern '$X.unwrap()'`) |
-| Ask anything else (experimental) | `ask 'find functions f where f.exported and not tests calls+ f'`; `ask` alone prints the language on one page |
-| Follow code | `goto`, `refs`, `callers`, `callees`, `deps`; `deps src/server src/db` says through which names |
-| Review a change | `review`, `review main`, `review --only affected-tests`, `review --only api-changes`; [after a refactor](docs/after-a-refactor.md) |
-| See if it got better | `analyze measures`, `analyze complexity-changed`, `analyze reach-grew` |
-| Judge structure | `analyze layering`, `cycles` (and which import to cut), `communities`, `smells`, `bridges`, `coupling`, `centrality`, `impact`, `complexity`, `untested`, `clones`, … |
-| Find what is left over or left open | `analyze unused`, `constant-parameters`, `resource-leaks`, `stale-abort-check` |
-| Use measured coverage | `coverage = ["coverage/lcov.info"]` in `aperture.toml`, then `analyze untested`, `review --only unrun-changes` |
-| Ask the TypeScript compiler (`aperture trust` first) | `lang typescript any src/server`, `lang typescript type src/a.ts:3:14`, `analyze floating-promises` |
-| Hold to your own rules | `[[rule]]` in `aperture.toml`, with a `pattern` or a `query`, then `analyze rules --check`; `at_most = 5` turns one into a budget |
-| Take in what other tools found | `reports = ["build/semgrep.sarif"]` in `aperture.toml` puts it into `review` |
-| See what was not understood | `analyze doctor` |
-| Learn from Git | `history`, `diff`, `blame`, `backfill`, `analyze risk`, `hotspots`, `function-hotspots`, `bug-origins`, `co-change`, `trend` |
+| Get to know a project | `map`, `analyze architecture` |
+| Find code | `grep`, `search`, `similar`, `pattern '$X.unwrap()'` |
+| Follow code | `goto`, `refs`, `callers`, `callees`, `deps` |
+| Review a change | `review main`, `review --only affected-tests`; see [after a refactor](docs/after-a-refactor.md) |
+| Judge structure | `analyze layering`, `cycles`, `coupling`, `impact`, `complexity`, `clones`, … |
+| Find leftovers | `analyze unused`, `constant-parameters`, `resource-leaks` |
+| Learn from Git | `history`, `diff`, `blame`, `analyze risk`, `hotspots`, `co-change` |
 | Leave notes for next time | `annotate`, `annotations` |
-| Add precision | `precise` (runs rust-analyzer, scip-typescript, scip-python or scip-go if installed), `import index.scip` |
+| Ask anything else (experimental) | `ask 'find functions f where f.exported and not tests calls+ f'`; `ask` alone explains the query language |
 
-Rust, TypeScript, JavaScript, Python and Go are understood. Every reference says how certain it is: `exact` (from a compiler), `scoped` (names followed through scopes and imports) or `heuristic` (a guess from the name).
+`aperture analyze` lists more than 60 ready-made analyses. In `aperture.toml` you can also add your own rules, coverage files and SARIF reports from other tools; [Aperture's own](aperture.toml) is an example.
 
-**For agents:** `claude mcp add aperture -- aperture mcp`, or run `aperture mcp` from any MCP client. Several sessions can share one project. In a project you trust (`aperture trust`), the server also runs precise indexers in the background when the code has been quiet for a while.
+## Languages and accuracy
 
-**Large projects:** 5M lines are indexed in about 15 s, and each later question takes a fraction of a second to a few seconds. The graph is a mapped file, so it may be larger than memory. `memory_mb` under `[limits]` in `aperture.toml` says how much the work may take (1,000 unless set); less gives the same answers, later. See [Memory](docs/architecture.md#memory) for what that does and does not promise.
+Aperture understands Rust, TypeScript, JavaScript, Python and Go. Each reference is marked `exact` (from a compiler), `scoped` (followed through scopes and imports) or `heuristic` (guessed from the name). The [conformance table](conformance/TABLE.md) compares the answers with those of compilers and Git, and shows what is still missing.
 
-**As a library:** see [crates/lib](crates/lib/src/lib.rs). Without default features it needs no C++ database.
+For more `exact` references, `aperture precise` runs rust-analyzer, scip-typescript, scip-python or scip-go if you have them installed.
 
-**To extend it:** a plugin is any program that reads and writes JSON: [an analysis](examples/plugins/todo_count.py), [a check in every review](examples/plugins/risky_words.py) or [a risk signal](examples/plugins/late_commits.py). Our own reports use nothing that you cannot: [`unused` as a rule](examples/checks/dead-code.toml) and [`untested-changes` as a plugin](examples/plugins/untested_changes.py) are rebuilt from outside, and tests compare them with ours. `[compose.…]` in `aperture.toml` chooses which checks, sections and signals a project uses; see [Everything is made of parts](docs/architecture.md#everything-is-made-of-parts). `aperture.toml` declares layers, plugins and storage, and a running server takes up changes to it; [Aperture's own](aperture.toml) is an example.
+## MCP server
 
-More: [architecture](docs/architecture.md), [plan and status](docs/build-plan.md), [design of the wish list, and what became of it](docs/design-wishlist.md).
+`claude mcp add aperture -- aperture mcp` adds it to Claude Code; other MCP clients run `aperture mcp`. Several sessions can share one project.
+
+## Large projects
+
+Aperture indexes 5M lines in about 15 s, and most later questions take between a fraction of a second and a few seconds. The index can be larger than memory. To limit how much memory the work may take, set `memory_mb` under `[limits]` (1,000 by default): a lower limit makes answers slower, not different. [Memory](docs/architecture.md#memory) explains what that does and doesn't promise.
+
+## Extend it
+
+A plugin is any program that reads and writes JSON, such as [an analysis](examples/plugins/todo_count.py), [a review check](examples/plugins/risky_words.py) or [a risk signal](examples/plugins/late_commits.py). The Rust library is in [crates/lib](crates/lib/src/lib.rs); without default features it needs no C++ database.
+
+More: [architecture](docs/architecture.md), [plan and status](docs/build-plan.md), [design wish list](docs/design-wishlist.md).
+
+**License:** GPLv2 with the [GPLv2-AI exception](GPLv2-AI-Exception.md); see [LICENSE.md](LICENSE.md).

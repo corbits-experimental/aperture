@@ -3,6 +3,9 @@ name = "aperture-lang-typescript-compiler"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Types, as the project's own TypeScript compiler sees them"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-model.workspace = true

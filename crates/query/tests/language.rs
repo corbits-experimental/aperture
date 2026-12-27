@@ -76,9 +76,12 @@ fn mistakes_lead_to_what_was_meant() {
     let new: Vec<String> = old.split("\n\n\n").filter(|t| !t.trim().is_empty()).map(|t| {
         let q = t.trim_matches('\n').split("\n---\n").next().unwrap();
         let e = read(q, &w, NOW).err().unwrap_or_else(|| panic!("this is accepted:\n{q}")).to_string();
+        // The explanations have a test of their own.
+        let (say, rest) = e.split_once("\n\nAbout ").unwrap_or((&e, ""));
+        let e = format!("{say}{}", rest.find("\n\nIf this is what you mean").map_or("", |i| &rest[i..]));
         // Whoever takes our advice must not be refused again.
         if let Some((_, t)) = e.split_once("\ntry:\n") { read(t, &w, NOW).unwrap_or_else(|e| panic!("{q}\nleads to\n{e}")); }
-        format!("{q}\n---\n{}", e.split_once("\n\n").map_or(&*e, |x| x.1))
+        format!("{q}\n---\n{}", e.split_once("\n\n").map_or(&e[..], |x| x.1))
     }).collect();
     let new = new.join("\n\n\n") + "\n";
     if std::env::var_os("BLESS").is_some() { std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/mistakes.txt"), &new).unwrap(); return; }
@@ -92,6 +95,63 @@ fn the_page_shows_only_what_works() {
     assert_eq!(examples.len(), 7);
     for q in examples { read(&q, &w, NOW).unwrap_or_else(|e| panic!("{q}\n{e}")); }
     for word in w.all() { assert!(p.contains(&format!("`{word}`")), "{word}"); }
+}
+/// Every topic is explained, all that begins a clause or a condition is in one,
+/// and the marks that name the topics are not shown.
+#[test]
+fn the_page_is_explained_by_topic() {
+    use aperture_query::topics::{about, names, search};
+    let (w, page) = (all(), page(&all()));
+    assert!(!page.contains("<!--"));
+    let raw = include_str!("../src/language.md");
+    let mut said = String::new();
+    for t in names() {
+        let s = search(t, 1, raw, &w).pop().unwrap_or_else(|| panic!("nothing about {t}"));
+        assert!(s.starts_with(&format!("About {t}:\n")) && s.lines().count() > 1 && !s.contains("<!--"), "{t}: {s}");
+        said += &s;
+    }
+    for s in ["define ", "where ", "group by ", "having ", "sort by ", "limit ", "show ", "changed since", "added since", "new since", "gone since", "nothing calls", "calls+", "call path from", "data path from", "execution path from", "avoiding", "`entry`", "`exit`", "like ", "count(SET)", "$X of"] { assert!(said.contains(s), "no topic explains {s}"); }
+    // A mistake gets the part that it is in, and what such a thing has.
+    for (q, topic, has) in [("find commits c where c is large", "properties", "`message`"), ("find functions f where f.lines > 50 and f.complexity is high", "properties", "`complexity`"), ("find functions f where f calls+ `lock($$$)` x", "code", "in a condition"), ("find data path from `a` x to `b`", "data paths", "avoiding"),
+        ("find functions f where count(x) > 3", "counts", "count(SET)"), ("find functions f where f.name in [\"a\", \"b\"]", "properties", "One of several"), ("find widgets w", "sets", "`functions`"), ("find functions f where f changed since", "versions and dates", "REV")] {
+        let e = understand(q, &w).unwrap_err();
+        let s = about(&e[0], q, raw, &w);
+        assert!(s.starts_with(&format!("About {topic}:")) && s.contains(has), "{q}\n{s}");
+    }
+}
+/// Another name for a word is refused with the right one as advice, never
+/// quietly taken: there is one way to say each thing.
+#[test]
+fn other_names_are_only_advice() {
+    let w = all();
+    let mut tried = 0;
+    let mut refused = |q: String, right: &str| {
+        let e = read(&q, &w, NOW).err().unwrap_or_else(|| panic!("this is accepted:\n{q}")).to_string();
+        assert!(e.contains(&format!("`{right}`")), "{q}\n{e}");
+        tried += 1;
+    };
+    // A word may be another name in one place and the right one in another.
+    let names = |word: &'static str, right: &[&str]| -> Vec<&'static str> { word.split('|').skip(1).filter(|n| !right.contains(n)).collect() };
+    let first = |v: Vec<&'static str>| -> Vec<&'static str> { v.into_iter().map(|x| x.split('|').next().unwrap()).collect() };
+    let (kinds, props, verbs) = (first(w.kinds.iter().map(|k| k.word).collect()), first(w.props.iter().map(|p| p.word).collect()), first(w.verbs.iter().map(|v| v.word).collect()));
+    for k in &w.kinds { for n in names(k.word, &kinds) { refused(format!("find {n} x"), k.word.split('|').next().unwrap()); } }
+    for p in &w.props { for n in names(p.word, &props) { refused(format!("find anything x show x.{n}"), p.word.split('|').next().unwrap()); } }
+    for v in &w.verbs { for n in names(v.word, &verbs) { refused(format!("find anything x, anything y where x {n} y"), v.word.split('|').next().unwrap()); } }
+    assert!(tried > 20, "{tried}");
+    // Nor are they shown to anyone: not on the page, not for a slip of the pen.
+    let right = |n: &str| [&kinds, &props, &verbs].iter().any(|v| v.contains(&n));
+    // `find call path` is a form of its own.
+    let page = page(&w).replace("find call path", "");
+    let say = |word: &'static str, q: &dyn Fn(&str) -> String| for n in word.split('|').skip(1).filter(|n| !right(n)) {
+        for form in [format!("`{n}`"), format!(".{n} "), format!(".{n}`"), format!("find {n} ")] { assert!(!page.contains(&form), "the page shows {form}"); }
+        let slip = format!("{}{}", &n[..2], &n[3..]);
+        let Err(e) = read(&q(&slip), &w, NOW) else { continue };
+        let e = e.to_string();
+        assert!(!e.split(|c: char| !c.is_alphanumeric() && c != '_').any(|x| x == n), "{n} is shown:\n{e}");
+    };
+    for k in &w.kinds { say(k.word, &|n| format!("find {n} x")); }
+    for p in &w.props { say(p.word, &|n| format!("find anything x show x.{n}")); say(p.word, &|n| format!("find anything x where x.{n} = 1")); }
+    for v in &w.verbs { say(v.word, &|n| format!("find anything x, anything y where x {n} y")); }
 }
 /// Words, signs and nonsense in any order: never a crash, and whatever is
 /// accepted can be written back.

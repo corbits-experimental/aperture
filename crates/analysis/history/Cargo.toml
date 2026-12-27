@@ -3,6 +3,9 @@ name = "aperture-analysis-history"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Where change happens, together with what, and by whom"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-core.workspace = true

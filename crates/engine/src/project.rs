@@ -154,8 +154,16 @@ impl Project {
         let mut used_targets: FxHashSet<u32> = FxHashSet::default();
         // Where a name stands behind a path.
         let behind: Option<FxHashSet<u32>> = (!self.modules_are_values(fi)).then(|| x.refs.iter().filter(|r| r.qualifier != NONE).map(|r| r.span.start).collect());
+        let mut importing: Vec<Span> = if self.sees_through(fi) { x.imports.iter().map(|i| i.span).collect() } else { vec![] };
+        importing.sort();
         for r in &x.refs {
-            let (found, conf) = self.resolve_ref(fi, x, r);
+            let (mut found, conf) = self.resolve_ref(fi, x, r);
+            // A name on the way to what is imported: a module, or a type with parts.
+            if importing[..importing.partition_point(|i| i.start <= r.span.start)].last().is_some_and(|i| i.contains(&r.span)) {
+                found.retain(|t| match t { Found::Module(_) => true, Found::Def(f, d) => { let k = self.def(*f, *d).kind; k == SymbolKind::Module || k.is_type() } });
+                for t in found { edges.push(edge(f.id, self.found_id(t), EdgeKind::References, r.span, ViewId::Syntax, conf, !covered.contains_key(&r.span), "import".into())); }
+                continue;
+            }
             // The name of a many-file package stands for no single file.
             if found.is_empty() || found.len() > 1 && matches!(found[0], Found::Module(_)) { continue; }
             if let (Some(b), Found::Module(_)) = (&behind, &found[0]) && !b.contains(&(r.span.end + "::".len() as u32)) { continue; }
@@ -167,7 +175,7 @@ impl Project {
             }
         }
         for (i, imp) in x.imports.iter().enumerate() {
-            let mut names: Vec<&str> = imp.names.iter().map(|n| n.name.as_str()).collect();
+            let mut names: Vec<&str> = imp.names.iter().map(|n| n.name.as_str()).filter(|n| *n != MACROS).collect();
             if self.sees_through(fi) {
                 // A facade that only passes a name on is not what is needed.
                 let mut from: std::collections::BTreeMap<u32, Vec<&str>> = Default::default();
@@ -198,11 +206,12 @@ impl Project {
                 edges.push(edge(f.id, file_id(p), EdgeKind::Imports, imp.span, ViewId::Syntax, Confidence::Scoped, true, detail));
             }
             // `use Kind::*`: all that is in an enum or an inline module.
-            if imp.names.iter().any(|n| n.name == "*") { for t in self.targets(fi, i) { if let Found::Def(..) = t { edges.push(edge(f.id, self.found_id(t), EdgeKind::References, imp.span, ViewId::Syntax, Confidence::Scoped, f.views.is_empty(), "import".into())); } } }
-            for (k, n) in imp.names.iter().enumerate().filter(|(_, n)| n.name != "*") {
+            // `require` of a module that is one thing: that.
+            if imp.names.iter().any(|n| n.name == "*") { for t in self.import_name(fi, i, "*") { if let Found::Def(..) = t { edges.push(edge(f.id, self.found_id(t), EdgeKind::References, imp.span, ViewId::Syntax, self.trust_import(fi, i, imp.in_def, t), f.views.is_empty(), "import".into())); } } }
+            for (k, n) in imp.names.iter().enumerate().filter(|(_, n)| n.name != "*" && n.name != MACROS) {
                 let site = x.import_site(i, k);
                 for t in self.import_name(fi, i, &n.name) {
-                    if let Found::Def(..) = t { edges.push(edge(f.id, self.found_id(t), EdgeKind::References, site, ViewId::Syntax, Confidence::Scoped, f.views.is_empty(), "import".into())); }
+                    if matches!(t, Found::Def(..)) || self.modules_are_values(fi) && site != imp.span { edges.push(edge(f.id, self.found_id(t), EdgeKind::References, site, ViewId::Syntax, self.trust_import(fi, i, imp.in_def, t), f.views.is_empty(), "import".into())); }
                 }
             }
         }

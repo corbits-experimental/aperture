@@ -3,7 +3,7 @@
 use super::*;
 use crate::plan::{Set, Source, Test};
 use crate::words::*;
-use aperture_store_api::Commit;
+use aperture_store_api::{Commit, CommitChanges, FileChange};
 use rustc_hash::FxHashSet;
 use std::collections::BTreeMap;
 
@@ -30,8 +30,9 @@ impl Supplier for History {
                 ("written by|made by|authored by", Was::Say("c.author = \"…\"")), ("owned by", Was::Say("f.owner = \"…\"")), ("owner", Was::Say("f.owner")), ("owns", Was::Say("f.owner = \"…\"")),
             ],
             verbs,
+            beside: vec![("commit", &["author", "date"])],
             props: vec![
-                of_commit("name|sha", Sort::Text, 1), of_commit("date|time", Sort::Date, 2), of_commit("is_fix|fix", Sort::YesNo, 3), of_commit("is_merge|merge", Sort::YesNo, 6), of_commit("author", Sort::Choice, 4), of_commit("message", Sort::Text, 5),
+                of_commit("name|sha|hash", Sort::Text, 1), of_commit("date|time", Sort::Date, 2), of_commit("is_fix|fix", Sort::YesNo, 3), of_commit("is_merge|merge", Sort::YesNo, 6), of_commit("author|contributor", Sort::Choice, 4), of_commit("message", Sort::Text, 5),
                 Prop { word: "name", of: &["person"], sort: Sort::Text, from: Source::new("people", 1), old: None }
             ].into_iter().chain(props).collect(),
             since: vec![Since { word: "changed", of: ALL_DEFINED, rel: "changed", tests: vec![(2, is("changed"))] }, Since { word: "added", of: ALL_DEFINED, rel: "changed", tests: vec![(2, is("added"))] }, Since { word: "signature changed", of: DEFINED, rel: "changed", tests: vec![(2, is("signature"))] }],
@@ -46,8 +47,9 @@ impl Supplier for History {
         let dir = move |d: &str| s.make("directory", d, d, None);
         db.add(Listed::new("commits", &["commit", "name", "time", "fix", "author", "message", "merge"], move || { let p = past()?; Ok(p.log.iter().zip(&p.fix).map(|(c, f)| (vec![Val::Id(commit(&c.commit)), Val::text(&c.commit.id), Val::Int(c.commit.time), yes(*f), Val::text(&c.commit.author), Val::text(&c.commit.summary), yes(c.merge)], true)).collect()) }));
         db.add(Listed::new("people", &["person", "name"], move || Ok(past()?.log.iter().map(|c| &c.commit.author).collect::<std::collections::BTreeSet<_>>().into_iter().map(|a| (vec![Val::Id(person(a)), Val::text(a)], true)).collect())));
-        // Files by their present path, also from before they were renamed.
-        let files = move || -> Result<Facts> { let p = past()?; Ok(p.files.iter().filter_map(|(f, v)| Some((s.around.file(f)?, v))).flat_map(|(f, v)| v.iter().map(|i| (vec![Val::Id(commit(&p.log[*i].commit)), Val::Id(f)], true)).collect::<Vec<_>>()).collect()) };
+        // Files by their present path, also from before they were renamed, and
+        // what else was at that path before.
+        let files = move || -> Result<Facts> { let p = past()?; let by_path = p.log.iter().flat_map(|c| c.changes.iter().flat_map(|x| std::iter::once(&x.path).chain(&x.old_path)).filter_map(|x| Some((vec![Val::Id(commit(&c.commit)), Val::Id(s.around.file(x)?)], true)))); let mut out: Facts = p.files.iter().filter_map(|(f, v)| Some((s.around.file(f)?, v))).flat_map(|(f, v)| v.iter().map(|i| (vec![Val::Id(commit(&p.log[*i].commit)), Val::Id(f)], true)).collect::<Vec<_>>()).chain(by_path).collect(); out.sort(); out.dedup(); Ok(out) };
         let functions = move || -> Result<Facts> { let p = past()?; Ok(touched(s, &p)?.into_iter().map(|(c, f)| (vec![Val::Id(commit(&p.log[c].commit)), Val::Id(f)], true)).collect()) };
         // A directory was touched by what changed in it at the time, also if that
         // has moved or gone since.
@@ -99,8 +101,13 @@ impl Supplier for History {
         }));
         db.add(Asked::new("before", &["revision", "thing", "what", "value"], move |rev| {
             let c = (cx.changes)(&version(s, rev, false)?, None)?;
-            let by: FxHashMap<usize, &SymbolChange> = c.symbols.iter().filter_map(|x| Some((g.idx(x.id?)?, x))).collect();
+            let by: FxHashMap<usize, &SymbolChange> = c.symbols.iter().chain(&c.along).filter_map(|x| Some((g.idx(x.id?)?, x))).collect();
             let mut out: Facts = vec![];
+            fn stood(out: &mut Facts, i: usize, path: &str) { for (what, v) in [("path", path), ("directory", above(path).next().unwrap_or("."))] { out.push((vec![id(i), Val::text(what), Val::text(v)], true)); } }
+            let files: FxHashMap<&str, &aperture_store_api::FileChange> = c.files.iter().map(|f| (f.path.as_str(), f)).collect();
+            for (i, n) in g.files() {
+                match files.get(n.path()) { Some(f) if f.old_path.is_none() && f.old_blob.is_none() => {} f => stood(&mut out, i, f.and_then(|f| f.old_path.as_deref()).unwrap_or(n.path())) }
+            }
             // Files: as long as now, unless they changed.
             let mut was: BTreeMap<&str, (&str, Vec<(u32, BlobId)>)> = BTreeMap::new();
             let other: FxHashSet<&str> = c.files.iter().map(|f| f.path.as_str()).collect();
@@ -113,6 +120,7 @@ impl Supplier for History {
                 let x = by.get(&i);
                 // What is new had no value then.
                 if x.is_some_and(|x| x.change == "added") { continue; }
+                stood(&mut out, i, x.and_then(|x| x.old_path.as_deref()).unwrap_or(n.path()));
                 let known: Vec<(String, f64)> = match x { Some(x) => x.measured.clone(), None => serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(n.attrs()).unwrap_or_default().into_iter().filter_map(|(k, v)| Some((k, v.as_f64()?))).chain([("lines".into(), (n.end_line.saturating_sub(n.line) + 1) as f64)]).collect() };
                 for (k, v) in known { if MEASURED.contains(&k.as_str()) { out.push((vec![id(i), Val::text(&k), Val::Int(v.round() as i64)], true)); } }
                 out.push((vec![id(i), Val::text("exported"), yes(x.map_or(n.exported, |x| x.was_exported))], true));
@@ -137,8 +145,61 @@ pub fn version(s: &Setting, rev: &str, fork: bool) -> Result<String> {
     if fork { vcs.merge_base(rev, "HEAD") } else { vcs.position(rev)?; Ok(rev.into()) }
 }
 
+/// Versions of files that are read together.
+const AT_ONCE: usize = 2_000;
+fn named(facts: &FxHashMap<BlobId, Bodies>, b: Option<BlobId>) -> FxHashMap<&str, Vec<Body>> {
+    let mut m: FxHashMap<&str, Vec<Body>> = FxHashMap::default();
+    if let Some(f) = b.and_then(|b| facts.get(&b)) { for (n, code, text) in f { m.entry(n).or_default().push(Body { code: *code, text: *text }); } }
+    m
+}
+#[derive(Clone, Copy, PartialEq)]
+struct Body { code: u64, text: u64 }
+/// Whether the code is the same; comments and layout may differ.
+fn alike(a: &[Body], b: &[Body]) -> bool { a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.code == b.code) }
+/// A function that came from another file: at which commit, from where, its
+/// name there, and which it is now.
+type Moved<'a> = (usize, &'a str, &'a str, u32);
+/// What each commit took away: by name, from which files, and the bodies.
+type Gone<'a> = FxHashMap<usize, FxHashMap<&'a str, Vec<(&'a str, Vec<Body>)>>>;
+fn gone_in<'a>(facts: &'a FxHashMap<BlobId, Bodies>, c: &'a CommitChanges) -> FxHashMap<&'a str, Vec<(&'a str, Vec<Body>)>> {
+    let mut m: FxHashMap<&str, Vec<(&str, Vec<Body>)>> = FxHashMap::default();
+    for x in c.changes.iter().filter(|x| x.old_blob.is_some()) {
+        let new = named(facts, x.new_blob);
+        for (n, h) in named(facts, x.old_blob) { if !new.contains_key(n) { m.entry(n).or_default().push((&x.path, h)); } }
+    }
+    m
+}
+/// Goes from the newest change of a file on, with the names that its
+/// functions had then.
+fn walk<'a>(facts: &'a FxHashMap<BlobId, Bodies>, log: &'a [CommitChanges], t: &[(usize, &FileChange)], mut names: FxHashMap<&'a str, u32>, gone: &mut Gone<'a>, moved: &mut Vec<Moved<'a>>, out: &mut Vec<(usize, u32)>) {
+    let of = |b: Option<BlobId>| named(facts, b);
+    for (i, c) in t {
+        if names.is_empty() { break; }
+        let (old, new) = (of(c.old_blob), of(c.new_blob));
+        // A merge that has it as one of its parents did nothing to it.
+        let others: Vec<_> = c.others.iter().map(|b| of(Some(*b))).collect();
+        let mut fresh: Vec<(&str, u32)> = vec![];
+        for (n, h) in &new { if let Some(f) = names.get(n) { match old.get(n).or_else(|| others.iter().find_map(|o| o.get(n))) { _ if others.iter().any(|o| o.get(n) == Some(h)) => {} Some(o) if o == h => {} Some(_) => out.push((*i, *f)), None => { out.push((*i, *f)); fresh.push((n, *f)); } } } }
+        for (n, f) in fresh {
+            // The same body, gone from there: only if no other could be meant.
+            let body = &new[n];
+            let mut left = old.iter().filter(|(o, h)| alike(h, body) && !new.contains_key(*o)).map(|x| *x.0);
+            match (left.next(), left.next()) {
+                (Some(o), None) if new.iter().filter(|(m, h)| alike(h, body) && !old.contains_key(*m)).count() == 1 => { names.remove(n); names.insert(o, f); }
+                (None, _) => {
+                    let all = gone.entry(*i).or_insert_with(|| gone_in(facts, &log[*i]));
+                    let Some((n, v)) = all.get_key_value(n) else { continue };
+                    let mut from = v.iter().filter(|x| x.0 != c.path && alike(&x.1, body));
+                    if let (Some(x), None) = (from.next(), from.next()) { names.remove(n); moved.push((*i, x.0, n, f)); }
+                }
+                _ => {}
+            }
+        }
+    }
+}
 /// Which commits changed the body of each function that exists now, found by
-/// comparing the file's functions before and after each commit.
+/// comparing the file's functions before and after each commit. A function that
+/// was renamed or moved as it is keeps its history.
 fn touched(s: &Setting, past: &Past) -> Result<Vec<(usize, u32)>> {
     let mut now: BTreeMap<&str, FxHashMap<&str, u32>> = BTreeMap::new();
     for (i, n) in s.graph.nodes() { if callable(&n) { now.entry(&n.path()).or_default().insert(&n.qname(), i as u32); } }
@@ -146,20 +207,35 @@ fn touched(s: &Setting, past: &Past) -> Result<Vec<(usize, u32)>> {
     // all files of a kind can be read at once.
     let mut want: BTreeMap<&str, (&str, Vec<BlobId>)> = BTreeMap::new();
     let seen: Vec<_> = now.into_iter().map(|(path, names)| (path, names, past.touches(path))).collect();
-    for (path, _, t) in &seen { want.entry(path.rsplit_once('.').map_or("", |x| x.1)).or_insert((path, vec![])).1.extend(t.iter().flat_map(|(_, c)| [c.old_blob, c.new_blob]).flatten()); }
-    let mut facts: FxHashMap<BlobId, Option<Arc<FileFacts>>> = FxHashMap::default();
-    for (path, blobs) in want.values_mut() { blobs.sort_unstable(); blobs.dedup(); facts.extend(blobs.iter().copied().zip(s.cx.files.historical(path, blobs)?)); }
-    let mut out = vec![];
-    for (_, names, t) in seen {
-        let of = |b: Option<BlobId>| -> FxHashMap<String, Vec<u64>> {
-            let mut m: FxHashMap<String, Vec<u64>> = FxHashMap::default();
-            if let Some(Some(f)) = b.and_then(|b| facts.get(&b)) { for (i, d) in f.defs.iter().enumerate() { if d.kind.is_callable() { m.entry(f.qualified_name(i)).or_default().push(d.ast_hash); } } }
-            m
-        };
-        for (i, c) in t {
-            let (old, new) = (of(c.old_blob), of(c.new_blob));
-            for (n, h) in &new { if old.get(n) != Some(h) && let Some(f) = names.get(n.as_str()) { out.push((i, *f)); } }
+    for (path, _, t) in &seen { want.entry(path.rsplit_once('.').map_or("", |x| x.1)).or_insert((path, vec![])).1.extend(t.iter().flat_map(|(_, c)| [c.old_blob, c.new_blob].into_iter().flatten().chain(c.others.iter().copied()))); }
+    for (_, blobs) in want.values_mut() { blobs.sort_unstable(); blobs.dedup(); }
+    // Of each version only what is compared below, and some at a time: a long
+    // history has gigabytes of facts. What was read stays in the index, so
+    // whoever stops this goes on from there the next time.
+    s.cx.files.may_read_history()?;
+    let mut facts: FxHashMap<BlobId, Bodies> = FxHashMap::default();
+    let step = s.cx.progress.step("read earlier versions of functions (new ones only; they are kept for next time)", want.values().map(|x| x.1.len()).sum());
+    for (path, blobs) in want.values() {
+        for some in blobs.chunks(AT_ONCE) {
+            for (b, f) in some.iter().zip(s.cx.files.bodies(path, some)?) {
+                step.tick()?;
+                if let Some(f) = f { facts.insert(*b, f); }
+            }
         }
+    }
+    drop(step);
+    s.cx.files.history_was_read()?;
+    let mut out = vec![];
+    // Of each file, from its newest change on: under which names its functions
+    // went before. What came from another file goes on there.
+    let (mut moved, mut gone): (Vec<Moved>, Gone) = Default::default();
+    let mut files = vec![];
+    for (_, names, t) in seen { walk(&facts, &past.log, &t, names, &mut gone, &mut moved, &mut out); files.push(t); }
+    // Each step leads to an older commit, so this ends.
+    while !moved.is_empty() {
+        let need: FxHashSet<(usize, &str)> = moved.iter().map(|m| (m.0, m.1)).collect();
+        let at: FxHashMap<(usize, &str), (usize, usize)> = files.iter().enumerate().flat_map(|(k, t)| t.iter().enumerate().map(move |(j, (i, c))| ((*i, c.path.as_str()), (k, j)))).filter(|x| need.contains(&x.0)).collect();
+        for (i, path, n, f) in std::mem::take(&mut moved) { if let Some((k, j)) = at.get(&(i, path)) { walk(&facts, &past.log, &files[*k][j + 1..], [(n, f)].into_iter().collect(), &mut gone, &mut moved, &mut out); } }
     }
     Ok(out)
 }

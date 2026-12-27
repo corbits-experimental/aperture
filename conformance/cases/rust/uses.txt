@@ -1,0 +1,98 @@
+@ public_reexport defs.public
+=== src/lib.rs
+mod shut;
+pub mod open;
+mod kind { pub enum Kind { A, B(u8) } pub(crate) fn no() {} pub fn unseen() { no(); } }
+pub use kind::*;
+pub use shut::Given as Taken;
+=== src/shut.rs
+pub struct Given { pub a: u8, b: u8 }
+impl Given { pub fn m(&self) -> u8 { self.n() } fn n(&self) -> u8 { self.b } }
+pub struct Kept;
+impl Kept { pub fn m(&self) {} }
+=== src/open.rs
+pub fn f() { g(); }
+fn g() {}
+pub(crate) fn h() {}
+pub trait Show { fn show(&self); fn twice(&self) { self.show(); } }
+trait Own { fn own(&self); }
+pub struct Cup;
+impl Show for Cup { fn show(&self) {} }
+impl Own for Cup { fn own(&self) {} }
+@ public_nested defs.public
+=== src/lib.rs
+pub mod a { pub mod b { pub fn deep() {} } mod c { pub fn hidden() {} pub fn shown() {} } pub use self::c::shown; }
+pub(crate) mod d { pub fn inside() {} }
+#[macro_export]
+macro_rules! make { () => {}; }
+macro_rules! own { () => {}; }
+pub fn go() { own!(); d::inside(); }
+pub const SIZE: u8 = 1;
+static KEEP: u8 = 2;
+pub type Short = u8;
+@ unused_calls_itself uses.unused
+=== src/lib.rs
+fn again(n: u8) -> u8 { if n > 0 { again(n - 1) } else { 0 } }
+fn low() {}
+fn high() { low(); }
+fn used() {}
+pub fn go() { used(); }
+struct Tree { next: Option<Box<Tree>> }
+@ unused_only_implements uses.unused
+=== src/lib.rs
+pub trait Show { fn show(&self); }
+struct Never;
+impl Show for Never { fn show(&self) {} }
+struct Made;
+impl Show for Made { fn show(&self) {} }
+pub fn go() { Made.show(); }
+@ unused_in_macro uses.unused
+=== src/lib.rs
+fn shown() -> u8 { 1 }
+const WIDTH: usize = 3;
+pub fn go() { println!("{} {:>1$}", shown(), WIDTH); }
+@ caller_nested uses.callers
+=== src/lib.rs
+fn target() -> u8 { 1 }
+struct Cup;
+impl Cup { fn run(&self) { target(); } }
+pub fn outer() {
+    fn inner() { target(); }
+    inner();
+    let close = || target();
+    close();
+    Cup.run();
+}
+const fn two() -> u8 { 2 }
+pub const TOP: u8 = two();
+@ cycle_of_three modules.cycle
+=== src/lib.rs
+pub mod a;
+pub mod b;
+pub mod c;
+pub mod d;
+=== src/a.rs
+pub fn one() { crate::b::two(); }
+=== src/b.rs
+use crate::c::three;
+pub fn two() { three(); }
+=== src/c.rs
+use super::a;
+pub fn three() { a::one(); }
+=== src/d.rs
+pub fn four() { crate::a::one(); }
+@ cycle_with_parent modules.cycle
+=== src/lib.rs
+pub mod a;
+pub struct Shared;
+pub fn go() { a::a(); }
+=== src/a.rs
+use crate::Shared;
+pub fn a() -> Shared { Shared }
+@ cycle_none modules.cycle
+=== src/lib.rs
+pub mod a;
+pub struct Shared;
+=== src/a.rs
+use crate::Shared;
+pub fn a() -> Shared { Shared }

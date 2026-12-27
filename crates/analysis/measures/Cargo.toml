@@ -3,6 +3,9 @@ name = "aperture-analysis-measures"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Is this project better than before? Absolute numbers of two versions side by side"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-model.workspace = true

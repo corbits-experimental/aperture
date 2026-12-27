@@ -16,7 +16,7 @@ impl P {
     fn cmd(&self, args: &[&str]) -> Command {
         let mut c = Command::new(env!("CARGO_BIN_EXE_aperture"));
         // Never read or change the real list of trusted projects.
-        c.arg("-C").arg(self.root()).args(args).env("XDG_CONFIG_HOME", self.root().join(".aperture/cfg")).stdin(Stdio::null());
+        c.arg("-C").arg(self.root()).arg("--auto-index").args(args).env("XDG_CONFIG_HOME", self.root().join(".aperture/cfg")).stdin(Stdio::null());
         c
     }
     fn raw(&self, args: &[&str]) -> (i32, String, String) {
@@ -29,7 +29,7 @@ impl P {
         serde_json::from_str(&o).unwrap_or_else(|x| panic!("{args:?}: {x}: {o}"))
     }
     fn git(&self, args: &[&str]) {
-        let o = Command::new("git").arg("-C").arg(self.root()).args(["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]).args(args).output().unwrap();
+        let o = Command::new("git").arg("-C").arg(self.root()).args(["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"]).args(args).output().unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     }
     fn commit(&self, m: &str) { self.git(&["add", "-A", "--", ".", ":!.aperture"]); self.git(&["commit", "-qm", m]); }
@@ -84,6 +84,9 @@ fn history_follows_renames_and_moves() {
     assert_eq!(p.json(&["blame", "src/lib.rs"])["commits"], 1);
     let d = p.json(&["diff", "HEAD~1", "HEAD"]);
     assert!(d.as_array().unwrap().iter().any(|x| x["change"] == "moved" && x["old_name"] == "alpha"), "{d}");
+    let d = p.json(&["diff", "HEAD~1", "HEAD", "--only", "moved,removed", "-p", "src/m.rs", "-k", "function"]);
+    assert!(!d.as_array().unwrap().is_empty() && d.as_array().unwrap().iter().all(|x| x["change"] == "moved" && x["kind"] == "function"), "{d}");
+    assert_ne!(p.raw(&["diff", "HEAD~1", "--only", "shifted"]).0, 0);
     let b = p.json(&["backfill"]);
     assert_eq!(b["commits"], 3);
     assert_eq!(p.json(&["analyze", "trend"])["lines"][0]["points"].as_array().unwrap().len(), 3);
@@ -91,6 +94,22 @@ fn history_follows_renames_and_moves() {
     assert_eq!(p.json(&["analyze", "trend"])["lines"][0]["points"].as_array().unwrap().len(), 3, "measuring again replaces");
     // A name that looks like an option must not reach git as one.
     assert_ne!(p.raw(&["diff", "--", "--output=/tmp/x", "HEAD"]).0, 0);
+    p.write(&[("src/n.rs", "pub fn grows() {\n}\npub fn stays() {\n}\n")]);
+    p.commit("four");
+    p.write(&[("src/n.rs", "pub fn grows() {\n    a();\n    b();\n}\npub fn stays() {\n    a();\n}\n")]);
+    let grew = |n: u32| p.json(&["-f", "json", "ask", &format!("find functions f where f.lines >= f.lines at \"HEAD\" + {n} show f.name")])["rows"].to_string();
+    assert_eq!((grew(2), grew(3)), ("[[\"grows\"]]".into(), "[]".into()));
+    std::fs::create_dir_all(p.root().join("src/deep")).unwrap();
+    std::fs::rename(p.root().join("src/m.rs"), p.root().join("src/deep/m.rs")).unwrap();
+    p.commit("five");
+    let moved = |k: &[&str]| p.json(&[&["diff", "HEAD~1", "--only", "moved"], k].concat()).as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(moved(&[]), ["m.rs"]);
+    assert!(moved(&["-k", "function"]).contains(&"gamma".to_string()));
+    // What left a directory is gone from there, as with `git diff -- DIR`.
+    let left = |only: &str, path: &str| p.json(&["diff", "HEAD~1", "--only", only, "-p", path]).as_array().unwrap().iter().map(|x| x["change"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!((left("removed", "src/m.rs"), left("added", "src/deep"), left("removed", "src")), (vec!["moved".to_string()], vec!["moved".to_string()], vec![]));
+    let gamma = p.json(&["diff", "HEAD~1", "-k", "function"]).as_array().unwrap().iter().find(|x| x["name"] == "gamma").unwrap().clone();
+    assert!(gamma.get("before").is_none() && gamma["after"].as_str().unwrap().contains("gamma"), "{gamma}");
 }
 
 /// `line, from, to, symbol, definition`
@@ -361,16 +380,28 @@ fn what_can_be_asked_is_found() {
     p.git(&["init", "-q", "-b", "main"]);
     p.commit("one");
     let run = |a: &[&str]| p.raw(a);
-    assert!(String::from_utf8(Command::new(env!("CARGO_BIN_EXE_aperture")).output().unwrap().stdout).unwrap().contains("What did my change do?"));
+    assert!(String::from_utf8(Command::new(env!("CARGO_BIN_EXE_aperture")).output().unwrap().stdout).unwrap().contains("What did my change do, what may it break?"));
     let list = run(&["analyze"]).1;
     // A project's own check stands in the list like any other.
     for s in ["What did my change do?\n", "\n  cycles ", "This project's own\n  logs "] { assert!(list.contains(s), "{s}: {list}"); }
     let page = run(&["analyze", "logs", "--help"]).1;
     assert!(page.contains("find `console.log($M)` x") && page.contains("Part of: problems"), "{page}");
     for (words, id) in [("which import should I cut", "cycles"), ("duplicated code", "clones"), ("cycels", "cycles"), ("dead code", "unused"), ("printing", "logs")] {
-        let (c, _, e) = run(&["analyze", words]);
-        assert!(c == 3 && e.contains(&format!("\n  {id} ")), "{words}: {e}");
+        let (c, out, e) = run(&["analyze", words]);
+        // Several words are a search and succeed; one is a name, and wrong.
+        if words.contains(' ') { assert!(c == 0 && out.contains(&format!("  aperture analyze {id} ")), "{words}: {out}{e}"); } else { assert!(c == 3 && e.contains(&format!("\n  {id} ")), "{words}: {e}"); }
     }
+    // So is a command that does not exist, or a question where one belongs.
+    for (words, line) in [("who_calls", "aperture callers "), ("cycels", "aperture analyze cycles "), ("Is there duplicated code?", "aperture analyze clones "), ("printing", "aperture analyze logs ")] {
+        let (c, _, e) = run(&[words]);
+        assert!(c == 2 && e.contains(&format!("\n  {line}")), "{words}: {e}");
+    }
+    // Plain words get the parts of the language they are about, and what answers them already.
+    let (c, out, e) = run(&["ask", "Is there duplicated code?"]);
+    assert!(c == 0 && out.contains("aperture analyze clones ") && out.contains("find functions") && !out.contains("analyze ask "), "{out}{e}");
+    // A slip in a query is still a slip in a query.
+    assert!(run(&["ask", "find functions f were f.lines > 3"]).2.contains("this query cannot be run"));
+    assert!(run(&["--help"]).1.starts_with("What did my change do"));
     // Rules can be tried on what they say of themselves.
     assert!(run(&["-f", "text", "analyze", "logs", "examples=true"]).1.contains("All 1 examples hold."));
     // An edit to the check counts at once, and its findings belong to a review.
@@ -748,13 +779,40 @@ fn a_parameter_that_never_varies() {
     assert_eq!(said, ["A.go `x` is always `1` (2 calls)", "A.go `y` is always `2` (2 calls)", "S.m `k` is always `2` (2 calls)", "g nobody gives `opts` (2 calls)", "h `deep` is always `true` (2 calls)", "n `b` is always `2` (2 calls)"], "{r}");
 }
 
+/// A new project is indexed when someone says so: a command that is waited for
+/// says at once what it lacks. After that the index follows the edits.
+#[test]
+fn a_new_project_is_indexed_when_asked_to() {
+    let p = P::new(&[("a.ts", "export function a() { return 1 }\n")]);
+    p.git(&["init", "-q", "-b", "main"]);
+    p.commit("one");
+    let run = |args: &[&str]| { let o = Command::new(env!("CARGO_BIN_EXE_aperture")).arg("-C").arg(p.root()).args(args).env("XDG_CONFIG_HOME", p.root().join(".aperture/cfg")).stdin(Stdio::null()).output().unwrap(); (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap(), String::from_utf8(o.stderr).unwrap()) };
+    let q = ["ask", "find functions f show f.name, f.changes"];
+    for c in [&q[..], &["callers", "a"], &["review"], &["status"]] { let (c, o, e) = run(c); assert!(c != 0 && o.is_empty() && e.contains("no index yet") && e.contains("aperture index") && e.contains("--auto-index"), "{o}{e}"); }
+    // What can be asked is known without one.
+    for c in [&["analyze"][..], &["analyze", "cycles", "--help"], &["analyze", "dead code"], &["limits"], &["ask"]] { let r = run(c); assert!(r.0 == 0, "{r:?}"); }
+    let (c, o, e) = run(&["index"]);
+    // Only the answer is on standard output, for whoever reads it with a program.
+    assert!(c == 0 && serde_json::from_str::<Value>(&o).unwrap()["data"]["files"] == 1 && e.contains("goes on from there"), "{o}{e}");
+    assert!(run(&q).1.contains("a  1"));
+    p.write(&[("a.ts", "export function a() { return 2 }\nexport function b() { return 1 }\n")]);
+    p.commit("two");
+    let o = run(&q).1;
+    assert!(o.contains("a  2") && o.contains("b  1"), "{o}");
+    for (setting, flag) in [("auto_index = true\n", None), ("", Some("--auto-index")), ("", Some("--ephemeral"))] {
+        let p = P::new(&[("a.ts", "export function a() {}\n"), ("aperture.toml", setting)]);
+        let o = Command::new(env!("CARGO_BIN_EXE_aperture")).arg("-C").arg(p.root()).args(flag).args(["ask", "find functions f"]).env("XDG_CONFIG_HOME", p.root().join(".aperture/cfg")).stdin(Stdio::null()).output().unwrap();
+        assert!(o.status.success(), "{setting}{flag:?}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+}
+
 /// The index may live outside the project, which then stays as it was. The
 /// setting can change under a running server, and there is still one owner.
 #[test]
 fn the_index_may_be_kept_in_the_cache() {
     let p = P::new(&[("a.ts", "export function a() {}\n"), ("aperture.toml", "[store]\nindex = 'cache'\n")]);
     let cache = tempfile::tempdir().unwrap();
-    let cmd = |args: &[&str]| { let mut c = Command::new(env!("CARGO_BIN_EXE_aperture")); c.arg("-C").arg(p.root()).args(args).env("XDG_CACHE_HOME", cache.path()).env("XDG_CONFIG_HOME", cache.path()).stdin(Stdio::null()); c };
+    let cmd = |args: &[&str]| { let mut c = Command::new(env!("CARGO_BIN_EXE_aperture")); c.arg("-C").arg(p.root()).arg("--auto-index").args(args).env("XDG_CACHE_HOME", cache.path()).env("XDG_CONFIG_HOME", cache.path()).stdin(Stdio::null()); c };
     let run = |args: &[&str]| { let o = cmd(args).output().unwrap(); (o.status.success(), String::from_utf8(o.stdout).unwrap(), String::from_utf8_lossy(&o.stderr).to_string()) };
     let names = || run(&["ask", "find functions f"]).1;
     assert!(names().contains("a.ts"));

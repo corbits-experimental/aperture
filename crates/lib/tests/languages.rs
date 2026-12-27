@@ -46,6 +46,36 @@ fn typescript() {
     assert_eq!(a.select("Shape").unwrap().text, "A shape.");
 }
 
+/// What CommonJS exports, however it is written, is exported, and leads back to
+/// what it is.
+#[test]
+fn commonjs() {
+    let (_d, a) = project(&[
+        ("a.js", "class Cart { add() {} static make() { return new Cart() } }\nfunction inner() {}\nmodule.exports = Cart\n"),
+        ("list.js", "function one() {}\nfunction two() {}\nfunction hidden() {}\nmodule.exports = { one, second: two, go: () => one(), run() { inside() } }\nfunction inside() {}\n"),
+        ("each.js", "exports.load = function () {}\nfunction save() {}\nmodule.exports.save = save\nexports.LIMIT = 5\nfunction no() { exports = {} }\n"),
+        ("anon.js", "module.exports = function () {}\n"),
+        ("named.js", "module.exports = class Shop { open() {} }\n"),
+        ("index.js", "module.exports = { Cart: require('./a'), ...require('./list') }\nif (x) { module.exports.anon = require('./anon') }\n"),
+        ("pass.js", "module.exports = require('./list')\n"),
+        ("main.js", "const Cart = require('./a')\nconst list = require('./list'), { load, save } = require('./each')\nconst anon = require('./anon')\nconst Shop = require('./named')\nconst second = require('./list').second\nfunction main() {\n  new Cart().add()\n  Cart.make()\n  list.one()\n  list.go()\n  load()\n  save()\n  anon()\n  new Shop().open()\n  second()\n}\n"),
+        ("far.js", "const all = require('./index')\nconst { one } = require('./pass')\nfunction far() {\n  new all.Cart()\n  all.one()\n  one()\n  all.anon()\n  far(require('./each').LIMIT)\n}\n"),
+        ("esm.mjs", "import Cart from './a.js'\nimport { load } from './each.js'\nexport function esm() {\n  new Cart()\n  load()\n}\n"),
+        ("app.js", "var app = exports = module.exports = {}\napp.use = function use(f) { this.lazy() }\napp.lazy = () => 1\nfunction Old() {}\nOld.prototype.run = function () { return this.step() }\nOld.prototype.step = function () {}\nfunction later() { app.not = function () {} }\n"),
+        ("uses.js", "const app = require('./app')\nfunction start() { app.use(1) }\n"),
+        ("own.ts", "function shown() {}\nfunction kept() {}\nexport { shown }\n"),
+    ]);
+    let r = |s: &str| refs(&a, s);
+    for (what, at) in [("a.js#Cart", &["main.js:7 CALLS", "far.js:4 CALLS", "esm.mjs:4 CALLS", "main.js:1 REFERENCES import"][..]), ("Cart.add", &["main.js:7 CALLS"]), ("Cart.make", &["main.js:8 CALLS"]), ("list.js#one", &["main.js:9 CALLS", "far.js:5 CALLS", "far.js:6 CALLS"]), ("list.js#go", &["main.js:10 CALLS"]), ("list.js#two", &["main.js:15 CALLS"]), ("list.js#inside", &["list.js:4 CALLS"]),
+        ("each.js#load", &["main.js:11 CALLS", "esm.mjs:5 CALLS"]), ("each.js#save", &["main.js:12 CALLS"]), ("each.js#LIMIT", &["far.js:8 REFERENCES import"]), ("anon.js#exports", &["main.js:13 CALLS", "far.js:7 CALLS"]), ("named.js#Shop", &["main.js:14 CALLS"]), ("Shop.open", &["main.js:14 CALLS"]), ("app.js#use", &["uses.js:2 CALLS"]), ("app.js#lazy", &["app.js:2 CALLS"]), ("app.js#step", &["app.js:5 CALLS"])] {
+        let found = r(what);
+        for w in at { assert!(found.iter().any(|x| x == w), "{w} not in {found:?} of {what}"); }
+    }
+    for (what, exported) in [("a.js#Cart", true), ("a.js#inner", false), ("list.js#one", true), ("list.js#two", true), ("list.js#hidden", false), ("list.js#go", true), ("list.js#run", true), ("each.js#load", true), ("each.js#save", true), ("each.js#LIMIT", true), ("each.js#no", false), ("anon.js#exports", true), ("named.js#Shop", true), ("app.js#use", true), ("app.js#run", false), ("own.ts#shown", true), ("own.ts#kept", false)] {
+        assert_eq!(a.select(what).unwrap().exported, exported, "{what}");
+    }
+}
+
 #[test]
 fn rust() {
     let (_d, a) = project(&[

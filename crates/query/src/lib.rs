@@ -19,8 +19,10 @@ pub mod sets;
 pub mod plan;
 pub mod project_rules;
 pub mod relation;
+pub mod repair;
 pub mod rules;
 pub mod syntax;
+pub mod topics;
 pub mod vocabulary;
 pub mod words;
 
@@ -31,4 +33,4 @@ pub use relation::{Database, Relation, Val};
 pub use sets::Found;
 
 /// What `[limits]` can set here.
-pub const LIMITS: &[&aperture_model::Limit] = &[&fast::ROWS, &syntax::DEEP, &ask::SECONDS];
+pub const LIMITS: &[&aperture_model::Limit] = &[&fast::ROWS, &syntax::DEEP, &ask::SECONDS, &ask::WHY, &ask::GUESSED];

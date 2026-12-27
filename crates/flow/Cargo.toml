@@ -3,6 +3,9 @@ name = "aperture-flow"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). What can run after what, and where values can go, inside each function of a file"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-model.workspace = true
@@ -11,9 +14,9 @@ rustc-hash.workspace = true
 tree-sitter.workspace = true
 
 [dev-dependencies]
-aperture-lang-typescript.workspace = true
-aperture-lang-rust.workspace = true
-aperture-lang-python.workspace = true
-aperture-lang-go.workspace = true
-aperture-testkit.workspace = true
+aperture-lang-typescript = { path = "../lang/typescript" }
+aperture-lang-rust = { path = "../lang/rust" }
+aperture-lang-python = { path = "../lang/python" }
+aperture-lang-go = { path = "../lang/go" }
+aperture-testkit = { path = "../testkit" }
 rayon.workspace = true

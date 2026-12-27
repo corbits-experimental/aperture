@@ -7,8 +7,8 @@
 //! # Ok::<(), aperture_lib::model::Error>(())
 //! ```
 
-#[cfg(feature = "ladybug")]
 mod beside;
+#[cfg(feature = "ladybug")]
 mod cypher;
 pub mod fronts;
 

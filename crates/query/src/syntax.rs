@@ -50,7 +50,8 @@ pub enum CondX {
 #[derive(Clone, Debug, PartialEq)]
 pub struct E { pub at: At, pub x: ExprX }
 #[derive(Clone, Debug, PartialEq)]
-pub enum ExprX { Number(i64), Text(String), Prop { of: S, word: String, rev: Option<String> }, Count(Option<S>), Sum(Box<E>), Max(Box<E>), Set(S), Route }
+pub enum ExprX { Number(i64), Text(String), Prop { of: S, word: String, rev: Option<String> }, Count(Option<S>), Sum(Box<E>), Max(Box<E>), Set(S), Route, /// A property and so much more, on the right of a comparison.
+    Plus(Box<E>, i64) }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Query {
@@ -80,9 +81,9 @@ impl Problem {
 type P<T> = Result<T, Problem>;
 
 #[derive(Clone, Debug, PartialEq)]
-enum T { Word(String), Number(i64), Date(String), Text(String), Code(String), Hole(String), Sign(&'static str), End }
+pub(crate) enum T { Word(String), Number(i64), Date(String), Text(String), Code(String), Hole(String), Sign(&'static str), End }
 /// Tokens, mistakes, and signs that have another form here.
-fn lex(src: &str) -> (Vec<(T, At)>, Vec<Problem>, Vec<Problem>) {
+pub(crate) fn lex(src: &str) -> (Vec<(T, At)>, Vec<Problem>, Vec<Problem>) {
     let (mut out, mut bad, mut old) = (vec![], vec![], vec![]);
     let b = src.as_bytes();
     let mut i = 0;
@@ -103,7 +104,23 @@ fn lex(src: &str) -> (Vec<(T, At)>, Vec<Problem>, Vec<Problem>) {
                 if k == n { break Some(at + p); }
                 at += p + k;
             };
-            match end { Some(e) if src[from + n..e].trim().is_empty() => { i = e + n; bad.push(wrong(At { from, to: i }, "there is no code here")); continue } Some(e) => { i = e + n; T::Code(src[from + n..e].trim().into()) } None => { bad.push(wrong(At { from, to: from + n }, format!("the code that starts here never ends; close it with {fence}"))); break } }
+            match end { Some(e) if src[from + n..e].trim().is_empty() => { i = e + n; bad.push(wrong(At { from, to: i }, "there is no code here")); continue } Some(e) => {
+                i = e + n;
+                let code = src[from + n..e].trim();
+                // What people write for "whatever arguments", and for "whatever is in it".
+                let ours = code.replace("(...)", "($$$)").replace("($$)", "($$$)");
+                let ours = ours.strip_suffix(".*").unwrap_or(&ours);
+                if ours != code { old.push(wrong(At { from, to: i }, if code.ends_with(".*") { "leave out `.*`: what is read from it is included" } else { "any arguments are `$$$`" })); }
+                T::Code(ours.into())
+            } None if src[from + n..].trim().is_empty() && from > 0 => { old.push(wrong(At { from, to: from + n }, "a backtick too many: no code starts here")); break }
+            // "`x.close()``", as at the end of an example in a text.
+            None if src.trim_end().ends_with("``") && !src[from + n..].trim_end().trim_end_matches('`').contains('`') => {
+                old.push(wrong(At { from, to: src.trim_end().len() }, format!("the code ends with {fence}, as it starts")));
+                i = src.len();
+                T::Code(src[from + n..].trim_end().trim_end_matches('`').trim().into())
+            }
+            None => { bad.push(wrong(At { from, to: from + n }, format!("the code that starts here never ends; close it with {fence}"))); break }
+            }
         } else if c == '"' || c == '\'' {
             let (mut s, mut at, mut done) = (String::new(), i + 1, false);
             while let Some(x) = src[at..].chars().next() {
@@ -132,7 +149,7 @@ fn lex(src: &str) -> (Vec<(T, At)>, Vec<Problem>, Vec<Problem>) {
 
 const CLAUSES: &[&str] = &["define", "find", "where", "group", "having", "sort", "order", "limit", "show", "at", "new", "gone"];
 /// Words of the grammar, which cannot be names.
-const GRAMMAR: &[&str] = &["define", "find", "where", "group", "having", "sort", "order", "limit", "show", "at", "new", "gone", "and", "or", "except", "not", "of", "in", "inside", "has", "some", "no", "every", "all", "count", "sum", "max", "like", "since", "by", "it", "is", "from", "to", "through", "avoiding", "path", "paths", "that", "which", "with", "contains", "asc", "desc", "up", "down", "nothing"];
+pub(crate) const GRAMMAR: &[&str] = &["define", "find", "where", "group", "having", "sort", "order", "limit", "show", "at", "new", "gone", "and", "or", "except", "not", "of", "in", "inside", "has", "some", "no", "every", "all", "count", "sum", "max", "like", "since", "by", "it", "is", "from", "to", "through", "avoiding", "path", "paths", "that", "which", "with", "contains", "asc", "desc", "up", "down", "nothing"];
 const FOREIGN: &[&str] = &["select", "return", "match", "list", "get"];
 /// Deeper nesting than anyone writes; stops the machine's stack from ending.
 pub(crate) const DEEP: Limit = Limit::new("query_nesting", 60, "Levels of ( ), `not` and sets within sets in a query.").within(1, 200);
@@ -257,6 +274,12 @@ impl Parser<'_> {
     fn me(&mut self, at: At) -> P<S> {
         let here = self.scope.iter().rev().find(|s| !s.is_empty()).cloned().unwrap_or_default();
         match &here[..] {
+            // What a path ends at can have a name, and few think of giving it one.
+            [] if self.src[..at.from].contains(" path from ") => {
+                let before = self.src[..at.from].trim_end();
+                let before = before.strip_suffix("where").unwrap_or(before).trim_end();
+                Err(wrong(at, "name what the path ends at, and speak of it by that name").or(format!("{before} x where x.function {}", match self.text(at) { "changed" | "added" => self.rest(), _ => "…" })))
+            }
             [] => Err(wrong(at, "say of what").or("find functions f where f.lines > 50")),
             [x] => Ok(word(at, x)),
             more => Err(wrong(at, format!("a row has several things; say which this is about: {}", more.join(" or "))).or(format!("{}{}{}", more[0], if self.w.prop(self.text(at)).is_some() { "." } else { " " }, self.text(at)))),
@@ -387,6 +410,8 @@ impl Parser<'_> {
             }
             _ if self.starts_clause() || self.is("define") => Ok(()),
             T::Word(x) if matches!(x.as_str(), "and" | "or" | "except") => Err(wrong(self.here(), format!("`{x}` cannot follow here"))),
+            // `c in functions f where …`
+            T::Word(n) if !GRAMMAR.contains(&n.as_str()) && self.w.kind(self.text(self.last())).is_some() => { let e = wrong(self.here(), "a set with a condition stands in ( )"); Err(e.or(format!("({} {n} where …)", self.text(self.last())))) }
             _ => Err(self.expected("the next clause")),
         }
     }
@@ -558,6 +583,7 @@ impl Parser<'_> {
         let at = from.to(self.last());
         if self.text(at).split_whitespace().ne([along.word(), "path"]) { self.old(at, format!("the words are `{} path`", along.word())); }
         let a = if self.eat("from") { self.place()? } else if self.is("to") { self.mine(at)? } else { return Err(self.expected("`from`, and where the path starts")) };
+        if self.peek() == &T::Sign(".") { return Err(wrong(self.here(), "a path starts at a thing, and not at something said of it; the beginning of its function is `entry`").or(format!("{} path from entry to …", along.word()))); }
         if !self.eat("to") { return Err(self.expected("`to`, and where the path ends")); }
         Ok((along, a, self.place()?))
     }
@@ -582,6 +608,8 @@ impl Parser<'_> {
                 let mut s = self.narrowed()?;
                 if !self.sign(")") {
                     if matches!(self.peek(), T::Word(w) if w == "and" || w == "or") { return Err(wrong(self.here(), "this cannot be joined here; put the part before it in ( )")); }
+                    // `(functions g where not g.is_test calls f)`
+                    if self.w.verb(&self.words()).is_some() { let set = &self.src[from.from..self.last().to]; return Err(wrong(self.here(), "the ( ) of a set end before the verb").or(format!("{set}) {} …", self.text(self.here())))); }
                     return Err(self.expected("`)`"));
                 }
                 let whole = from.to(self.last());
@@ -614,7 +642,7 @@ impl Parser<'_> {
                 return self.primary();
             }
             T::Word(w) if w == "it" => {
-                if self.scope.len() > 2 || self.scope.len() > 1 && !self.scope[0].is_empty() { return Err(wrong(from, "inside ( ) `it` could mean the inner or the outer thing; use their names").or("find functions f where count(functions g where g calls f and g.lines > f.lines) > 0")); }
+                if self.scope.len() > 2 || self.scope.len() > 1 && !self.scope[0].is_empty() { return Err(wrong(from, "inside ( ) `it` could mean the inner or the outer thing; use their names, as in `count(functions g where g calls f and g.lines > f.lines) > 0`")); }
                 self.next();
                 let s = self.mine(from)?;
                 return self.dots(s);
@@ -638,8 +666,10 @@ impl Parser<'_> {
                         if let Some(was) = self.noun(&w) { self.next(); let of = self.me(from)?; return self.related(from, &w, was, false, of); }
                         if GRAMMAR.contains(&w.as_str()) { return Err(self.expected("a set, such as `functions`")); }
                         if matches!(w.as_str(), "code" | "statements" | "expressions") { return Err(wrong(from, "code is written as an example, in backticks").or("find `JSON.parse($$$)` x")); }
+                        if w == "now" { return Err(wrong(from, "a time that is so long ago is text").or("\"90 days ago\"")); }
+                        if matches!(self.after(1), T::Sign(".")) && matches!(self.after(2), T::Word(p) if p == "parameters") { return Err(wrong(from, format!("nothing is called `{w}` here; say which parameters")).or("(parameters p where p.function.exported)")); }
                         let e = wrong(from, format!("nothing is called `{w}`"));
-                        return Err(match nearest(&w, self.w.kinds.iter().flat_map(|k| k.word.split('|')).chain(self.names.iter().map(String::as_str))) { Some(n) => e.or(n), None => e.or(format!("\"{w}\" for a symbol or file of this name")) });
+                        return Err(match nearest(&w, self.w.kinds.iter().flat_map(|k| k.word.split('|')).chain(self.names.iter().map(String::as_str))) { Some(n) => e.or(self.w.right(n)), None => { let mut all: Vec<&str> = vec![]; for k in &self.w.kinds { let k = proper(k.word); if !all.contains(&k) { all.push(k); } } wrong(from, format!("nothing is called `{w}`; there are {}", all.join(", "))).or(format!("\"{w}\" for a symbol or file of this name")) } });
                     }
                 }
             }
@@ -783,8 +813,13 @@ impl Parser<'_> {
         let at = self.here();
         if matches!(self.after(1), T::Sign(".")) && self.w.kind(w).is_none() { return wrong(at, format!("nothing is called `{w}` here; name it where you say what it is")).or(format!("(functions {w} where {w}.… )").replace(" )", ")")); }
         if let Some((_, why)) = self.w.later.iter().find(|l| l.0 == w) { return wrong(at, format!("`{w}` is not available yet: {why}")); }
+        if w == "exists" { return wrong(at, "that there is one is said with a verb, or with a count").or("(functions g where …) calls f   or   count(functions g where …) > 0"); }
         let e = wrong(at, format!("nothing can be said with `{w}` here"));
-        match nearest(w, self.w.props.iter().flat_map(|p| p.word.split('|')).chain(self.w.verbs.iter().flat_map(|p| p.word.split('|')))) { Some(n) => e.or(n), None => e }
+        match nearest(w, self.w.props.iter().flat_map(|p| p.word.split('|')).chain(self.w.verbs.iter().flat_map(|p| p.word.split('|')))) {
+            Some(n) => e.or(self.w.right(n)),
+            // Whoever made a word up needs to see which there are.
+            None => { let mut all: Vec<&str> = self.w.props.iter().map(|p| proper(p.word)).chain(self.w.verbs.iter().map(|v| proper(v.word))).collect(); all.sort_unstable(); all.dedup(); wrong(at, format!("nothing can be said with `{w}` here; there are {}", all.join(", "))) }
+        }
     }
     /// `f.complexity at main`. On a line of its own, `at main` is a clause.
     fn then(&mut self) -> P<Option<String>> { if self.is("at") && !self.first_on_line() && !matches!(self.after(1), T::Hole(_)) { self.next(); Ok(Some(self.rev()?)) } else { Ok(None) } }
@@ -877,7 +912,7 @@ impl Parser<'_> {
         let Some(p) = self.w.prop(&w) else {
             if let Some((_, why)) = self.w.later.iter().find(|l| l.0 == w) { return Err(wrong(at, format!("`{w}` is not available yet: {why}"))); }
             let e = wrong(at, format!("there is no property `{w}`"));
-            return Err(match nearest(&w, self.w.props.iter().flat_map(|p| p.word.split('|'))) { Some(n) => e.or(n), None => e });
+            return Err(match nearest(&w, self.w.props.iter().flat_map(|p| p.word.split('|'))) { Some(n) => e.or(self.w.right(n)), None => e });
         };
         self.next();
         self.better(at, p);
@@ -907,6 +942,7 @@ impl Parser<'_> {
                 return Ok(if v.len() == 1 { v.pop().unwrap() } else { C { at: all, x: CondX::Or(v) } });
             }
         }
+        if matches!(self.peek(), T::Sign("-" | "+")) { return self.compared(from, e).map(|_| unreachable!("a difference is always refused")); }
         let ExprX::Prop { of, word, rev: None } = e.x else { return Err(self.expected("a comparison")) };
         // `f.file changed since main` speaks of a file, not of its name.
         if self.predicate_follows() && let Some(was) = self.noun(&word) { let s = if self.w.around(&word) { S { at: e.at, x: SetX::Around(of.into(), word) } } else { self.related(e.at, &word, was, false, of)? }; return self.said(from, s); }
@@ -931,6 +967,24 @@ impl Parser<'_> {
             let c = C { at: end(self), x: CondX::Like(a, s) };
             return Ok(if not { denied(c.at, c) } else { c });
         }
+        // `f.lines - f.lines at "main" >= 25`: what is added stands on the right.
+        if matches!(self.peek(), T::Sign("-" | "+")) && matches!(a.x, ExprX::Prop { .. }) {
+            let minus = self.here();
+            if let Some((n, _)) = self.offset() {
+                let p = wrong(minus, "what is added stands on the right side of the comparison");
+                let op = self.peek().clone();
+                self.next();
+                let op = match op { T::Sign("=") => Op::Eq, T::Sign("!=") => Op::Ne, T::Sign("<") => Op::Lt, T::Sign("<=") => Op::Le, T::Sign(">") => Op::Gt, T::Sign(">=") => Op::Ge, _ => return Err(p) };
+                let b = self.expr()?;
+                return Err(match b.x { ExprX::Number(m) => p.or(format!("{} {} {}", expr(&a), op.sign(), m - n)), ExprX::Prop { .. } => p.or(format!("{} {} {}", expr(&b), op.turned().sign(), expr(&E { at, x: ExprX::Plus(a.into(), n) }))), _ => p });
+            }
+            self.next();
+            let from = self.expr()?;
+            let op = self.peek().clone();
+            let p = wrong(minus, "a difference is not a value here: add to the other side of the comparison");
+            self.next();
+            return Err(match (op, self.peek()) { (T::Sign(o @ ("=" | "!=" | "<" | "<=" | ">" | ">=")), T::Number(n)) if matches!(from.x, ExprX::Prop { .. }) => p.or(format!("{} {o} {} + {n}", expr(&a), expr(&from))), _ => p });
+        }
         let op = match self.peek() { T::Sign("=") => Op::Eq, T::Sign("!=") => Op::Ne, T::Sign("<") => Op::Lt, T::Sign("<=") => Op::Le, T::Sign(">") => Op::Gt, T::Sign(">=") => Op::Ge, _ => return Err(self.expected("a comparison such as `>= 10`")) };
         self.next();
         // `f.exported = true` is `f.exported`.
@@ -940,7 +994,8 @@ impl Parser<'_> {
             let c = C { at: end(self), x: CondX::Flag(of.clone(), word.clone()) };
             return Ok(if (w == "true") == (op == Op::Eq) { c } else { denied(c.at, c) });
         }
-        let b = self.expr()?;
+        let mut b = self.expr()?;
+        if matches!(b.x, ExprX::Prop { .. }) && let Some((n, _)) = self.offset() { b = E { at: b.at.to(self.last()), x: ExprX::Plus(b.into(), n) }; }
         // `x.function = f`: the same thing, not only one of the same name.
         if let (ExprX::Prop { of, word, rev: None }, ExprX::Set(s), Op::Eq | Op::Ne) = (&a.x, &b.x, op) && self.w.around(word) {
             let c = C { at: end(self), x: CondX::Is(S { at: a.at, x: SetX::Around(of.clone().into(), word.clone()) }, How::Same, s.clone()) };
@@ -951,6 +1006,13 @@ impl Parser<'_> {
         if value(&a) && value(&b) { return Err(wrong(end(self), "this compares two values, not anything that was found")); }
         if value(&a) { self.old(a.at, "a value comes second"); return Ok(C { at: end(self), x: CondX::Compare(b, op.turned(), a) }); }
         Ok(C { at: end(self), x: CondX::Compare(a, op, b) })
+    }
+    /// `+ 25` or `- 25`
+    fn offset(&mut self) -> Option<(i64, At)> {
+        let less = match self.peek() { T::Sign("+") => false, T::Sign("-") => true, _ => return None };
+        let T::Number(n) = *self.after(1) else { return None };
+        self.next(); self.next();
+        Some((if less { -n } else { n }, self.last()))
     }
     fn expr(&mut self) -> P<E> { if self.is("sum") || self.is("max") { self.deeper(Self::expr_) } else { self.expr_() } }
     fn expr_(&mut self) -> P<E> {
@@ -1077,6 +1139,7 @@ fn expr(e: &E) -> String {
         ExprX::Prop { of, word, rev: r } => format!("{}{word}{}", format!("{}.", subject(of)), r.as_ref().map_or(String::new(), |r| format!(" at {}", rev(r)))),
         ExprX::Count(None) => "count".into(), ExprX::Count(Some(s)) => format!("count({})", narrowed(s)),
         ExprX::Sum(e) => format!("sum({})", expr(e)), ExprX::Max(e) => format!("max({})", expr(e)), ExprX::Set(s) => set(s, true),
+        ExprX::Plus(e, n) => format!("{} {} {}", expr(e), if *n < 0 { '-' } else { '+' }, n.unsigned_abs()),
     }
 }
 /// Every hole that has a name, and the code it is in.

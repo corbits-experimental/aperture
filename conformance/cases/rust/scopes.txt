@@ -1,0 +1,111 @@
+@ inline_module_reexports_outside modules.reexport
+=== src/lib.rs
+mod sys { pub use std::collections::HashMap; pub fn own() {} }
+use sys::{HashMap, own};
+fn new() {}
+pub fn go() -> HashMap<u32, u32> { own(); new(); HashMap::new() }
+@ inline_module_glob_outside modules.reexport_all
+=== src/lib.rs
+mod sys { pub use std::collections::*; }
+use sys::*;
+pub fn go() -> HashMap<u32, u32> { HashMap::new() }
+@ inline_module_named_like_outside modules.external
+=== src/lib.rs
+pub struct Duration;
+mod time { pub use std::time::Duration; }
+use time::Duration as D;
+pub fn go() -> D { D::from_secs(1) }
+@ inline_module_two_ways modules.conditional
+=== src/lib.rs
+#[cfg(special)]
+mod imp { pub fn run() {} }
+#[cfg(not(special))]
+mod imp { pub fn run() {} }
+use imp::run;
+pub fn go() { run(); }
+@ inline_module_in_function modules.block
+=== src/lib.rs
+pub mod kind { pub struct A; }
+pub fn go() -> kind::A {
+    mod kind { pub struct A; }
+    use kind::A;
+    let _ = A;
+    crate::kind::A
+}
+@ import_in_body_and_signature modules.block
+=== src/lib.rs
+pub mod a { pub struct Cup; }
+pub struct Cup;
+pub fn go(x: Cup) -> Cup { use a::Cup; let _y: Cup = Cup; x }
+@ inline_module_implements modules.external
+=== src/lib.rs
+mod imp { pub use std::cell::Cell; impl super::Cup { pub fn get(&self) {} } }
+use imp::Cell;
+pub struct Cup;
+pub fn go(c: Cell<u32>) -> u32 { c.get() }
+@ same_method_outside names.unrelated
+=== src/lib.rs
+mod imp { pub use std::sync::Mutex; pub struct Guard; impl Guard { pub fn lock(&self) {} pub fn into_inner(&self) {} } }
+use imp::Mutex;
+pub fn go(m: Mutex<u32>) { let _ = m.lock(); let _ = m.into_inner(); }
+@ glob_not_private_import modules.glob
+=== src/lib.rs
+mod err { pub struct Option; impl Option { pub fn is_some(&self) {} } }
+mod imp { use crate::err::Option; pub fn own(o: Option) { o.is_some(); } }
+use imp::*;
+pub fn go(x: Option<u32>) -> bool { let _ = own; x.is_some() }
+@ glob_not_private_item modules.glob
+=== src/lib.rs
+mod imp { struct Option; impl Option { fn is_some(&self) {} } pub fn own() { Option.is_some(); } }
+use imp::*;
+pub fn go(x: Option<u32>) -> bool { own(); x.is_some() }
+@ glob_not_private_import_of_file modules.glob
+=== src/lib.rs
+mod err;
+mod imp;
+use imp::*;
+pub fn go(x: Option<u32>) -> bool { let _ = own; x.is_some() }
+=== src/err.rs
+pub struct Option;
+impl Option { pub fn is_some(&self) {} }
+=== src/imp.rs
+use crate::err::Option;
+pub fn own(o: Option) { o.is_some(); }
+@ glob_of_parent_private modules.glob
+=== src/lib.rs
+mod err { pub struct Cup; }
+use err::Cup;
+struct Own;
+mod tests { use super::*; pub fn go() { let _ = Cup; let _ = Own; } }
+@ stand_in_for_dependency modules.conditional
+=== lib/Cargo.toml
+[package]
+name = "CASE-lib"
+version = "0.1.0"
+edition = "2024"
+=== lib/src/lib.rs
+pub use std::time::Duration;
+=== Cargo.toml
+[package]
+name = "CASE"
+version = "0.1.0"
+edition = "2024"
+[dependencies]
+fast = { path = "lib", package = "CASE-lib" }
+=== src/lib.rs
+#[cfg(not(special))]
+mod fast { pub struct Duration; impl Duration { pub fn as_secs(&self) -> u64 { 0 } } }
+use fast::Duration;
+pub fn go(d: Duration) -> u64 { d.as_secs() }
+@ imported_from_two_places modules.conditional
+=== src/lib.rs
+mod time;
+use time::Duration;
+pub fn go(d: Duration) -> u64 { d.as_secs() }
+=== src/time.rs
+#[cfg(special)]
+pub use std::time::Duration;
+#[cfg(not(special))]
+pub use imp::{Duration, own};
+#[cfg(not(special))]
+mod imp { pub struct Duration; impl Duration { pub fn as_secs(&self) -> u64 { own(); 0 } } pub fn own() {} }

@@ -17,7 +17,7 @@ fn common(m: Manifest) -> Manifest {
 pub struct Dependencies;
 impl Analysis for Dependencies {
     fn manifest(&self) -> Manifest {
-        common(Manifest::new("dependencies", "How do directories depend on each other, and on which packages?").group("structure").words("imports,matrix,DSM,packages"))
+        common(Manifest::new("dependencies", "How do directories depend on each other, and on which packages?").group("structure").words("imports,matrix,DSM,packages,third party,external"))
             .param("view", "graph, matrix or packages", "graph").param("external", "include packages in the graph", false).param("limit", "most connected groups to keep", 60u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
@@ -58,7 +58,7 @@ impl Analysis for Dependencies {
 
 pub struct Coupling;
 impl Analysis for Coupling {
-    fn manifest(&self) -> Manifest { common(Manifest::new("coupling", "Which modules are most depended on, and which are most fragile?").group("structure").words("afferent,efferent,instability,fan-in,fan-out")).param("limit", "rows", 40u64) }
+    fn manifest(&self) -> Manifest { common(Manifest::new("coupling", "Which modules are most depended on, and which are most fragile?").group("structure").words("afferent,efferent,instability,fan-in,fan-out,relied on,leaned on")).param("limit", "rows", 40u64) }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let l = links(cx, chosen(&cx.params, cx.params.str("path"), cx.params.usize("depth")))?;
         let mut n = vec![(0u64, 0u64); l.nodes.len()];

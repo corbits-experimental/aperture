@@ -56,7 +56,7 @@ impl<'a> Written<'a> {
                     let (from, code) = (b.start_byte() + 1, self.src.get(b.start_byte() + 1..b.end_byte().checked_sub(1)?)?);
                     return self.files.opaque(self.path)?.1.iter().find_map(|(a, z)| {
                         let text = format!("{a}{code}{z}");
-                        let tree = self.files.parse(self.path, &text).filter(|t| !t.root_node().has_error())?;
+                        let tree = self.files.parse(self.path, &text).filter(aperture_module_api::is_whole)?;
                         // As far as the file is behind this text.
                         let by = from as i64 - a.len() as i64;
                         let inner = Written { files: self.files, path: self.path, src: &text, v: self.v, tree };

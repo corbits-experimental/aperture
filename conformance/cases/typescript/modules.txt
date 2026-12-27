@@ -1,0 +1,512 @@
+@ import_named modules.named
+=== a.ts
+export function greet() {}
+export const size = 1;
+=== main.ts
+import { greet, size } from "./a";
+greet();
+size;
+@ import_default modules.default
+=== a.ts
+export default function greet() {}
+=== main.ts
+import hello from "./a";
+hello();
+@ import_default_class modules.default
+=== a.ts
+export default class Box { open() {} }
+=== main.ts
+import Crate from "./a";
+new Crate().open();
+@ import_default_expression modules.default
+=== a.ts
+const box = { open() {} };
+export default box;
+=== main.ts
+import crate from "./a";
+crate.open();
+@ import_default_anonymous modules.default
+=== a.ts
+export default () => 1;
+=== main.ts
+import make from "./a";
+make();
+@ import_default_and_named modules.default
+=== a.ts
+export default function whole() {}
+export function part() {}
+=== main.ts
+import whole, { part } from "./a";
+whole();
+part();
+@ import_default_as modules.default
+=== a.ts
+function late() {}
+export { late as default };
+=== main.ts
+import { default as soon } from "./a";
+soon();
+@ import_namespace modules.namespace
+=== a.ts
+export function greet() {}
+=== main.ts
+import * as a from "./a";
+a.greet();
+@ import_namespace_passed modules.namespace
+=== a.ts
+export function greet() {}
+=== main.ts
+import * as a from "./a";
+const b = a;
+b.greet();
+@ import_renamed modules.rename
+=== a.ts
+export function greet() {}
+=== b.ts
+export function hello() {}
+=== main.ts
+import { greet as hello } from "./a";
+hello();
+@ export_renamed modules.rename
+=== a.ts
+function inner() {}
+export { inner as outer };
+=== main.ts
+import { outer } from "./a";
+outer();
+@ reexport_named modules.reexport
+=== a.ts
+export function greet() {}
+=== b.ts
+export { greet } from "./a";
+=== main.ts
+import { greet } from "./b";
+greet();
+@ reexport_renamed modules.reexport
+=== a.ts
+export function greet() {}
+export function other() {}
+=== b.ts
+export { greet as other } from "./a";
+=== main.ts
+import { other } from "./b";
+other();
+@ reexport_imported modules.reexport
+=== a.ts
+export function greet() {}
+=== b.ts
+import { greet } from "./a";
+export { greet };
+=== main.ts
+import { greet } from "./b";
+greet();
+@ reexport_all modules.reexport_all
+=== a.ts
+export function greet() {}
+=== b.ts
+export * from "./a";
+=== main.ts
+import { greet } from "./b";
+greet();
+@ reexport_all_chain modules.reexport_all
+=== a.ts
+export function greet() {}
+=== b.ts
+export * from "./a";
+=== c.ts
+export * from "./b";
+=== d.ts
+export * from "./c";
+=== main.ts
+import { greet } from "./d";
+greet();
+@ reexport_all_own_wins modules.reexport_all
+=== a.ts
+export function greet() {}
+=== b.ts
+export * from "./a";
+export function greet() {}
+=== main.ts
+import { greet } from "./b";
+greet();
+@ reexport_all_not_default modules.reexport_all
+=== a.ts
+export default function greet() {}
+export function named() {}
+=== b.ts
+export * from "./a";
+export default function other() {}
+=== main.ts
+import what, { named } from "./b";
+what();
+named();
+@ reexport_as_namespace modules.reexport_all
+=== a.ts
+export function greet() {}
+=== b.ts
+export * as tools from "./a";
+=== main.ts
+import { tools } from "./b";
+tools.greet();
+@ reexport_cycle modules.cycle
+=== a.ts
+export * from "./b";
+export function one() {}
+=== b.ts
+export * from "./a";
+export function two() {}
+=== main.ts
+import { one, two } from "./b";
+one();
+two();
+@ import_cycle modules.cycle
+=== a.ts
+import { odd } from "./b";
+export function even(n: number): boolean { return n === 0 || odd(n - 1); }
+=== b.ts
+import { even } from "./a";
+export function odd(n: number): boolean { return n !== 0 && even(n - 1); }
+@ import_side_effect modules.side_effect
+=== a.ts
+console.log(1);
+export {};
+=== main.ts
+import "./a";
+@ import_dynamic modules.dynamic
+=== a.ts
+export function greet() {}
+=== main.ts
+export async function run() {
+  const a = await import("./a");
+  a.greet();
+}
+@ import_dynamic_destructured modules.dynamic
+=== a.ts
+export function greet() {}
+=== main.ts
+export async function run() {
+  const { greet } = await import("./a");
+  greet();
+}
+@ import_dynamic_then modules.dynamic
+=== a.ts
+export function greet() {}
+=== main.ts
+import("./a").then((a) => a.greet());
+@ import_type modules.type_only
+=== a.ts
+export type Row = { id: number };
+export interface Cell { x: number }
+=== main.ts
+import type { Row } from "./a";
+import { type Cell } from "./a";
+export const r: Row | null = null;
+export const c: Cell | null = null;
+@ import_type_inline modules.type_only
+=== a.ts
+export type Row = { id: number };
+=== main.ts
+export let r: import("./a").Row;
+@ import_js_extension modules.extension
+=== a.ts
+export function greet() {}
+=== main.ts
+import { greet } from "./a.js";
+greet();
+@ import_ts_extension modules.extension
+=== a.ts
+export function greet() {}
+=== main.ts
+import { greet } from "./a.ts";
+greet();
+@ import_ts_before_js modules.extension
+=== a.ts
+export function greet() {}
+=== a.js
+export function greet() {}
+=== main.ts
+import { greet } from "./a";
+greet();
+@ import_dotted_name modules.extension
+=== a.config.ts
+export const mode = 1;
+=== main.ts
+import { mode } from "./a.config";
+mode;
+@ import_index modules.index
+=== lib/index.ts
+export function greet() {}
+=== main.ts
+import { greet } from "./lib";
+greet();
+@ import_file_before_index modules.index
+=== lib/index.ts
+export function greet() {}
+=== lib.ts
+export function greet() {}
+=== main.ts
+import { greet } from "./lib";
+greet();
+@ import_parent_index modules.index
+=== index.ts
+export function greet() {}
+=== deep/main.ts
+import { greet } from "..";
+greet();
+@ commonjs_exports modules.commonjs
+=== a.js
+exports.greet = function () {};
+=== main.js
+const a = require("./a");
+a.greet();
+@ commonjs_destructured modules.commonjs
+=== a.js
+function greet() {}
+module.exports = { greet };
+=== main.js
+const { greet } = require("./a");
+greet();
+@ commonjs_whole modules.commonjs
+=== a.js
+module.exports = function greet() {};
+=== main.js
+const hello = require("./a");
+hello();
+@ commonjs_whole_anonymous modules.commonjs
+=== a.js
+module.exports = function () {};
+=== main.js
+const hello = require("./a");
+function main() { hello(); }
+@ commonjs_member modules.commonjs
+=== a.js
+module.exports.greet = function () {};
+=== main.js
+const greet = require("./a").greet;
+greet();
+@ commonjs_import_equals modules.commonjs
+=== tsconfig.json
+{ "compilerOptions": { "module": "commonjs", "moduleResolution": "node10", "allowImportingTsExtensions": false } }
+=== a.ts
+function greet() {}
+export = greet;
+=== main.ts
+import hello = require("./a");
+hello();
+@ alias_star modules.alias
+=== tsconfig.json
+{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }
+=== src/a.ts
+export function greet() {}
+=== src/deep/main.ts
+import { greet } from "@/a";
+greet();
+@ alias_exact modules.alias
+=== tsconfig.json
+{ "compilerOptions": { "paths": { "tools": ["./src/tools/entry.ts"] } } }
+=== src/tools/entry.ts
+export function greet() {}
+=== src/main.ts
+import { greet } from "tools";
+greet();
+@ alias_second_place modules.alias
+=== tsconfig.json
+{ "compilerOptions": { "paths": { "~/*": ["./gen/*", "./src/*"] } } }
+=== src/a.ts
+export function greet() {}
+=== gen/b.ts
+export function made() {}
+=== src/main.ts
+import { greet } from "~/a";
+import { made } from "~/b";
+greet();
+made();
+@ alias_longest_wins modules.alias
+=== tsconfig.json
+{ "compilerOptions": { "paths": { "@/*": ["./src/*"], "@/ui/*": ["./kit/*"] } } }
+=== src/ui/a.ts
+export function greet() {}
+=== kit/a.ts
+export function greet() {}
+=== src/main.ts
+import { greet } from "@/ui/a";
+greet();
+@ alias_base_url modules.alias
+=== tsconfig.json
+{ "compilerOptions": { "baseUrl": "./src" } }
+=== src/lib/a.ts
+export function greet() {}
+=== src/deep/main.ts
+import { greet } from "lib/a";
+greet();
+@ alias_extends modules.alias
+=== base.json
+{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }
+=== tsconfig.json
+{ "extends": "./base.json" }
+=== src/a.ts
+export function greet() {}
+=== src/main.ts
+import { greet } from "@/a";
+greet();
+@ workspace_package modules.workspace
+=== package.json
+{ "name": "CASE", "private": true, "workspaces": ["packages/*"] }
+=== packages/ui/package.json
+{ "name": "@CASE/ui", "main": "./src/index.ts" }
+=== packages/ui/src/index.ts
+export function button() {}
+=== packages/app/package.json
+{ "name": "@CASE/app", "dependencies": { "@CASE/ui": "*" } }
+=== packages/app/main.ts
+import { button } from "@CASE/ui";
+button();
+@ workspace_deep_file modules.workspace
+=== package.json
+{ "name": "CASE", "private": true, "workspaces": ["packages/*"] }
+=== packages/ui/package.json
+{ "name": "@CASE/ui" }
+=== packages/ui/src/button.ts
+export function button() {}
+=== packages/app/package.json
+{ "name": "@CASE/app" }
+=== packages/app/main.ts
+import { button } from "@CASE/ui/src/button";
+button();
+@ package_exports modules.package_exports
+=== package.json
+{ "name": "CASE", "private": true, "workspaces": ["packages/*"] }
+=== packages/ui/package.json
+{ "name": "@CASE/ui", "exports": { ".": "./src/index.ts", "./button": "./src/parts/button.ts", "./icons/*": "./src/icons/*.ts" } }
+=== packages/ui/src/index.ts
+export function whole() {}
+=== packages/ui/src/parts/button.ts
+export function button() {}
+=== packages/ui/src/icons/star.ts
+export function star() {}
+=== packages/app/package.json
+{ "name": "@CASE/app" }
+=== packages/app/main.ts
+import { whole } from "@CASE/ui";
+import { button } from "@CASE/ui/button";
+import { star } from "@CASE/ui/icons/star";
+whole();
+button();
+star();
+@ package_exports_conditions modules.package_exports
+=== package.json
+{ "name": "CASE", "private": true, "workspaces": ["packages/*"] }
+=== packages/ui/package.json
+{ "name": "@CASE/ui", "exports": { ".": { "require": "./src/old.ts", "import": "./src/new.ts" } } }
+=== packages/ui/src/old.ts
+export function button() {}
+=== packages/ui/src/new.ts
+export function button() {}
+=== packages/app/package.json
+{ "name": "@CASE/app" }
+=== packages/app/main.ts
+import { button } from "@CASE/ui";
+button();
+@ package_imports modules.package_imports
+=== package.json
+{ "name": "CASE", "imports": { "#db": "./src/db.ts", "#lib/*": "./src/lib/*.ts" } }
+=== src/db.ts
+export function connect() {}
+=== src/lib/log.ts
+export function log() {}
+=== src/main.ts
+import { connect } from "#db";
+import { log } from "#lib/log";
+connect();
+log();
+@ package_itself modules.package_exports
+=== package.json
+{ "name": "CASE", "exports": { ".": "./src/index.ts" } }
+=== src/index.ts
+export function greet() {}
+=== test/main.ts
+import { greet } from "CASE";
+greet();
+@ external_package modules.external
+=== main.ts
+export function join() {}
+export const a = [1].join("");
+new Map<string, number>().get("a");
+@ external_same_name modules.external
+=== types.d.ts
+declare module "left" { export function pad(): void; }
+=== pad.ts
+export function pad() {}
+=== tsconfig.json
+{ "include": ["**/*"] }
+=== main.ts
+import { pad } from "left";
+pad();
+@ same_name_two_files modules.same_name
+=== a.ts
+export function run() {}
+=== b.ts
+export function run() {}
+=== main.ts
+import { run } from "./b";
+run();
+@ same_name_not_imported modules.same_name
+=== a.ts
+export function helper() {}
+=== main.ts
+function helper() {}
+helper();
+@ alias_config_with_comments modules.alias
+=== tsconfig.json
+{
+  // "paths": { "@/*": ["./wrong/*"] },
+  /* a comment * with "quotes" and // more */
+  "compilerOptions": {
+    "types": ["say \"//\" here"],
+    "paths": { "@/*": ["./src/*"], }, // the end
+  },
+}
+=== src/a.ts
+export function greet() {}
+=== src/main.ts
+import { greet } from '@/a'
+greet()
+@ workspace_pnpm modules.workspace
+=== pnpm-workspace.yaml
+packages:
+  # those that are ours
+  - 'packages/*'
+
+  - tools # one more
+=== package.json
+{ "name": "CASE", "private": true }
+=== packages/ui/package.json
+{ "name": "@CASE/ui", "main": "./index.ts" }
+=== packages/ui/index.ts
+export function draw() {}
+=== tools/package.json
+{ "name": "@CASE/tools", "main": "./index.ts" }
+=== tools/index.ts
+export function fix() {}
+=== packages/app/package.json
+{ "name": "@CASE/app" }
+=== packages/app/main.ts
+import { draw } from '@CASE/ui'
+import { fix } from '@CASE/tools'
+draw()
+fix()
+@ import_dynamic_promise modules.dynamic
+=== a.ts
+export function greet() {}
+export function part() {}
+export class Cup { open() {} }
+=== b.ts
+export function greet() {}
+export default function whole() {}
+=== main.ts
+const p = import("./a");
+export async function one() { (await p).greet(); }
+import("./b").then((m) => m.greet());
+import("./a").then((m) => { const c = new m.Cup(); c.open(); });
+import("./b").then(({ default: d, greet }) => { d(); greet(); });
+export const two = async () => (await import("./b")).greet();

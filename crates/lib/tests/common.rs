@@ -18,7 +18,7 @@ pub fn open(root: &Path) -> Aperture {
     a
 }
 pub fn git(root: &Path, args: &[&str]) {
-    let o = Command::new("git").current_dir(root).args(["-c", "user.name=Ann", "-c", "user.email=ann@example.com", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"]).args(args).output().unwrap();
+    let o = Command::new("git").current_dir(root).args(["-c", "user.name=Ann", "-c", "user.email=ann@example.com", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "-c", "init.defaultBranch=main"]).args(args).output().unwrap();
     assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
 }
 pub fn commit(root: &Path, msg: &str) { git(root, &["add", "-A"]); git(root, &["commit", "-q", "-m", msg]); }

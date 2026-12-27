@@ -1,6 +1,6 @@
 //! What is indexed, and how it is brought up to date.
 
-use crate::facts::Outline;
+use crate::facts::{Outline, key_of};
 use crate::project;
 use crate::resolve::{Project, symbol_ids};
 use crate::{Engine, walk::{self, Seen}};
@@ -14,7 +14,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Bump when row construction changes in a way that needs a rebuild.
-const SCHEMA: u32 = 12;
+const SCHEMA: u32 = 14;
 /// Bump when stored view facts change shape.
 const VIEWS: &str = "3";
 pub(crate) const FILE: Limit = Limit::new("file_kb", 3_072, "Size of a file that is read as code; a larger one is only listed.").within(1, 1_000_000).indexed();
@@ -157,7 +157,18 @@ impl Engine {
         let l = self.language(path)?;
         let name = path.rsplit('/').next().unwrap_or(path);
         let suffix = name.find('.').map_or("", |i| &name[i..]);
-        Some(stable_hash_parts(&[&self.schema().to_string(), l.id(), suffix]))
+        let limits: String = self.modules.limits.iter().filter(|l| l.indexed && self.config.limits.of(l) != l.default).map(|l| format!("{}={};", l.name, self.config.limits.of(l))).collect();
+        let reader = self.reader(&**l);
+        Some(key_of(reader, stable_hash_parts(&[&reader.to_string(), &limits, suffix])))
+    }
+    /// What reads files of this language: other languages may change without it.
+    pub(crate) fn reader(&self, l: &dyn aperture_module_api::LanguageModule) -> u64 {
+        let mut h = StableHasher::default();
+        h.write_u64(SCHEMA as u64);
+        h.write(l.id().as_bytes());
+        h.write_u64(l.version() as u64);
+        for s in &self.modules.syntax { h.write(s.id().as_bytes()); h.write_u64(s.version() as u64); }
+        h.finish()
     }
     pub(crate) fn extract(&self, path: &str, src: &str) -> Option<FileFacts> {
         let _trace = tracing::info_span!("read a file").entered();
@@ -305,7 +316,7 @@ impl Engine {
         // What was made goes to the cache and is not kept, so that parsing
         // takes the same memory for any number of files.
         let unknown: Vec<usize> = (0..keys.len()).filter(|n| found[*n].is_none()).collect();
-        let read_files = watch.step("index files", unknown.len());
+        let read_files = watch.step("index files (new or changed ones; they are kept for next time)", unknown.len());
         let made: Vec<Option<usize>> = self.writing(|put| unknown.par_iter().with_max_len(1).map(|n| {
             read_files.next();
             let (s, bytes) = &items[missing[*n]];
@@ -399,6 +410,10 @@ impl Engine {
         // A rebuilt text index has no notes yet; it is complete with them.
         self.index_annotations()?;
         self.stores.facts.set_meta(&[("dirty", b"0")])?;
+        let state = self.state.read().unwrap();
+        let kept = state.saved.views.iter().map(|v| v.1).chain(state.saved.viewed.iter().map(|v| v.1)).collect();
+        drop(state);
+        self.drop_superseded(&kept)?;
         lap(&mut st, "save");
         st.ms = t0.elapsed().as_millis() as u64;
         Ok(Some(st))

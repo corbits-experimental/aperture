@@ -32,7 +32,7 @@ pub(super) fn written(t: &str, a: &Around) -> Option<String> {
 
 const UNKNOWN: &str = "?";
 const NOTHING: &[&str] = &["null", "undefined", "None", "never", "void", "nil", "NoneType"];
-const BEFORE: &[&str] = &["mut", "dyn", "impl", "readonly", "const", "unsafe", "chan", "ref", "unique", "asserts", "abstract", "extern", "async"];
+const BEFORE: &[&str] = &["mut", "dyn", "impl", "readonly", "const", "unsafe", "ref", "unique", "asserts", "abstract", "extern", "async"];
 
 fn one(t: &str, a: &Around, depth: u8) -> String {
     let t = t.trim();
@@ -109,7 +109,15 @@ fn single(t: &str, a: &Around, depth: u8) -> String {
         let (inner, r) = bracket(rest);
         return function(inner, r, a, depth);
     }
+    // Its parts are written in the definition around.
+    if matches!(head, "struct" | "interface") && a.dialect == Dialect::Go && rest.starts_with('{') && !bracket(rest).0.trim().is_empty() { return a.def.map_or(UNKNOWN.into(), |d| format!("{{{d}}}")); }
+    if head == "chan" && a.dialect == Dialect::Go { return format!("chan<{}>", next(rest.trim_start_matches("<-"))); }
     if head == "map" && a.dialect == Dialect::Go && rest.starts_with('[') { let (k, v) = bracket(rest); return format!("map<{},{}>", next(k), next(v)); }
+    // `tuple[A, B]`, but `tuple[A, ...]` is a list.
+    if matches!(head, "tuple" | "Tuple" | "typing.Tuple") && rest.starts_with('[') {
+        let (inner, _) = bracket(rest);
+        return match inner.trim_end().strip_suffix("...") { Some(one) => list(one.trim_end().trim_end_matches(',')), None => row(inner, a, depth) };
+    }
     if head == "Callable" && rest.starts_with('[') {
         let (inner, _) = bracket(rest);
         let v = pieces(inner, ',');
@@ -210,7 +218,8 @@ pub(super) fn generics(t: &str) -> Vec<(String, Option<String>)> {
         let n = p.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(p.len());
         if n == 0 { continue; }
         let r = p[n..].trim().trim_start_matches("extends ").trim_start_matches(':');
-        let r = pieces(r, '=')[0].trim();
+        // Without a bound, what it is if nobody says: `T = Box`.
+        let r = pieces(r, '=').into_iter().map(str::trim).find(|r| !r.is_empty()).unwrap_or("");
         out.push((p[..n].to_string(), (!matches!(r, "" | "any" | "comparable")).then(|| r.to_string())));
     }
     out
@@ -232,7 +241,7 @@ mod tests {
             (Dialect::TypeScript, "typeof a.b", "'a/b"), (Dialect::TypeScript, "Row[\"key\"][]", "List<At<Row,key>>"), (Dialect::TypeScript, "[A, B]", "(A,B)"), (Dialect::TypeScript, "\"a\" | \"b\"", ""), (Dialect::Rust, "()", ""),
             (Dialect::Rust, "&mut dyn FnMut(&[X], Y)", "fn(List<X>,Y)?"), (Dialect::Rust, "Self::Item", "Self/Item"),
         ] { assert_eq!(written(t, &Around { dialect: d, def: Some(3), any: &any, untold: &[] }).unwrap_or_default(), want, "{t}"); }
-        assert_eq!(generics("<T: Store + Send, U = X, 'a>"), [("T".into(), Some("Store + Send".into())), ("U".into(), None)]);
+        assert_eq!(generics("<T: Store + Send, U = X, 'a>"), [("T".into(), Some("Store + Send".into())), ("U".into(), Some("X".into()))]);
         assert_eq!(generics("[K comparable, V Store]"), [("K".into(), None), ("V".into(), Some("Store".into()))]);
     }
 }

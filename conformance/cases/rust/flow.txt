@@ -1,0 +1,123 @@
+@ flow_variable flow.local
+=== src/main.rs
+mod io;
+use io::{sink, source};
+fn main() {
+    let a = source();
+    let mut b = a.clone();
+    sink(&b);
+    b = String::from("x");
+    sink(&b);
+    sink(format!("<{a}>"));
+    sink(format!("<{}>", a));
+    sink(a.len());
+    let (c, d) = (source(), 1);
+    sink(c);
+    sink(d);
+}
+@ flow_function flow.call
+=== src/main.rs
+mod io;
+use io::{sink, source};
+fn same(x: String, _y: String) -> String { x }
+fn other(_x: String, y: String) -> String { return y; }
+fn show(x: &str) { sink(x); }
+fn main() {
+    sink(same(source(), "x".into()));
+    sink(other(source(), "x".into()));
+    show(&source());
+    let twice = |x: String| x + "!";
+    sink(twice(source()));
+}
+@ flow_files flow.files
+=== src/main.rs
+mod io;
+mod a;
+use a::plain;
+fn main() {
+    io::sink(a::load());
+    io::sink(plain());
+    io::sink(crate::a::b::wrap(a::load()));
+}
+=== src/a.rs
+pub mod b { pub fn wrap(x: String) -> Vec<String> { vec![x] } }
+pub fn load() -> String { crate::io::source() }
+pub fn plain() -> String { crate::io::source(); "x".into() }
+@ flow_fields flow.fields
+=== src/main.rs
+mod io;
+use io::{sink, source};
+struct Cup { kept: String, other: String }
+impl Cup {
+    fn new(kept: String) -> Self { Cup { kept, other: "x".into() } }
+    fn get(&self) -> &str { &self.kept }
+    fn none(&self) -> &str { &self.other }
+    fn set(&mut self, x: String) { self.other = x; }
+}
+fn main() {
+    let mut c = Cup::new(source());
+    sink(&c.kept);
+    sink(&c.other);
+    sink(c.get());
+    sink(c.none());
+    c.set(source());
+    sink(&c.other);
+    let d = Cup { kept: "x".into(), ..Cup::new(source()) };
+    sink(&d.kept);
+    let e = Cup { other: "x".into(), ..Cup::new(source()) };
+    sink(&e.kept);
+    sink(&e.other);
+}
+@ flow_collections flow.collections
+=== src/main.rs
+mod io;
+use io::{sink, source};
+fn main() {
+    let first = source();
+    let list = vec![first, "x".into()];
+    for x in list.iter() {
+        io::sink(x);
+    }
+    let more: Vec<String> = list.iter().map(|x| x.to_uppercase()).collect();
+    sink(more);
+    let mut all = Vec::new();
+    all.push(source());
+    sink(&all[0]);
+    if let Some(x) = all.first() { sink(x); }
+}
+@ flow_options flow.fields
+=== src/main.rs
+mod io;
+use io::{sink, source};
+enum Kind { One(String), Two }
+fn maybe(on: bool) -> Option<String> { if on { Some(source()) } else { None } }
+fn tried() -> Result<String, ()> { let x = maybe(true).ok_or(())?; Ok(x) }
+fn main() {
+    sink(maybe(true).unwrap());
+    if let Ok(x) = tried() { sink(x); }
+    match Kind::One(source()) { Kind::One(x) => sink(x), Kind::Two => sink("x") }
+}
+@ flow_wrapped flow.fields
+=== src/main.rs
+mod io;
+use io::{sink, source};
+struct Wrap(String);
+struct Two(String, String);
+fn main() {
+    let w = Wrap(source());
+    sink(w.0);
+    let Wrap(x) = Wrap(source());
+    sink(x);
+    let t = Two(source(), String::new());
+    sink(t.0);
+    sink(Wrap(String::new()).0);
+}
+@ flow_results flow.fields
+=== src/main.rs
+mod io;
+use io::{sink, source};
+fn some() -> Option<String> { Some(source()) }
+fn main() {
+    sink(some().ok_or(()).unwrap());
+    sink(some().ok_or_else(|| 1).unwrap());
+}

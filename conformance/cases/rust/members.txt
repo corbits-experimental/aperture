@@ -1,0 +1,111 @@
+@ method_call members.method
+=== src/lib.rs
+pub struct Cup;
+impl Cup { pub fn open(&self) {} pub fn shut(&self) { self.open(); Self::open(self); Cup::open(self); } }
+pub fn go() { let c = Cup; c.shut(); }
+@ method_other_file members.method
+=== src/lib.rs
+mod more;
+pub struct Cup;
+pub fn go(c: Cup) { c.open(); }
+=== src/more.rs
+impl crate::Cup { pub fn open(&self) {} }
+@ method_same_name members.method
+=== src/lib.rs
+pub struct Cup;
+impl Cup { pub fn open(&self) {} }
+pub struct Door;
+impl Door { pub fn open(&self) {} }
+pub fn go(d: &Door) { d.open(); }
+@ associated_function members.static
+=== src/lib.rs
+pub struct Cup;
+impl Cup { pub const SIZE: u32 = 1; pub fn new() -> Self { Cup } pub fn open(&self) {} }
+pub fn go() -> u32 { Cup::new().open(); Cup::SIZE }
+@ field_read_write members.field
+=== src/lib.rs
+pub struct Cup { size: u32 }
+impl Cup { pub fn grow(&mut self) { self.size = self.size + 1; } }
+@ field_method members.field
+=== src/lib.rs
+pub struct Tool;
+impl Tool { fn run(&self) {} }
+pub struct Cup { tool: Tool }
+impl Cup { pub fn go(&self) { self.tool.run(); } }
+@ field_function members.field
+=== src/lib.rs
+pub struct Cup { hook: fn() }
+pub fn go(c: Cup) { (c.hook)(); }
+@ tuple_field members.field
+=== src/lib.rs
+pub struct Inner;
+impl Inner { fn run(&self) {} }
+pub struct Cup(Inner, u32);
+pub fn go(c: Cup) -> u32 { c.0.run(); c.1 }
+@ field_and_method members.field
+=== src/lib.rs
+pub struct Cup { size: u32 }
+impl Cup { pub fn size(&self) -> u32 { self.size } }
+pub fn go(c: Cup) -> u32 { c.size() }
+@ struct_literal data.object_literal
+=== src/lib.rs
+pub struct Row { id: u32, name: u32 }
+pub fn go(name: u32, old: Row) -> Row { let r = Row { id: 1, name }; Row { id: r.name, ..old } }
+@ struct_pattern data.destructuring
+=== src/lib.rs
+pub struct Row { id: u32, name: u32 }
+pub fn go(r: Row) -> u32 { let Row { id, name: n } = r; id + n }
+@ parameter_pattern data.destructuring
+=== src/lib.rs
+pub struct Row { id: u32 }
+pub fn go(Row { id }: Row) -> u32 { id }
+@ enum_variants data.enum
+=== src/lib.rs
+pub enum Shape { Dot, Line(u32), Box { side: u32 } }
+pub fn go(s: Shape) -> u32 { match s { Shape::Dot => 0, Shape::Line(n) => n, Shape::Box { side } => side } }
+pub fn all() -> [Shape; 3] { [Shape::Dot, Shape::Line(1), Shape::Box { side: 2 }] }
+@ enum_method data.enum
+=== src/lib.rs
+pub enum Color { Red }
+impl Color { pub fn name(&self) -> u32 { match self { Self::Red => 1 } } }
+pub fn go() -> u32 { Color::Red.name() }
+@ enum_payload_method data.enum
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+pub enum Slot { Full(Cup), Empty }
+pub fn go(s: Slot) { if let Slot::Full(c) = s { c.open(); } }
+@ call_chain members.chain
+=== src/lib.rs
+pub struct Query;
+impl Query { pub fn new() -> Query { Query } pub fn limit(self) -> Self { self } pub fn run(&self) {} }
+pub fn go() { Query::new().limit().limit().run(); }
+@ deref_method members.deref
+=== src/lib.rs
+use std::ops::Deref;
+pub struct Inner;
+impl Inner { fn run(&self) {} }
+pub struct Outer(Inner);
+impl Deref for Outer { type Target = Inner; fn deref(&self) -> &Inner { &self.0 } }
+pub fn go(o: Outer) { o.run(); }
+@ smart_pointers members.deref
+=== src/lib.rs
+use std::{cell::RefCell, rc::Rc, sync::{Arc, Mutex}};
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+pub fn go(a: Box<Cup>, b: Rc<Cup>, c: Rc<RefCell<Cup>>, d: Arc<Mutex<Cup>>) { a.open(); b.open(); c.borrow().open(); d.lock().unwrap().open(); }
+@ operator_impl members.operator
+=== src/lib.rs
+use std::ops::Add;
+pub struct Sum;
+impl Sum { fn show(&self) {} }
+impl Add for Sum { type Output = Sum; fn add(self, _: Sum) -> Sum { Sum } }
+pub fn go(a: Sum, b: Sum) { (a + b).show(); }
+@ index_impl members.operator
+=== src/lib.rs
+use std::ops::Index;
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+pub struct Shelf(Vec<Cup>);
+impl Index<usize> for Shelf { type Output = Cup; fn index(&self, i: usize) -> &Cup { &self.0[i] } }
+pub fn go(s: Shelf) { s[0].open(); }

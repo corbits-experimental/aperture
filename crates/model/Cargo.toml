@@ -3,6 +3,9 @@ name = "aperture-model"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Core data types"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 serde.workspace = true

@@ -48,7 +48,7 @@ impl Git {
     /// `main` follows the main line alone, where a merge stands for all that it
     /// brought in.
     fn log(&self, main: bool, args: &[&str]) -> Result<Vec<CommitChanges>> {
-        let base = ["log", if main { "--first-parent" } else { "--date-order" }, if main { "-m" } else { "--no-diff-merges" }, "--raw", "--no-abbrev", "-z", "-M", "--no-ext-diff", "--no-textconv", "--format=%x01%H%x02%aN%x02%ct%x02%P%x02%s%x03"];
+        let base = ["log", if main { "--first-parent" } else { "--date-order" }, if main { "-m" } else { "-c" }, "--raw", "--no-abbrev", "-z", "-M", "--no-ext-diff", "--no-textconv", "--format=%x01%H%x02%aN%x02%ct%x02%P%x02%s%x03"];
         let o = self.run(&[&base, args].concat())?;
         let t = String::from_utf8_lossy(&o);
         let mut merges: Vec<(usize, String)> = vec![];
@@ -105,6 +105,17 @@ impl Git {
         let mut it = s.split('\0').map(|x| x.trim_start_matches('\n')).filter(|x| !x.is_empty());
         while let Some(m) = it.next() {
             let Some(m) = m.strip_prefix(':') else { continue };
+            // A merge has the mode and the blob of the file in every parent.
+            let more = m.len() - m.trim_start_matches(':').len();
+            if more > 0 {
+                let (f, Some(p)) = (m[more..].split(' ').collect::<Vec<_>>(), it.next()) else { break };
+                let n = more + 1;
+                let blobs: Vec<Option<BlobId>> = (0..=n).filter_map(|i| Some(BlobId::from_hex(f.get(n + 1 + i)?).filter(|b| b.0 != [0; 20] && f[i] != "160000"))).collect();
+                let Some((new, old)) = blobs.split_last().filter(|b| b.1.len() == n && !b.1.contains(b.0)) else { continue };
+                let kind = if new.is_none() { ChangeKind::Deleted } else if old.iter().all(|o| o.is_none()) { ChangeKind::Added } else { ChangeKind::Modified };
+                if let Some(path) = self.local(p) { out.push(FileChange { kind, path, old_path: None, old_blob: old[0], new_blob: *new, others: old[1..].iter().flatten().copied().collect() }); }
+                continue;
+            }
             let f: Vec<&str> = m.split(' ').collect();
             let Some(p) = it.next() else { break };
             if f.len() < 5 { continue; }
@@ -116,10 +127,10 @@ impl Git {
             let (path, old_path) = match p2 { Some(n) => (self.local(n), self.local(p)), None => (self.local(p), None) };
             let kind = match f[4].as_bytes()[0] { b'A' | b'C' => ChangeKind::Added, b'D' => ChangeKind::Deleted, b'R' => ChangeKind::Renamed, _ => ChangeKind::Modified };
             match (path, old_path) {
-                (Some(path), Some(o)) if kind == ChangeKind::Renamed => out.push(FileChange { kind, path, old_path: Some(o), old_blob: old, new_blob: new }),
+                (Some(path), Some(o)) if kind == ChangeKind::Renamed => out.push(FileChange { kind, path, old_path: Some(o), old_blob: old, new_blob: new, others: vec![] }),
                 // Renamed into the project from outside it.
-                (Some(path), _) => out.push(FileChange { kind: if kind == ChangeKind::Renamed { ChangeKind::Added } else { kind }, path, old_path: None, old_blob: if matches!(kind, ChangeKind::Renamed | ChangeKind::Added) { None } else { old }, new_blob: new }),
-                (None, Some(o)) => out.push(FileChange { kind: ChangeKind::Deleted, path: o, old_path: None, old_blob: old, new_blob: None }),
+                (Some(path), _) => out.push(FileChange { kind: if kind == ChangeKind::Renamed { ChangeKind::Added } else { kind }, path, old_path: None, old_blob: if matches!(kind, ChangeKind::Renamed | ChangeKind::Added) { None } else { old }, new_blob: new, others: vec![] }),
+                (None, Some(o)) => out.push(FileChange { kind: ChangeKind::Deleted, path: o, old_path: None, old_blob: old, new_blob: None, others: vec![] }),
                 _ => {}
             }
         }
@@ -162,14 +173,14 @@ impl Vcs for Git {
     fn file_history(&self, path: &str, limit: usize) -> Result<Vec<CommitChanges>> {
         let c = self.commit("HEAD")?;
         // A literal path: `*` or `:(` in a file name is not a pattern.
-        let o = self.cmd().arg("--literal-pathspecs").args(["log", "--follow", "--raw", "--no-abbrev", "-z", "-M", "--no-ext-diff", "--no-textconv", "--format=%x01%H%x02%aN%x02%ct%x02%s%x03"])
+        let o = self.cmd().arg("--literal-pathspecs").args(["log", "--follow", "-c", "--raw", "--no-abbrev", "-z", "-M", "--no-ext-diff", "--no-textconv", "--format=%x01%H%x02%aN%x02%ct%x02%s%x03"])
             .arg(format!("--max-count={}", limit.min(i32::MAX as usize))).args([&c, "--", path]).output().map_err(err)?;
         if !o.status.success() { return Err(err(String::from_utf8_lossy(&o.stderr).trim())); }
         let t = String::from_utf8_lossy(&o.stdout);
         Ok(t.split('\u{1}').skip(1).filter_map(|rec| {
             let (head, rest) = rec.split_once('\u{3}')?;
             let h: Vec<&str> = head.splitn(5, '\u{2}').collect();
-            Some(CommitChanges { commit: Commit { id: h[0].into(), author: h.get(1)?.to_string(), time: h.get(2)?.parse().ok()?, summary: h.get(3)?.to_string() }, merge: false, changes: self.raw(rest) })
+            Some(CommitChanges { commit: Commit { id: h[0].into(), author: h.get(1)?.to_string(), time: h.get(2)?.parse().ok()?, summary: h.get(3)?.to_string() }, merge: rest.trim_start_matches(['\0', '\n']).starts_with("::"), changes: self.raw(rest) })
         }).collect())
     }
     fn files_at(&self, rev: &str) -> Result<Vec<(String, BlobId)>> {

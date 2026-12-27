@@ -9,6 +9,24 @@ type Store struct { *Base; items map[string]*Item }
 type Reader interface { Read() *Item }
 func New() (*Store, error) { return &Store{Base: &Base{Name: "a"}, items: nil}, nil } //> Name=store/store.go items=store/store.go
 func (s *Store) All() []*Item { return nil }
+type Queue[T any] struct { rows []T }
+func NewQueue[T any](n int) *Queue[T] { return nil }
+func (q *Queue[T]) Peek() T { return q.rows[0] }
+func Keep[K comparable, V any](k K, v V) *Queue[V] { return nil }
+=== app/generic.go
+package main
+import st "example.com/shop/store"
+func generic(k string, all map[string]func(int) *st.Queue[*st.Item]) {
+	a := st.NewQueue[string](3) //> NewQueue=store/store.go
+	a.Peek() //> Peek=store/store.go
+	b := st.NewQueue[*st.Item](3) //> NewQueue=store/store.go
+	b.Peek().Count = 1 //> Peek=store/store.go Count=store/store.go
+	c := st.NewQueue[map[string]int](3) //> NewQueue=store/store.go
+	c.Peek() //> Peek=store/store.go
+	d := st.Keep[string, st.Item]("a", st.Item{}) //> Keep=store/store.go
+	d.Peek().Price = 1 //> Peek=store/store.go Price=store/store.go
+	all[k](1).Peek().Price = 2 //> Peek=store/store.go Price=store/store.go
+}
 === app/main.go
 package main
 import (

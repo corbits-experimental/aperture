@@ -41,7 +41,7 @@ pub(crate) fn lock(file: &Path) -> Result<Option<File>> {
 
 enum Mode { Owner { service: Arc<Current>, _lock: Option<File>, _server: Option<Server> }, /// Connections that are not in use, and which owner they lead to.
     Remote(Vec<BufReader<UnixStream>>, u64) }
-pub struct Client { root: PathBuf, share: bool, trust: bool, limits: Limits, mode: Mutex<Option<Mode>>, /// How many owners there have been.
+pub struct Client { root: PathBuf, share: bool, trust: bool, auto: bool, limits: Limits, mode: Mutex<Option<Mode>>, /// How many owners there have been.
     owners: AtomicU64 }
 enum Way { Here(Arc<Current>), There(BufReader<UnixStream>, u64) }
 
@@ -52,11 +52,13 @@ impl Client {
         let root = root.canonicalize().map_err(|e| Error::invalid(format!("{}: {e}", root.display())))?;
         // Whoever opens the project says what is wrong with its configuration.
         let limits = aperture_lib::read_config(&root).map(|c| c.limits).unwrap_or_default();
-        Ok(Client { limits, root, share, trust, mode: Mutex::new(None), owners: Default::default() })
+        Ok(Client { limits, root, share, trust, auto: false, mode: Mutex::new(None), owners: Default::default() })
     }
+    /// Index a new project at the first question, however long it takes.
+    pub fn auto_index(mut self, yes: bool) -> Self { self.auto = yes; self }
     pub fn ephemeral(root: &Path, trust: bool) -> Result<Self> {
         let c = Client::new(root, false, trust)?;
-        *c.mode.lock().unwrap() = Some(Mode::Owner { service: Arc::new(Current::new(c.root.clone(), trust, true, false)?.expect("it has no index to share")), _lock: None, _server: None });
+        *c.mode.lock().unwrap() = Some(Mode::Owner { service: Arc::new(Current::new(c.root.clone(), trust, true, false, true)?.expect("it has no index to share")), _lock: None, _server: None });
         Ok(c)
     }
     pub fn root(&self) -> &Path { &self.root }
@@ -66,7 +68,7 @@ impl Client {
         let wait = Duration::from_secs(self.limits.of(&fronts::WAIT));
         let (mut end, mut holder) = (Instant::now() + wait, String::new());
         loop {
-            if let Some(l) = lock(&place(&self.root, "lock")?)? && let Some(c) = Current::new(self.root.clone(), self.trust, false, self.share)? {
+            if let Some(l) = lock(&place(&self.root, "lock")?)? && let Some(c) = Current::new(self.root.clone(), self.trust, false, self.share, self.auto)? {
                 let service = Arc::new(c);
                 let server = if self.share { Some(Server::start(&self.root, service.clone())?) } else { None };
                 return Ok(Mode::Owner { service, _lock: Some(l), _server: server });

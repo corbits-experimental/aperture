@@ -29,24 +29,26 @@ pub struct Checked {
     pub items: Vec<(String, Vec<Type>)>,
     pub group: Vec<(String, Col)>, pub having: Option<Having>, pub sort: Vec<(Col, bool)>, pub limit: Option<u64>, pub show: Vec<(String, Col)>,
     pub at: Option<String>, pub new: Option<String>, pub gone: Option<String>,
-    pub way: Option<Way>,
+    pub way: Option<Way>, /// Something is asked over any number of steps: `calls+`.
+    pub steps: bool,
     /// Things named in quotes; a name that names nothing is a mistake.
     pub named: Vec<Name>,
 }
 /// Something in quotes, and where its like could be found.
 #[derive(Clone, Debug)]
-pub struct Name { pub at: At, pub text: String, /// The file it is said to be in.
+pub struct Name { pub at: At, pub text: String, /// Files too could stand here.
+    pub files: bool, /// The file it is said to be in.
     pub within: Option<String>, /// The property that this is a value of.
     pub of: Option<String>, pub path: bool, pub set: Set, pub near: Vec<(String, Vec<(usize, Test)>, usize)> }
 type P<T> = Result<T, Problem>;
 struct Scope { name: Option<String>, id: String, types: Vec<Type>, /// What `$X` is in this code.
     holes: Vec<(String, Source)> }
 struct Check<'a> { w: &'a Words,
-    src: &'a str, now: i64, defs: Vec<(String, Vec<Type>)>, scope: Vec<Scope>, next: u32, named: Vec<Name>, bad: Vec<Problem>, holes: Vec<(String, String)>, way: Option<Way> }
+    src: &'a str, now: i64, defs: Vec<(String, Vec<Type>)>, scope: Vec<Scope>, next: u32, named: Vec<Name>, bad: Vec<Problem>, holes: Vec<(String, String)>, way: Option<Way>, steps: bool }
 
 /// `now` is the time that `90 days ago` counts from.
 pub fn check(q: &Query, src: &str, w: &Words, now: i64) -> Result<Checked, Vec<Problem>> {
-    let mut c = Check { w, src, now, defs: vec![], scope: vec![], next: 0, named: vec![], bad: vec![], holes: vec![], way: None };
+    let mut c = Check { w, src, now, defs: vec![], scope: vec![], next: 0, named: vec![], bad: vec![], holes: vec![], way: None, steps: false };
     let mut define = vec![];
     for (n, s, at) in &q.define {
         // What it is made of is known only after its first part is read.
@@ -89,11 +91,20 @@ pub fn check(q: &Query, src: &str, w: &Words, now: i64) -> Result<Checked, Vec<P
     if grouped {
         // In a group there are many things, so only what they share can be shown.
         for e in q.show.iter().chain(q.sort.iter().map(|s| &s.0)) {
-            if matches!(e.x, ExprX::Prop { .. } | ExprX::Set(_)) && !q.group.contains(e) { c.bad.push(wrong(e.at, "a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`").or(format!("max({})   or   group by …, {}", c.text(e.at), c.text(e.at)))); }
+            if matches!(e.x, ExprX::Prop { .. } | ExprX::Set(_)) && !q.group.contains(e) {
+                // Only a number has a greatest.
+                let more = if matches!(c.col(e, false), Ok(Col::Prop { sort: Sort::Number | Sort::Date, .. })) { format!("max({})   or   ", c.text(e.at)) } else { String::new() };
+                c.bad.push(wrong(e.at, "a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`").or(format!("{more}group by …, {}", c.text(e.at))));
+            }
         }
         if show.is_empty() { show = group.clone(); show.push(("count".into(), Col::Rows)); }
     } else if show.is_empty() {
-        show = c.scope.iter().enumerate().map(|(i, s)| (s.name.clone().unwrap_or_else(|| s.types.first().unwrap_or(&"it").to_string()), Col::Thing(i))).collect();
+        for (i, s) in c.scope.iter().enumerate() {
+            let name = s.name.clone().unwrap_or_else(|| s.types.first().unwrap_or(&"it").to_string());
+            let beside = if let [t] = s.types[..] { w.beside.iter().find(|b| b.0 == t).map_or(&[][..], |b| b.1) } else { &[] };
+            show.push((name.clone(), Col::Thing(i)));
+            for p in beside { if let Ok((from, sort)) = c.prop(p, &s.types, None, At::default()) { show.push((format!("{name}.{p}"), Col::Prop { of: i, via: vec![], from, sort })); } }
+        }
         if c.way.is_some() { show.push(("path".into(), Col::Route)); }
     }
     if let (Some(_), Some(_)) = (&q.new, &q.gone) { c.bad.push(wrong(At::default(), "a query is either `new since` or `gone since`")); }
@@ -102,10 +113,12 @@ pub fn check(q: &Query, src: &str, w: &Words, now: i64) -> Result<Checked, Vec<P
     if c.bad.is_empty() && let Err(e) = plan.check() { c.bad.push(wrong(At::default(), e.to_string().trim_start_matches("invalid: "))); }
     if !c.bad.is_empty() { return Err(c.bad); }
     let items = c.scope.into_iter().map(|s| (s.name.unwrap_or_else(|| "it".into()), s.types)).collect();
-    Ok(Checked { plan, items, group, having, sort, limit: q.limit, show, at: q.at.clone(), new: q.new.clone(), gone: q.gone.clone(), way: c.way, named: c.named })
+    Ok(Checked { plan, items, group, having, sort, limit: q.limit, show, at: q.at.clone(), new: q.new.clone(), gone: q.gone.clone(), way: c.way, steps: c.steps, named: c.named })
 }
 
 /// What `x.function` and `x.file` give, and what leads there.
+/// A commit, say, stands in no file.
+fn stands(t: &[Type], w: &str, at: At) -> P<()> { if t == ["directory"] || t.iter().any(|t| ["commit", "person"].contains(t)) { Err(wrong(at, format!("{} stands in no {w}", a(t)))) } else { Ok(()) } }
 fn around(w: &str) -> (Type, &'static str) { if w == "file" { ("file", "aroundfile") } else { ("function", "aroundfunction") } }
 /// Where `$hole` of `code` is written.
 fn held(code: &str, of: &str, hole: &str) -> Source { Source { rel: "held".into(), key: 3, col: 4, with: vec![(0, Val::text(code)), (1, Val::text(of)), (2, Val::text(hole))] } }
@@ -195,7 +208,7 @@ impl Check<'_> {
             }
             SetX::Around(of, w) => {
                 let (x, t) = self.set(of)?;
-                if t == ["directory"] || t.iter().any(|t| ["commit", "person"].contains(t)) { return Err(wrong(s.at, format!("{} stands in no {w}", a(&t)))); }
+                stands(&t, w, s.at)?;
                 (x.step(around(w).1), vec![around(w).0])
             }
             SetX::Or(v) => {
@@ -273,7 +286,7 @@ impl Check<'_> {
         let mut all = vec![];
         for h in holes(code) {
             if let Some((v, there)) = self.scope.iter().rev().find_map(|s| Some((s.id.clone(), s.holes.iter().find(|x| x.0 == h)?.1.clone()))) {
-                all.push(Cond::Compare((id.clone(), vec![held(code, of, &h)]), Op::Eq, (v, vec![there])));
+                all.push(Cond::Compare((id.clone(), vec![held(code, of, &h)]), Op::Eq, (v, vec![there]), 0));
                 continue;
             }
             if let Some(o) = self.holes.iter().find(|x| x.0 == h && x.1 != code) { return Err(wrong(at, format!("`${h}` is also in `{}`; that both are the same can be said only of code with a name", o.1)).or(format!("find `{}` x, `{code}` y   and then speak of x and y", o.1))); }
@@ -308,12 +321,12 @@ impl Check<'_> {
             for c in n.cols { let s = Set::from(n.rel, there.iter().cloned().chain([(*c, Test::Is(Val::text(name)))]).collect(), 0); set = Some(match set { Some(o) => o.or(s), None => s }); near.push((n.rel.to_string(), there.clone(), *c)); }
         }
         let set = set.ok_or_else(|| wrong(at, "nothing here goes by a name in quotes"))?;
-        self.named.push(Name { at, of: None, text: name.into(), within: Some(file.into()), path: false, set: set.clone(), near });
+        self.named.push(Name { at, files: false, of: None, text: name.into(), within: Some(file.into()), path: false, set: set.clone(), near });
         Ok((set, types))
     }
     fn name(&mut self, t: &str, at: At, path: bool, set: Set) {
         let near = self.w.named.iter().filter(|n| n.path == path).map(|n| (n.rel.to_string(), n.with.clone(), n.cols[0])).collect();
-        self.named.push(Name { at, of: None, text: t.into(), within: None, path, set, near });
+        self.named.push(Name { at, files: false, of: None, text: t.into(), within: None, path, set, near });
     }
 
     fn cond(&mut self, c: &C) -> P<Cond> {
@@ -348,7 +361,7 @@ impl Check<'_> {
                 self.about(of, e.at, |m, v, t| {
                     let (from, sort) = m.prop(word, &t, rev.as_deref(), e.at)?;
                     if !matches!(sort, Sort::Text | Sort::Path | Sort::Choice) { return Err(wrong(e.at, format!("`{word}` is not text"))); }
-                    Ok(Cond::Test { var: v, from, test: Test::Like { glob: glob.clone(), path: sort == Sort::Path && glob.contains('/') } })
+                    Ok(Cond::Test { var: v, from, test: Test::Like { glob: if sort == Sort::Path { glob.replace("**/", "*") } else { glob.clone() }, path: false } })
                 })?
             }
             CondX::Compare(x, op, y) => self.compare(x, *op, y, c.at)?,
@@ -364,6 +377,7 @@ impl Check<'_> {
     }
     /// `s` does so to `o`, asked from whichever end is one thing.
     fn verb(&mut self, s: &S, w: &str, many: bool, o: &S, at: At) -> P<Cond> {
+        self.steps |= many;
         let (any_s, any_o) = (self.anything(s), self.anything(o));
         if any_s && any_o { return Err(wrong(at, "this says nothing about anything that was found").or(format!("f {w} anything"))); }
         let all: Vec<&Verb> = self.w.verbs.iter().filter(|x| proper(x.word) == w).collect();
@@ -371,6 +385,7 @@ impl Check<'_> {
         let some = |of: &dyn Fn(&Verb) -> &'static [Type]| self.w.kinds_of("anything").map(|k| k.1).filter(|k| all.iter().any(|n| !both(k, of(n)).is_empty())).unwrap_or_default();
         let (mut x, mut t) = if any_s { (None, some(&|v| v.of)) } else { let (x, t) = self.set(s)?; (Some(x), t) };
         let (y, u) = if any_o { (None, some(&|v| v.to)) } else { let (y, u) = self.set(o)?; (Some(y), u) };
+        if matches!(o.x, SetX::Text(_)) && all.iter().any(|v| v.chain.is_none() && v.to.contains(&"file")) && let Some(n) = self.named.last_mut() { n.files = true; }
         // `calls "src/db"`: anything in it.
         let place = |t: &[Type]| !t.is_empty() && t.iter().all(|t| ["file", "directory"].contains(t));
         let (y, u) = match y { Some(y) if !many && place(&u) && all.iter().filter(|v| v.chain.is_none()).all(|v| both(&u, v.to).is_empty()) => (Some(y.link("inside", true)), vec!["function", "type", "symbol"]), y => (y, u) };
@@ -497,6 +512,8 @@ impl Check<'_> {
             self.own(s)?; return Ok(Cond::Count(self.set(s)?.0.into(), op, n));
         }
         if matches!(y.x, ExprX::Count(_)) { return self.compare(y, op.turned(), x, at); }
+        // `f.lines at "main" + 25`
+        let (y, more) = if let ExprX::Plus(e, n) = &y.x { (&**e, *n) } else { (y, 0) };
         let (ExprX::Prop { of, word, rev }, y_) = (&x.x, &y.x) else {
             if matches!(y.x, ExprX::Prop { .. }) && !matches!(x.x, ExprX::Prop { .. } | ExprX::Set(_)) { return self.compare(y, op.turned(), x, at); }
             let e = wrong(x.at, "this is a thing, not a value; compare one of its properties");
@@ -509,6 +526,7 @@ impl Check<'_> {
             let (from, sort) = whole(m.prop(word, &t, rev.as_deref(), x.at)?);
             let test = |t: Val| if op == Op::Eq { Test::Is(t) } else { Test::Than(op, t) };
             let mismatch = |what: &str| wrong(y.at, format!("`{word}` is {}, and this is {what}", match sort { Sort::Number => "a number", Sort::YesNo => "a yes or no", Sort::Date => "a date", _ => "text" }));
+            if more != 0 && sort != Sort::Number { return Err(wrong(y.at, format!("`{word}` is no number, so nothing can be added to it"))); }
             let val = match (y_, sort) {
                 (ExprX::Prop { of: o, word: w, rev: r }, _) => {
                     // The other side must be one thing.
@@ -516,22 +534,27 @@ impl Check<'_> {
                         let (s, t) = m.set(o)?;
                         let id = m.fresh("(other");
                         let (f, _) = whole(m.prop(w, &t, r.as_deref(), y.at)?);
-                        return Ok(Cond::Some(s.filter(&id, Cond::Compare((id.clone(), f), op.turned(), (v, from))).into()));
+                        return Ok(Cond::Some(s.filter(&id, Cond::Compare((id.clone(), f), op.turned(), (v, from), -more)).into()));
                     }
                     let (u, t) = { let (Set::Var(u), t) = m.set(o)? else { return Err(wrong(o.at, "only a named thing can stand on this side").or(format!("{} {} {}", m.text(y.at), op.turned().sign(), m.text(x.at)))) }; (u, t) };
                     let (f, s) = whole(m.prop(w, &t, r.as_deref(), y.at)?);
                     let text = |s: Sort| matches!(s, Sort::Text | Sort::Path | Sort::Choice);
                     if s != sort && !(text(s) && text(sort)) { return Err(wrong(at, format!("`{word}` and `{w}` cannot be compared"))); }
-                    return Ok(Cond::Compare((v, from), op, (u, f)));
+                    return Ok(Cond::Compare((v, from), op, (u, f), more));
                 }
                 (ExprX::Number(n), Sort::Number) => Val::Int(*n),
                 (ExprX::Text(s), Sort::Date) => Val::Int(moment(s, m.now).ok_or_else(|| wrong(y.at, "this is not a date").or("\"2026-01-31\"   or   \"90 days ago\""))?),
                 (ExprX::Text(s), Sort::Text | Sort::Path | Sort::Choice) => {
                     if s.contains('*') && matches!(op, Op::Eq | Op::Ne) { return Err(wrong(y.at, "`=` takes text as it is").or(format!("{}{} like \"{s}\"", if op == Op::Ne { "not " } else { "" }, m.text(x.at)))); }
+                    // `c.name = "JSON.parse"` would quietly find nothing.
+                    if word == "name" && s.contains('.') && t.iter().all(|t| matches!(*t, "call" | "function" | "type")) {
+                        let e = wrong(y.at, "a name has no dot; what stands before it is not part of the name");
+                        return Err(if t.iter().all(|t| *t == "call") { wrong(y.at, format!("a name has no dot; look for the code instead of a call: find `{s}($$$)` {}", m.text(x.at).trim_end_matches(".name"))) } else { e.or(format!("{}.qname = \"{s}\"", m.text(x.at).trim_end_matches(".name"))) });
+                    }
                     if sort == Sort::Choice {
                         let with = |s: &Source| s.with.iter().map(|(c, v)| (*c, Test::Is(v.clone()))).collect::<Vec<_>>();
                         let one = |f: &Source| Set::from(&f.rel, with(f).into_iter().chain([(f.col, Test::Is(Val::text(s)))]).collect(), f.key);
-                        if let Some(set) = from.iter().map(one).reduce(Set::or) { m.named.push(Name { at: y.at, of: Some(word.clone()), within: None, text: s.clone(), path: false, set, near: from.iter().map(|f| (f.rel.clone(), with(f), f.col)).collect() }); }
+                        if let Some(set) = from.iter().map(one).reduce(Set::or) { m.named.push(Name { files: false, at: y.at, of: Some(word.clone()), within: None, text: s.clone(), path: false, set, near: from.iter().map(|f| (f.rel.clone(), with(f), f.col)).collect() }); }
                     }
                     Val::text(if sort == Sort::Path { s.trim_start_matches("./").trim_end_matches('/') } else { s })
                 }
@@ -564,12 +587,13 @@ impl Check<'_> {
                 let (mut base, mut via) = (of, vec![]);
                 while let SetX::Around(s, w) = &base.x { via.insert(0, Source::new(around(w).1, 1)); base = s; }
                 let i = self.position(base)?;
+                if let SetX::Around(_, w) = &of.x { stands(&self.scope[i].types.clone(), w, of.at)?; }
                 if grouped && word == "function" && rev.is_none() { via.push(Source::new(around(word).1, 1)); return Ok(Col::Near { of: i, via }); }
                 let types = if let SetX::Around(_, w) = &of.x { vec![around(w).0] } else { self.scope[i].types.clone() };
                 let (from, sort) = self.prop(word, &types, rev.as_deref(), e.at)?;
                 Col::Prop { of: i, via, from, sort }
             }
-            ExprX::Count(None) => if grouped { Col::Rows } else { return Err(wrong(e.at, "`count` alone counts the rows of a group; how many there are in all is said with every answer").or("group by …   or   count(functions g where g calls f)")) },
+            ExprX::Count(None) => if grouped { Col::Rows } else { return Err(wrong(e.at, "`count` alone counts the rows of a group; how many there are in all is said with every answer. A `count(…)` that is to be sorted by or shown is written out there again").or("group by …   or   count(functions g where g calls f)")) },
             ExprX::Count(Some(s)) => {
                 if grouped && matches!(&s.x, SetX::Word(w) if self.w.kind(w).is_some() && self.var(w).is_none()) { return Err(wrong(s.at, "the rows of a group are `count`, and different things in it `count(f)`").or("count")); }
                 if grouped { return Ok(Col::Different(self.position(s).map_err(|e| { let e = wrong(e.at, "in a group, only things named in `find` can be counted"); if let SetX::Where { set, name: Some(n), .. } = &s.x { e.or(format!("find …, {} {n}   with its condition after `where`, and then   count({n})", self.text(set.at))) } else { e } })?)); }

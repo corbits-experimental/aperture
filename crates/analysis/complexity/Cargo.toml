@@ -3,6 +3,9 @@ name = "aperture-analysis-complexity"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Cyclomatic and cognitive complexity, nesting, parameters and length"
+repository.workspace = true
+license-file.workspace = true
 
 [dependencies]
 aperture-model.workspace = true

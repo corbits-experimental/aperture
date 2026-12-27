@@ -1,10 +1,10 @@
 # Aperture checks its own layering: `aperture analyze layering --check`.
 # The first matching layer wins.
-ignore = ["target/**"]
+ignore = ["target/**", "conformance/cases/**"]
 
 [[layer]]
 name = "outside"        # tests, fixtures and build tools may use anything
-paths = ["xtask/**", "crates/testkit/**", "**/tests/**", "**/examples/**", "examples/**", "sidecars/**"]
+paths = ["xtask/**", "conformance/**", "crates/testkit/**", "**/tests/**", "**/examples/**", "examples/**", "sidecars/**"]
 may_use = ["*"]
 
 [[layer]]

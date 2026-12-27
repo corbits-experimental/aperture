@@ -1,0 +1,294 @@
+@ return_type types.inferred
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+func make1() box { return box{} }
+func use() { make1().open(); b := make1(); b.open() }
+@ return_two types.inferred
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+func load() (box, error) { return box{}, nil }
+func use() { b, err := load(); b.open(); _ = err }
+@ return_other_package types.inferred
+=== b/b.go
+package b
+type Box struct{ Size int }
+func New() *Box { return nil }
+func (*Box) Open() {}
+=== a.go
+package a
+import "pool/CASE/b"
+func use() { x := b.New(); x.Open(); _ = x.Size }
+@ new_and_address types.inferred
+=== a.go
+package a
+type box struct{}
+func (*box) open() {}
+func use() { b := new(box); b.open(); (&box{}).open(); c := &b; (*c).open() }
+@ assertion types.narrowing
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+func use(x any) { x.(box).open(); if b, ok := x.(box); ok { b.open() } }
+@ type_switch types.narrowing
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+type door struct{}
+func (door) open() {}
+func use(x any) { switch v := x.(type) { case box: v.open(); case *door: v.open() } }
+@ slice_element types.collections
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+func use(all []box) { all[0].open(); for _, b := range all { b.open() }; all[1:][0].open() }
+@ map_element types.collections
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+func use(all map[string]box) { all["a"].open(); for _, b := range all { b.open() }; if b, ok := all["a"]; ok { b.open() } }
+@ map_keys types.collections
+=== a.go
+package a
+type key struct{}
+func (key) text() {}
+func use(all map[key]int) { for k := range all { k.text() } }
+@ channel_element types.collections
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+func use(c chan box) { (<-c).open(); b := <-c; b.open(); for b := range c { b.open() } }
+@ select_receive types.collections
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+func use(c chan box) { select { case b := <-c: b.open() } }
+@ append_result types.collections
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+func use(all []box) { all = append(all, box{}); append(all, box{})[0].open() }
+@ generic_function types.generic
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+func same[T any](x T) T { return x }
+func use() { same(box{}).open(); same[box](box{}).open() }
+@ generic_type types.generic
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+type holder[T any] struct{ item T }
+func (h holder[T]) get() T { return h.item }
+func use(h holder[box]) { h.get().open(); h.item.open() }
+@ generic_two types.generic
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+type pair[K comparable, V any] struct{ k K; v V }
+func use(p pair[string, box]) { p.v.open() }
+@ generic_bound types.generic
+=== a.go
+package a
+type closer interface{ shut() }
+func use[T closer](x T) { x.shut() }
+@ generic_callback types.generic
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+func each[T any](all []T, f func(T)) { for _, x := range all { f(x) } }
+func use(all []box) { each(all, func(b box) { b.open() }) }
+@ generic_constraint types.generic
+=== a.go
+package a
+type number interface{ ~int | ~float64 }
+func sum[T number](x, y T) T { return x + y }
+var s = sum(1, 2)
+@ range_function types.iteration
+=== a.go
+package a
+import "iter"
+type box struct{}
+func (box) open() {}
+func all() iter.Seq[box] { return func(yield func(box) bool) {} }
+func use() { for b := range all() { b.open() } }
+@ alias_type types.alias
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+type crate = box
+func use(c crate) { c.open() }
+@ defined_from_struct types.alias
+=== a.go
+package a
+type row struct{ id int }
+type line row
+func use(l line) int { return l.id }
+@ alias_other_package types.alias
+=== b/b.go
+package b
+type Box struct{}
+func (Box) Open() {}
+=== a.go
+package a
+import "pool/CASE/b"
+type Box = b.Box
+func use(x Box) { x.Open() }
+@ interface_embeds types.extends
+=== a.go
+package a
+type base interface{ open() }
+type box interface{ base; shut() }
+func use(b box) { b.open(); b.shut() }
+@ self_reference types.recursive
+=== a.go
+package a
+type node struct{ next *node; name string }
+func use(n *node) string { return n.next.next.next.name }
+@ conversion types.inferred
+=== a.go
+package a
+type size int
+func (size) show() {}
+func use(x int) { size(x).show(); y := size(x); y.show() }
+@ function_result_field types.inferred
+=== a.go
+package a
+type box struct{ make func() door }
+type door struct{}
+func (door) shut() {}
+func use(b box) { b.make().shut() }
+@ interface_implemented dispatch.interface
+=== a/a.go
+package a
+type Shape interface{ Area() int }
+=== b/b.go
+package b
+type Square struct{}
+func (Square) Area() int { return 1 }
+type Circle struct{}
+func (*Circle) Area() int { return 2 }
+=== main.go
+package main
+import (
+	"pool/CASE/a"
+	"pool/CASE/b"
+)
+func use(s a.Shape) { s.Area() }
+func main() { use(b.Square{}); use(&b.Circle{}) }
+@ interface_not_implemented dispatch.interface
+=== a.go
+package a
+type shape interface{
+	area2() int
+	sides2() int
+}
+type square struct{}
+func (square) area2() int { return 1 }
+type odd struct{}
+func (odd) area2() string { return "" }
+func (odd) sides2() int { return 1 }
+func use(s shape) { s.area2() }
+@ interface_by_embedding dispatch.interface
+=== a.go
+package a
+type shape interface{ area3() int }
+type base struct{}
+func (base) area3() int { return 1 }
+type square struct{ base }
+func use(s shape) { s.area3() }
+var _ shape = square{}
+@ interface_standard dispatch.outside
+=== a.go
+package a
+import "fmt"
+type box struct{}
+func (box) String() string { return "" }
+func use() { fmt.Println(fmt.Stringer(box{}).String()) }
+@ interface_fits_through_pointer dispatch.interface
+=== a/a.go
+package a
+type Attr struct{}
+type Holder struct{}
+func (*Holder) Attrs(names ...string) []Attr { return nil }
+=== b/b.go
+package b
+import "pool/CASE/a"
+type Asks interface{ Attrs(n ...string) []a.Attr }
+type hidden interface{ secret() }
+type one struct {
+	name string
+	*a.Holder
+}
+type two struct{ one }
+type other struct{}
+func (other) Attrs(names string) []a.Attr { return nil }
+type third struct{}
+func (third) Attrs(names ...string) []string { return nil }
+@ interface_with_outside dispatch.interface
+=== a.go
+package a
+import "io"
+type rich interface {
+	io.Reader
+	gives(a, b int, c string) (n int, err error)
+}
+type all struct{}
+func (*all) Read(p []byte) (int, error) { return 0, nil }
+func (*all) gives(x int, y int, z string) (int, error) { return 0, nil }
+type some struct{}
+func (*some) gives(x int, y int, z string) (int, error) { return 0, nil }
+@ interface_method_like_its_type dispatch.interface
+=== a.go
+package a
+type spells interface{ word() []byte }
+type word []byte
+func (w word) word() []byte { return w }
+type other []byte
+func (o other) word() string { return "" }
+func use(s spells) { s.word() }
+@ interface_method_from_outside dispatch.interface
+=== a.go
+package a
+import "bytes"
+type sized interface{ Len() int }
+type page struct{ *bytes.Buffer }
+type row struct{ cells []int }
+func (r row) Len() int { return len(r.cells) }
+func use(s sized) { s.Len() }
+@ interface_method_is_a_field dispatch.interface
+=== a.go
+package a
+type lister interface{ items() []int }
+type kept struct{ items []int }
+type made struct{ items func() []int }
+type real struct{ all []int }
+func (r real) items() []int { return r.all }
+func use(l lister, k kept, m made) { l.items(); m.items(); _ = k.items }
+@ interface_wider dispatch.interface
+=== a.go
+package a
+type reader interface{ reads() }
+type both interface{
+	reader
+	writes()
+}
+type file struct{}
+func (file) reads() {}
+func (file) writes() {}
+func use(b both) { b.reads(); b.writes() }

@@ -13,6 +13,8 @@ Dicts .items = List<(0,1)>
 Dict,dict,defaultdict,OrderedDict .copy = Self
 Type,type = 0
 List,list,Sequence,Iterable,Iterator,Set,set,deque .enumerate = List<(?,0)>
+[*] -> __getitem__
+[] -> __iter__
 # Names that so many things have that they tell nothing.
 - .Close .Error .Len .Lock .Read .String .Unlock .Write .abs .absolute .accept .acquire .acquire_lock .add .add_done_callback
 - .add_reader .add_signal_handler .add_writer .all .anchor .and_then .any .append .appendleft .apply .as_integer_ratio .as_mut

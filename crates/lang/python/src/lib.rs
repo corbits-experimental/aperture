@@ -11,7 +11,7 @@ pub struct Python;
 struct PyRules;
 impl LanguageModule for Python {
     fn id(&self) -> &'static str { "python" }
-    fn version(&self) -> u32 { 6 }
+    fn version(&self) -> u32 { 11 }
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "python" | "py").then_some("py") }
     fn matches(&self, path: &str) -> bool { path.ends_with(".py") || path.ends_with(".pyi") }
     fn parse(&self, _: &str, src: &str) -> Option<Tree> { kit::parse(&tree_sitter_python::LANGUAGE.into(), src) }
@@ -68,10 +68,29 @@ static VOCAB: Vocabulary = Vocabulary {
     implicit: &["__*__"],
     inert: &["object", "ABC", "Generic", "Protocol", "NamedTuple", "TypedDict"],
 };
+/// Operators and the methods they run.
+const OPERATORS: &[(&str, &str)] = &[("+", "__add__"), ("-", "__sub__"), ("*", "__mul__"), ("/", "__truediv__"), ("//", "__floordiv__"), ("%", "__mod__"), ("**", "__pow__"), ("@", "__matmul__"), ("|", "__or__"), ("&", "__and__"), ("^", "__xor__"), ("<<", "__lshift__"), (">>", "__rshift__")];
+/// Is `self.name` assigned in this code?
+fn comes_up(code: &str, me: &str, name: &str) -> bool {
+    code.match_indices(&format!("{me}.{name}")).any(|(i, m)| {
+        let rest = code[i + m.len()..].trim_start_matches(' ');
+        !code[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_') && !code[i + m.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_') && (rest.starts_with(':') || rest.starts_with('=') && !rest.starts_with("=="))
+    })
+}
 fn at_module_level<'t>(at: Path<'_, 't>, n: Node<'t>) -> bool { ancestor(at, n, &["function_definition", "class_definition", "lambda"]).is_none() }
 
 impl Rules for PyRules {
     fn lang(&self) -> &'static str { "python" }
+    fn made_by_value(&self) -> bool { true }
+    fn runs_before<'t>(&self, at: kit::Path<'_, 't>, n: Node<'t>) -> bool {
+        let mut n = n;
+        while let Some(p) = at.parent(n) {
+            if matches!(p.kind(), "function_definition" | "lambda" | "block") { return false; }
+            if matches!(p.kind(), "default_parameter" | "typed_default_parameter") { return p.child_by_field_name("value") == Some(n) && at.parent(p).and_then(|l| at.parent(l)).is_some_and(|f| f.kind() == "function_definition"); }
+            n = p;
+        }
+        false
+    }
     fn types(&self) -> kit::Types {
         use kit::Pat::*;
         kit::Types {
@@ -79,14 +98,14 @@ impl Rules for PyRules {
             holds: &[("assignment", "left", "type", "right"), ("typed_parameter", "", "type", ""), ("typed_default_parameter", "name", "type", "value"), ("default_parameter", "name", "", "value"), ("named_expression", "name", "", "value"), ("as_pattern", "alias", "", "0")],
             each: &[("for_statement", "left", "right"), ("for_in_clause", "left", "right")],
             patterns: &[("pattern_list", Row), ("tuple_pattern", Row), ("list_pattern", Row), ("as_pattern_target", Same("0"))],
-            members: &[("attribute", "object", "attribute")], calls: &[("call", "function", "arguments")], elements: &[("subscript", "value")], lists: &["list", "set"], settles: &["await"],
-            choices: &[("conditional_expression", "0"), ("boolean_operator", "")], turns: &[("list", ""), ("sorted", ""), ("reversed", ""), ("set", ""), ("tuple", ""), ("iter", ""), ("copy.copy", ""), ("copy.deepcopy", ""), ("next", "[]"), ("max", "[]"), ("min", "[]"), ("enumerate", "enumerate")],
+            members: &[("attribute", "object", "attribute")], calls: &[("call", "function", "arguments")], elements: &[("subscript", "value")], lists: &["list", "set"], tuples: &["tuple", "expression_list"], yields: &["yield"], operators: OPERATORS, settles: &["await"],
+            choices: &[("conditional_expression", "0"), ("boolean_operator", ""), ("binary_operator", "")], turns: &[("list", ""), ("sorted", ""), ("reversed", ""), ("set", ""), ("tuple", ""), ("iter", ""), ("copy.copy", ""), ("copy.deepcopy", ""), ("next", "[]"), ("max", "[]"), ("min", "[]"), ("enumerate", "enumerate")],
             functions: VOCAB.functions, result: "return_type", returns: "return_statement", literals: &["lambda"],
             same: &["parenthesized_expression", "assignment"], untold: &["Any", "object"], this: &["self", "cls"], ..Default::default()
         }
     }
     fn defs<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, parent: Option<SymbolKind>, out: &mut Vec<Def<'t>>) {
-        if !matches!(n.kind(), "function_definition" | "class_definition" | "assignment" | "type_alias_statement") { return; }
+        if !matches!(n.kind(), "function_definition" | "class_definition" | "assignment" | "augmented_assignment" | "type_alias_statement" | "for_statement" | "as_pattern_target") { return; }
         let outer = at.parent(n).filter(|p| p.kind() == "decorated_definition").unwrap_or(n);
         let public = |x: Node| { let t = kit::text(x, src); !t.starts_with('_') || t.ends_with("__") };
         match n.kind() {
@@ -97,6 +116,31 @@ impl Rules for PyRules {
             "class_definition" => if let Some(name) = n.child_by_field_name("name") {
                 out.push(Def { kind: SymbolKind::Class, name, name_text: None, owner: None, outer, params: None, body: n.child_by_field_name("body"), exported: public(name) });
             },
+            // `type Row = dict`.
+            "type_alias_statement" => if let Some(name) = n.named_child(0).and_then(|t| t.named_child(0)).map(|t| if t.kind() == "generic_type" { t.named_child(0).unwrap_or(t) } else { t }).filter(|t| t.kind() == "identifier") {
+                out.push(Def { kind: SymbolKind::TypeAlias, name, name_text: None, owner: None, outer: n, params: None, body: None, exported: public(name) });
+            },
+            // What a loop or a `with` at the top of a file names stays there.
+            "for_statement" | "as_pattern_target" => {
+                if !at_module_level(at, n) || n.kind() == "as_pattern_target" && ancestor(at, n, &["with_statement", "except_clause"]).is_none_or(|w| w.kind() != "with_statement") { return; }
+                let Some(left) = (if n.kind() == "for_statement" { n.child_by_field_name("left") } else { n.named_child(0) }) else { return };
+                let mut v = vec![];
+                if left.kind() == "identifier" { v.push(left) } else if matches!(left.kind(), "pattern_list" | "tuple_pattern" | "list_pattern" | "tuple") { leaves(left, &["identifier"], &mut v); }
+                for name in v { out.push(Def { kind: SymbolKind::Variable, name, name_text: None, owner: None, outer: name, params: None, body: None, exported: public(name) }); }
+            }
+            // `self.size = 1`, where it first comes up: a part of the class.
+            "assignment" if n.child_by_field_name("left").is_some_and(|l| l.kind() == "attribute") => {
+                let Some((object, name)) = n.child_by_field_name("left").and_then(|l| Some((l.child_by_field_name("object")?, l.child_by_field_name("attribute")?))) else { return };
+                let me = kit::text(object, src);
+                if object.kind() != "identifier" || !matches!(me, "self" | "cls") { return; }
+                let Some(class) = ancestor(at, n, &["class_definition"]) else { return };
+                let (Some(of), Some(body)) = (class.child_by_field_name("name"), class.child_by_field_name("body")) else { return };
+                if comes_up(&src[body.start_byte()..n.start_byte()], me, kit::text(name, src)) { return; }
+                let word = kit::text(name, src);
+                let stated = children(body).filter(|s| s.kind() == "expression_statement").filter_map(|s| s.named_child(0)).any(|s| s.kind() == "assignment" && s.child_by_field_name("left").is_some_and(|l| kit::text(l, src) == word))
+                    || children(body).map(|d| if d.kind() == "decorated_definition" { d.child_by_field_name("definition").unwrap_or(d) } else { d }).any(|d| d.kind() == "function_definition" && d.child_by_field_name("name").is_some_and(|x| kit::text(x, src) == word));
+                if !stated { out.push(Def { kind: SymbolKind::Property, name, name_text: None, owner: Some(kit::text(of, src).into()), outer: n, params: None, body: None, exported: public(name) }); }
+            }
             "assignment" => if let Some(left) = n.child_by_field_name("left").filter(|l| matches!(l.kind(), "identifier" | "pattern_list" | "tuple_pattern" | "list_pattern")) {
                 let class = at.parent(n).and_then(|p| at.parent(p)).and_then(|p| at.parent(p)).is_some_and(|p| p.kind() == "class_definition");
                 if !(at_module_level(at, n) || class) { return; }
@@ -134,7 +178,7 @@ impl Rules for PyRules {
     fn imports(&self, n: Node, src: &str, out: &mut Vec<ImportFact>) {
         let t = |n: Node| squash(kit::text(n, src)).replace(' ', "");
         // `from .a import b as b` says that it passes `b` on.
-        let mk = |specifier, names: Vec<ImportedName>| { let public = names.iter().any(|m| m.alias.is_empty()) || children(n).any(|c| c.kind() == "aliased_import" && c.child_by_field_name("name").map(t) == c.child_by_field_name("alias").map(t)); ImportFact { specifier, mechanism: ImportMechanism::Static, names, span: span(n), in_def: None, exported: true, public } };
+        let mk = |specifier, names: Vec<ImportedName>| { let public = names.iter().any(|m| m.alias.is_empty()) || children(n).any(|c| c.kind() == "aliased_import" && c.child_by_field_name("name").map(t) == c.child_by_field_name("alias").map(t)); ImportFact { specifier, mechanism: ImportMechanism::Static, names, span: span(n), in_def: None, exported: true, public, hidden: false } };
         match n.kind() {
             "import_statement" => for c in children(n) {
                 match c.kind() {
@@ -158,18 +202,30 @@ impl Rules for PyRules {
                 }
                 out.push(mk(t(m), names));
             }
+            // `a = importlib.import_module("kit.a")`.
+            "assignment" => if n.child_by_field_name("left").is_some_and(|l| l.kind() == "identifier") && let Some(r) = n.child_by_field_name("right").filter(|r| r.kind() == "call")
+                && r.child_by_field_name("function").is_some_and(|f| matches!(kit::text(f, src), "importlib.import_module" | "import_module"))
+                && let Some(s) = r.child_by_field_name("arguments").and_then(|a| a.named_child(0)).filter(|s| s.kind() == "string") {
+                let s = kit::text(s, src).trim_matches(['"', '\'']);
+                if !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.')) {
+                    out.push(ImportFact { specifier: s.into(), mechanism: ImportMechanism::Dynamic, names: vec![ImportedName { name: "*".into(), alias: s.into() }], span: span(n), in_def: None, exported: false, public: false, hidden: false });
+                }
+            },
             _ => {}
         }
     }
     fn locals<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, out: &mut Vec<Local>) {
-        let fun = ancestor(at, n, VOCAB.functions);
+        // Only for the few nodes that declare something.
+        let fun = || ancestor(at, n, VOCAB.functions);
         let (p, s) = match n.kind() {
             "parameters" | "lambda_parameters" => (Some(n), at.parent(n)),
-            "assignment" | "augmented_assignment" => (n.child_by_field_name("left").filter(|l| matches!(l.kind(), "identifier" | "pattern_list" | "tuple_pattern" | "list_pattern")), fun),
-            "for_statement" => (n.child_by_field_name("left"), fun),
-            "named_expression" => (n.child_by_field_name("name"), fun),
+            "assignment" | "augmented_assignment" => (n.child_by_field_name("left").filter(|l| matches!(l.kind(), "identifier" | "pattern_list" | "tuple_pattern" | "list_pattern")), fun()),
+            "for_statement" => (n.child_by_field_name("left"), fun()),
+            "named_expression" => (n.child_by_field_name("name"), fun()),
             "for_in_clause" => (n.child_by_field_name("left"), at.parent(n)),
-            "as_pattern_target" => (Some(n), fun),
+            "as_pattern_target" => (Some(n), fun()),
+            // `case Cup() as c`.
+            "as_pattern" if at.parent(n).is_some_and(|p| p.kind() == "case_pattern") => (n.named_child((n.named_child_count() as u32).saturating_sub(1)).filter(|x| x.kind() == "identifier"), fun()),
             _ => return,
         };
         let (Some(p), Some(s)) = (p, s) else { return };
@@ -189,7 +245,8 @@ impl Rules for PyRules {
             let o = kit::text(p.child_by_field_name("object")?, src);
             let q = if o.len() <= 80 && o.chars().all(|c| c.is_alphanumeric() || "_.".contains(c)) { o.to_string() } else { "?".into() };
             let base = at.parent(p).is_some_and(|l| l.kind() == "argument_list" && at.parent(l).is_some_and(|g| g.kind() == "class_definition"));
-            return Some(Ref { kind: if base { RefKind::Extends } else if callee(p) { RefKind::Call } else { RefKind::Read }, qualifier: Some(q) });
+            let write = at.parent(p).is_some_and(|a| a.kind() == "assignment" && a.child_by_field_name("left") == Some(p));
+            return Some(Ref { kind: if base { RefKind::Extends } else if callee(p) { RefKind::Call } else if write { RefKind::Write } else { RefKind::Read }, qualifier: Some(q) });
         }
         if p.kind() == "keyword_argument" && is("name") { return None; }
         if p.kind() == "argument_list" && at.parent(p).is_some_and(|g| g.kind() == "class_definition") { return Some(Ref { kind: RefKind::Extends, qualifier: None }); }
@@ -247,6 +304,16 @@ impl Rules for PyRules {
 /// Names of `typing` that take types in brackets.
 const TYPING: [&str; 26] = ["Type", "type", "Union", "Optional", "List", "list", "Dict", "dict", "Tuple", "tuple", "Set", "set", "FrozenSet", "Callable", "Sequence", "Iterable", "Iterator", "Generator", "Mapping", "Awaitable", "Coroutine", "AsyncIterator", "AsyncGenerator", "ClassVar", "Annotated", "Final"];
 
+/// Does the file of a package give something this name? Then it hides a module
+/// in the package.
+fn defines(p: &dyn ProjectView, init: &str, name: &str) -> bool {
+    let package = init.trim_end_matches("/__init__.py").rsplit('/').next().unwrap_or("");
+    p.imports(init).iter().any(|i| i.names.iter().any(|n| n.alias == name && !(n.name == name && matches!(i.specifier.rsplit('.').next(), Some(last) if last.is_empty() || last == package))))
+        || p.read(init).is_some_and(|s| s.lines().any(|l| match ["def ", "class ", "async def "].iter().find_map(|w| l.strip_prefix(w)) {
+            Some(r) => r.strip_prefix(name).is_some_and(|r| r.starts_with(['(', ':', '['])),
+            None => l.strip_prefix(name).map(str::trim_start).is_some_and(|r| r.starts_with('=') && !r.starts_with("==") || r.starts_with(':') && l.contains('=')),
+        }))
+}
 struct PyResolver { roots: Vec<String> }
 impl PyResolver {
     fn module(&self, p: &dyn ProjectView, dir: &str, dotted: &str) -> Option<String> {
@@ -256,6 +323,20 @@ impl PyResolver {
     }
 }
 impl ImportResolver for PyResolver {
+    fn order(&self) -> Ancestors { Ancestors::Linear }
+    fn parts_are_called(&self) -> bool { false }
+    fn within(&self, outer: &str, inner: &str) -> bool { outer == inner }
+    fn names_file(&self, from: &str, specifier: &str, name: &str, path: &str) -> bool {
+        let file = path.trim_end_matches(".pyi").trim_end_matches(".py");
+        let file = file.strip_suffix("/__init__").unwrap_or(file);
+        let rest = specifier.trim_start_matches('.');
+        let dots = specifier.len() - rest.len();
+        let want = if rest.is_empty() { name.to_string() } else { format!("{}/{name}", rest.replace('.', "/")) };
+        let Some(before) = file.strip_suffix(want.as_str()) else { return false };
+        if dots == 0 { return before.is_empty() || before.ends_with('/'); }
+        let up = (1..dots).fold(dir_of(from), |d, _| dir_of(d));
+        before.trim_end_matches('/') == up
+    }
     fn resolve(&self, from: &str, i: &ImportFact, p: &dyn ProjectView) -> Vec<ImportTarget> {
         let dots = i.specifier.chars().take_while(|c| *c == '.').count();
         let rest = &i.specifier[dots..];
@@ -272,6 +353,8 @@ impl ImportResolver for PyResolver {
         // `from pkg import mod`: the name may be a submodule.
         for n in i.names.iter().filter(|n| n.name != "*") {
             let d = if rest.is_empty() { n.name.clone() } else { format!("{rest}.{}", n.name) };
+            // What the package itself calls so comes first.
+            if let Some(ImportTarget::File(init)) = out.first() && init.ends_with("__init__.py") && defines(p, init, &n.name) { continue; }
             if let Some(f) = find(&d).map(ImportTarget::File) && !out.contains(&f) { out.push(f); }
         }
         if out.is_empty() && dots == 0 {

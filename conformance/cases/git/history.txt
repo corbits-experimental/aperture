@@ -1,0 +1,369 @@
+@ one_commit history.created
+=== Ann: first
++++ a.ts
+export function one() { return 1; }
+@ body_changed history.changed
+=== Ann: first
++++ a.ts
+export function one() {
+  return 1;
+}
+=== Bob: second
++++ a.ts
+export function one() {
+  return 2;
+}
+@ only_other_changed history.unchanged
+=== Ann: first
++++ a.ts
+export function one() {
+  return 1;
+}
+
+export function two() {
+  return 1;
+}
+=== Bob: second
++++ a.ts
+export function one() {
+  return 1;
+}
+
+export function two() {
+  return 2;
+}
+@ moved_down history.unchanged
+=== Ann: first
++++ a.ts
+export function one() {
+  return 1;
+}
+=== Bob: line above
++++ a.ts
+export const size = 1;
+export const more = 2;
+
+export function one() {
+  return 1;
+}
+@ added_later history.created
+=== Ann: first
++++ a.ts
+export const size = 1;
+=== Bob: second
++++ a.ts
+export const size = 1;
+
+export function one() {
+  return 1;
+}
+@ signature_changed history.changed
+=== Ann: first
++++ a.ts
+export function one(a: number) {
+  return a;
+}
+=== Bob: second
++++ a.ts
+export function one(a: number, b: number) {
+  return a;
+}
+@ comment_changed history.changed
+=== Ann: first
++++ a.ts
+export function one() {
+  // before
+  return 1;
+}
+=== Bob: second
++++ a.ts
+export function one() {
+  // after
+  return 1;
+}
+@ spacing_changed history.changed
+=== Ann: first
++++ a.ts
+export function one() {
+  return 1;
+}
+=== Bob: second
++++ a.ts
+export function one() {
+    return 1;
+}
+@ changed_and_back history.changed
+=== Ann: first
++++ a.ts
+export function one() {
+  return 1;
+}
+=== Bob: second
++++ a.ts
+export function one() {
+  return 2;
+}
+=== Cem: third
++++ a.ts
+export function one() {
+  return 1;
+}
+@ file_renamed history.file_renamed
+=== Ann: first
++++ a.ts
+export function one() {
+  return "CASE 1";
+}
+=== Bob: rename
+mv a.ts b.ts
+@ file_moved_to_folder history.file_renamed
+=== Ann: first
++++ a.ts
+export function one() {
+  return "CASE 1";
+}
+=== Bob: move
+mv a.ts src/deep/a.ts
+=== Cem: change
++++ src/deep/a.ts
+export function one() {
+  return "CASE 2";
+}
+@ file_renamed_and_changed history.file_renamed
+=== Ann: first
++++ a.ts
+export function one() {
+  const a = "CASE".length;
+  const b = 2;
+  const c = 3;
+  const d = 4;
+  return a + b + c + d;
+}
+=== Bob: rename and change
+rm a.ts
++++ b.ts
+export function one() {
+  const a = "CASE".length;
+  const b = 2;
+  const c = 3;
+  const d = 5;
+  return a + b + c + d;
+}
+@ file_renamed_twice history.file_renamed
+=== Ann: first
++++ a.ts
+export function one() {
+  return "CASE 1";
+}
+=== Bob: rename
+mv a.ts b.ts
+=== Cem: again
+mv b.ts c.ts
+@ file_renamed_and_replaced history.file_renamed
+=== Ann: first
++++ a.ts
+export function one() {
+  return "CASE 1";
+}
+=== Bob: rename
+mv a.ts b.ts
+=== Cem: new at old place
++++ a.ts
+export function other() {
+  return "something else entirely";
+}
+@ file_deleted_and_back history.deleted
+=== Ann: first
++++ a.ts
+export function one() {
+  return "CASE 1";
+}
++++ b.ts
+export const b = 1;
+=== Bob: delete
+rm a.ts
+=== Cem: restore
++++ a.ts
+export function one() {
+  return "CASE 1";
+}
+@ function_deleted_and_back history.deleted
+=== Ann: first
++++ a.ts
+export const size = 1;
+
+export function one() {
+  return "CASE 1";
+}
+=== Bob: delete
++++ a.ts
+export const size = 1;
+=== Cem: restore
++++ a.ts
+export const size = 1;
+
+export function one() {
+  return "CASE 1";
+}
+@ several_files_one_commit history.changed
+=== Ann: first
++++ a.ts
+export function one() {
+  return 1;
+}
++++ b.ts
+export function two() {
+  return 1;
+}
+=== Bob: both
++++ a.ts
+export function one() {
+  return 2;
+}
++++ b.ts
+export function two() {
+  return 2;
+}
+@ merged_branch history.merge
+=== Ann: first
++++ a.ts
+export function one() {
+  return 1;
+}
+
+export function two() {
+  return 1;
+}
+=== Ann: branch
+$ git checkout -q -b CASE_side
+=== Bob: on the branch
++++ a.ts
+export function one() {
+  return 2;
+}
+
+export function two() {
+  return 1;
+}
+=== Ann: back
+$ git checkout -q main
+=== Cem: on main
++++ b.ts
+export function other() {
+  return 1;
+}
+=== Ann: merge
+$ git merge -q --no-ff --no-edit CASE_side
+@ merge_resolved history.merge
+=== Ann: first
++++ a.ts
+export function one() {
+  return 1;
+}
+=== Ann: branch
+$ git checkout -q -b CASE_side
+=== Bob: on the branch
++++ a.ts
+export function one() {
+  return 2;
+}
+=== Ann: back
+$ git checkout -q main
+=== Cem: on main
++++ a.ts
+export function one() {
+  return 3;
+}
+=== Ann: merge
+$ git merge -q --no-commit -s ours CASE_side
++++ a.ts
+export function one() {
+  return 4;
+}
+@ method_changed history.languages
+=== Ann: first
++++ a.py
+class Cup:
+    def open(self):
+        return 1
+
+    def shut(self):
+        return 1
+=== Bob: second
++++ a.py
+class Cup:
+    def open(self):
+        return 2
+
+    def shut(self):
+        return 1
+@ go_method_changed history.languages
+=== Ann: first
++++ a.go
+package a
+
+type Cup struct{}
+
+func (Cup) Open() int {
+	return 1
+}
+=== Bob: second
++++ a.go
+package a
+
+type Cup struct{}
+
+func (Cup) Open() int {
+	return 2
+}
+@ rust_method_changed history.languages
+=== Ann: first
++++ a.rs
+pub struct Cup;
+
+impl Cup {
+    pub fn open(&self) -> u32 {
+        1
+    }
+}
+=== Bob: second
++++ a.rs
+pub struct Cup;
+
+impl Cup {
+    pub fn open(&self) -> u32 {
+        2
+    }
+}
+@ lines_of_two_people history.blame
+=== Ann: first
++++ a.ts
+export function one() {
+  const a = 1;
+  const b = 2;
+  return a + b;
+}
+=== Bob: second
++++ a.ts
+export function one() {
+  const a = 1;
+  const b = 3;
+  return a + b;
+}
+@ decorated_changed history.languages
+=== Ann: first
++++ a.py
+def named(x):
+    return lambda f: f
+
+@named("a")
+def one():
+    return 1
+=== Bob: decorator
++++ a.py
+def named(x):
+    return lambda f: f
+
+@named("b")
+def one():
+    return 1

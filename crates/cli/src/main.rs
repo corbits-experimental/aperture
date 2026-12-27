@@ -2,7 +2,7 @@
 
 use aperture_lib::model::{Error, Report, Severity, Shape, Progress};
 use aperture_service::{Client, Reply, Request, to_report};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use serde_json::{Map, Value, json};
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
@@ -19,7 +19,7 @@ static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 pub static ALLOCATOR_SETTINGS: &[u8; 48] = b"dirty_decay_ms:0,muzzy_decay_ms:0,narenas:8\0\0\0\0\0";
 
 #[derive(Parser)]
-#[command(name = "aperture", version, about = "Code intelligence for people and agents", after_help = "A TARGET is a symbol name (Type.method), path#Name, path:line[:column], or an id from an earlier answer.\nExit codes: 0 success, 1 failure, 2 usage, 3 not found, 4 findings with --check.")]
+#[command(name = "aperture", version, about = "Code intelligence for people and agents", before_help = START, after_help = "A TARGET is a symbol name (Type.method), path#Name, path:line[:column], or an id from an earlier answer.\nExit codes: 0 success, 1 failure, 2 usage, 3 not found, 4 findings with --check.")]
 struct Cli {
     /// Project directory; found from the current one by default
     #[arg(short = 'C', long, global = true)]
@@ -38,6 +38,9 @@ struct Cli {
     /// Keep the index in memory; write nothing to the project except annotations
     #[arg(long, global = true)]
     ephemeral: bool,
+    /// Index a project that has no index yet, however long that takes; `auto_index = true` in aperture.toml does the same
+    #[arg(long, global = true)]
+    auto_index: bool,
     /// Allow this project's plugins and compilers for this run
     #[arg(long, global = true)]
     trust: bool,
@@ -48,7 +51,7 @@ struct Cli {
 struct T { target: String }
 #[derive(Subcommand)]
 enum Cmd {
-    /// Bring the index up to date; --rebuild starts over from cached facts
+    /// Index the code and its history, once per project; --rebuild starts over from cached facts. Later commands keep the index up to date
     Index { #[arg(long)] rebuild: bool },
     /// What is indexed, and how precisely
     Status,
@@ -78,9 +81,9 @@ enum Cmd {
     /// Uses of a symbol
     Refs { target: String, #[arg(long, default_value = "best")] policy: String, #[arg(short, long)] kind: Vec<String> },
     /// Functions that call a symbol, level by level
-    Callers { target: String, #[arg(short, long, default_value_t = 3)] depth: u32 },
+    Callers { target: String, #[arg(short, long, default_value_t = 1)] depth: u32 },
     /// Functions a symbol calls, level by level
-    Callees { target: String, #[arg(short, long, default_value_t = 3)] depth: u32 },
+    Callees { target: String, #[arg(short, long, default_value_t = 1)] depth: u32 },
     /// Files and packages a file imports, or with --reverse its importers; of a directory, what it uses, and of two, through which names
     Deps { target: String, on: Option<String>, #[arg(short, long)] reverse: bool, #[arg(short, long, default_value_t = 1)] depth: u32, #[arg(short, long)] mechanism: Option<String>, #[arg(long)] tests: bool },
     /// Comments of a file, range or symbol; everything without a target
@@ -95,8 +98,12 @@ enum Cmd {
     Log { #[arg(default_value = "")] path: String },
     /// Who wrote a symbol, file or range
     Blame(T),
-    /// Symbols changed since a revision, up to another one or to the files as they are now
-    Diff { from: String, to: Option<String> },
+    /// Symbols added, removed, moved or edited since a revision, as a plain
+    /// list; `review` says what the change means
+    Diff { from: String, to: Option<String>, /// Only what was added, removed, moved, renamed, or changed its signature, or was only modified, as in `--only moved,renamed`. With `--path`, what moved out of there counts as removed, too, and what moved in as added
+        #[arg(long)] only: Option<String>, /// Only this kind, such as function, method, struct or file. A file that moved is one row, unless this asks for what is in it
+        #[arg(short, long)] kind: Option<String>, /// Only in this directory, file or glob, now or before
+        #[arg(short, long)] path: Option<String> },
     /// What a reviewer should know about a change: risk, what it breaks and
     /// reaches, tests to run, and what it left out
     Review { /// Compare with the point where work left this revision, such as main; without it, uncommitted changes or the last commit
@@ -110,8 +117,9 @@ enum Cmd {
         #[arg(short, long, default_value_t = 2000)] budget: u64, #[arg(short, long)] path: Option<String> },
     /// Record metrics for past commits, for `analyze trend`
     Backfill { #[arg(long, default_value_t = 1000)] commits: u64 },
-    /// Run an analysis; without a name, list them. `analyze NAME --help` says
-    /// what one takes
+    /// Ready-made answers about structure, quality, tests, bugs, owners and
+    /// changes; without a name, list them all. `analyze NAME --help` says what
+    /// one takes
     #[command(disable_help_flag = true)]
     Analyze { /// What this command or one analysis takes
         #[arg(short, long)] help: bool,
@@ -119,8 +127,9 @@ enum Cmd {
         analysis: Option<String>, /// What it is about, such as a directory, then name=value
         params: Vec<String>, /// Exit with 4 if there are warnings or errors; notes do not count
         #[arg(long)] check: bool },
-    /// Ask in Aperture's own query language (experimental); without a query,
-    /// explain it. `-` reads the query from standard input
+    /// Whatever has no ready-made answer: code picked by its properties, or how
+    /// one thing reaches another, in Aperture's own query language
+    /// (experimental). Without a query, explain it. `-` reads the query from standard input
     Ask { query: Vec<String>, /// List the steps taken
         #[arg(long)] explain: bool },
     /// Add facts from a SCIP index
@@ -155,6 +164,8 @@ fn from_here(root: &std::path::Path, t: &str) -> String {
 
 /// Work that takes longer than this gets a line on the terminal.
 const PATIENCE: Duration = Duration::from_secs(2);
+const LOG_AFTER: Duration = Duration::from_secs(5);
+const LOG_EVERY: Duration = Duration::from_secs(20);
 /// Does the work, and tells whoever sits at a terminal how far it is.
 /// What stands before the first `name=` has no name of its own. `path` makes
 /// paths out of what was written in some directory.
@@ -167,21 +178,24 @@ fn subject(params: &[String], path: &dyn Fn(&str) -> String) -> Result<(Option<S
 }
 fn waiting<T>(work: impl FnOnce(&Progress) -> T) -> T {
     let watch = Progress::default();
-    if !std::io::stderr().is_terminal() { return work(&watch); }
+    // Whoever cannot see a line change, such as an agent, gets one now and
+    // then: silence for minutes looks like a program that hangs.
+    let seen = std::io::stderr().is_terminal();
     let (over, wait) = std::sync::mpsc::channel::<()>();
     std::thread::scope(|s| {
         let w = watch.clone();
         s.spawn(move || {
             let (from, mut told) = (Instant::now(), false);
-            while let Err(RecvTimeoutError::Timeout) = wait.recv_timeout(if told { Duration::from_millis(250) } else { PATIENCE }) {
+            while let Err(RecvTimeoutError::Timeout) = wait.recv_timeout(match (seen, told) { (true, true) => Duration::from_millis(250), (true, false) => PATIENCE, (false, false) => LOG_AFTER, (false, true) => LOG_EVERY }) {
                 let what: String = w.now().map(|n| n.to_string()).unwrap_or_default().chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+                if !seen { eprintln!("aperture: still working after {} s{}{what}", from.elapsed().as_secs(), if what.is_empty() { "" } else { ": " }); told = true; continue; }
                 // One line, and it may not wrap.
                 let line = format!("{} s  {what}", from.elapsed().as_secs());
-                let cut: String = line.chars().take(90).collect();
+                let cut: String = line.chars().take(120).collect();
                 eprint!("\r\x1b[K{cut}{}  (Ctrl-C ends it)", if cut.len() < line.len() { "…" } else { "" });
                 told = true;
             }
-            if told { eprint!("\r\x1b[K"); }
+            if told && seen { eprint!("\r\x1b[K"); }
         });
         let r = work(&watch);
         drop(over);
@@ -249,12 +263,13 @@ fn run(cli: Cli) -> Result<u8, Error> {
         Cmd::History(t) => ("history", json!({ "target": p(&t.target) })),
         Cmd::Log { path } => ("log", json!({ "path": p(path) })),
         Cmd::Blame(t) => ("blame", json!({ "target": p(&t.target) })),
-        Cmd::Diff { from, to } => ("diff", json!({ "from": from, "to": to })),
+        Cmd::Diff { from, to, only, kind, path } => ("diff", json!({ "from": from, "to": to, "only": only.clone().unwrap_or_default(), "kind": kind, "path": path.clone().unwrap_or_default() })),
         Cmd::Backfill { commits } => ("backfill", json!({ "commits": commits })),
         Cmd::Limits => ("limits", json!({})),
         Cmd::Analyze { analysis: None, .. } if !cli.bare && matches!(cli.format.as_deref(), None | Some("text" | "compact")) => ("catalogue", json!({})),
         Cmd::Analyze { analysis: None, .. } => ("analyses", json!({})),
         Cmd::Analyze { analysis, help: true, .. } => ("catalogue", json!({ "name": analysis })),
+        Cmd::Analyze { analysis: Some(a), params, .. } if a.contains(' ') && params.is_empty() => ("catalogue", json!({ "name": a })),
         Cmd::Analyze { analysis, params, check: c, .. } => {
             check = *c;
             let (about, mut m) = subject(params, &p)?;
@@ -278,8 +293,12 @@ fn run(cli: Cli) -> Result<u8, Error> {
     let mut args = args.as_object().unwrap().clone();
     if !matches!(op, "analyze" | "read") && let Some(l) = cli.limit { args.insert("limit".into(), l.into()); }
     if let Some(c) = &cli.cursor { args.insert("cursor".into(), c.clone().into()); }
-    let c = if cli.ephemeral { Client::ephemeral(&root, cli.trust)? } else { Client::new(&root, false, cli.trust)? };
+    let c = if cli.ephemeral { Client::ephemeral(&root, cli.trust)? } else { Client::new(&root, false, cli.trust)?.auto_index(cli.auto_index) };
     let r: Reply = waiting(|w| c.call_with(&Request::new(op, args), w))?;
+    if matches!(cli.cmd, Cmd::Index { .. }) && !cli.ephemeral {
+        eprintln!("The code is indexed and can be asked about. Now its history; to stop this loses nothing, and `aperture index` goes on from there.");
+        waiting(|w| c.call_with(&Request::new("read_history", Map::new()), w))?;
+    }
     for w in &r.warnings { eprintln!("warning: {w}"); }
     // Warnings and errors count; notes are advice, wherever they stand.
     fn fails(r: &Report) -> bool { match &r.shape { Shape::Findings { items } => items.iter().any(|i| i.severity != Severity::Note), Shape::Sections { sections } => sections.iter().any(fails), _ => false } }
@@ -303,23 +322,59 @@ fn run(cli: Cli) -> Result<u8, Error> {
 }
 /// What to do for whoever types only the name: questions, not 36 commands.
 const START: &str = "\
-What did my change do?                    aperture review [REVISION]
-How is one thing tied to others?          aperture deps A [B]    aperture callers NAME      aperture refs NAME
-Which code is like this?                  aperture ask 'find functions f where …'      aperture pattern '$X.unwrap()'
-What ranks worst, what breaks a rule?     aperture analyze [NAME]      aperture analyze risk
-Where is it, and what is it?              aperture search WORDS      aperture map      aperture symbol NAME
-
-`aperture analyze` lists the analyses, `aperture analyze \"words\"` finds one, `aperture ask` explains the
-query language, and `aperture --help` lists every command.
+What did my change do, what may it break?    aperture review [REVISION]
+What is wrong, risky, copied, unused, …?     aperture analyze          lists over 60 ready-made answers
+                                             aperture analyze \"words\"  finds the one you need
+How is one thing tied to others?             aperture deps A [B]   aperture callers NAME   aperture refs NAME
+Which code has these properties?             aperture ask 'find functions f where f.parameters > 5'
+How does A get to B?                         aperture ask          explains the query language
+Which code looks like this?                  aperture pattern '$X.unwrap()'
+Where is it, and what is it?                 aperture search WORDS   aperture map   aperture symbol NAME
 ";
+/// Other words that people look for a command by, as analyses have them.
+const WORDS: &[(&str, &str)] = &[
+    ("outline", "overview of a file,contents,structure of a file,skeleton"), ("symbol", "defined,definition,declaration,signature"), ("symbols", "defined,list functions,list classes"),
+    ("goto", "definition,jump"), ("refs", "references,usages,used,mentions"), ("callers", "calls,who calls,invoked"), ("callees", "calls,called by it,invokes"),
+    ("deps", "dependencies,imports,imported,pulls in,between directories"), ("history", "evolution,change by change,over time,versions"), ("log", "commits"), ("blame", "author,last touched,who wrote"),
+    ("diff", "moved,renamed,compare,since"), ("review", "pull request,merge,summary"), ("map", "overview,introduction,important"), ("pattern", "every place,every spot,structural search,code shape"),
+    ("grep", "regex,text"), ("search", "words,mention,topic"), ("ask", "filter,longer than,more than,chain of calls,path from,query"), ("status", "size,languages,indexed"), ("read", "source,body"),
+];
+/// A command that does not exist, or a question typed as one, is a search among
+/// the commands and the analyses.
+fn unknown_command() -> String {
+    use aperture_lib::module_api::{Manifest, catalogue};
+    let (mut said, mut root, mut args) = (vec![], None, std::env::args().skip(1));
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "-C" | "--root" => root = args.next().map(PathBuf::from),
+            "-f" | "--format" | "-n" | "--limit" | "--cursor" => { args.next(); }
+            _ if a.starts_with('-') => {}
+            _ => said.push(a),
+        }
+    }
+    let said = said.join(" ");
+    let mut all: Vec<Manifest> = Cli::command().get_subcommands().map(|c| Manifest { group: catalogue::COMMAND.into(), ..Manifest::new(c.get_name(), &c.get_about().map(|a| a.to_string()).unwrap_or_default()).words(WORDS.iter().find(|w| w.0 == c.get_name()).map_or("", |w| w.1)) }).collect();
+    let commands: Vec<String> = all.iter().map(|m| m.id.clone()).collect();
+    // Without a project there are still the commands.
+    let analyses = root.or_else(|| Some(aperture_lib::find_root(&std::env::current_dir().ok()?))).and_then(|d| Client::new(&d.canonicalize().ok()?, false, false).ok()).and_then(|c| c.call(&Request::new("analyses", Map::new())).ok());
+    // Some analyses are commands as well, and those are shorter.
+    all.extend(analyses.and_then(|r| serde_json::from_value::<Vec<Manifest>>(r.data).ok()).unwrap_or_default().into_iter().filter(|m| !commands.contains(&m.id)));
+    let near = catalogue::commands(&all, &said).map_or(String::new(), |t| format!(" Near it:\n{t}"));
+    format!("`{said}` is not a command.{near}\n`aperture --help` lists the commands, `aperture analyze` the ready-made answers.")
+}
 fn main() -> std::process::ExitCode {
-    if std::env::args_os().len() == 1 { print!("{START}"); return 0.into(); }
+    if std::env::args_os().len() == 1 { print!("{START}\nEvery command: aperture --help\n"); return 0.into(); }
     #[cfg(feature = "tracy")]
     {
         use tracing_subscriber::layer::SubscriberExt;
         let _ = tracing_subscriber::util::SubscriberInitExt::try_init(tracing_subscriber::registry().with(tracing_tracy::TracyLayer::default()));
     }
-    match run(Cli::parse()) {
+    let cli = Cli::try_parse().unwrap_or_else(|e| {
+        if e.kind() != clap::error::ErrorKind::InvalidSubcommand { e.exit() }
+        eprintln!("error: {}", unknown_command());
+        std::process::exit(2)
+    });
+    match run(cli) {
         Ok(c) => c.into(),
         Err(e) => { eprintln!("error: {e}"); match e { Error::NotFound(_) => 3, Error::Invalid(_) => 2, _ => 1 }.into() }
     }
