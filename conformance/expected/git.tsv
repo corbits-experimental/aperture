@@ -1,4 +1,4 @@
-# ffecc2de9efd4d8e
+# fedfaf1f28a88417
 added_later	asked	added_later/a.ts:one	one	added_later/second
 added_later	blame	added_later/a.ts:one	one	Bob=3
 added_later	diff	added_later/second:added_later/a.ts:one	one	added
@@ -123,6 +123,12 @@ diff_same_name_two_files	file	diff_same_name_two_files/a.ts	-	diff_same_name_two
 diff_same_name_two_files	file	diff_same_name_two_files/b.ts	-	diff_same_name_two_files/first diff_same_name_two_files/second
 diff_same_name_two_files	touched	diff_same_name_two_files/a.ts:run	run	diff_same_name_two_files/first
 diff_same_name_two_files	touched	diff_same_name_two_files/b.ts:run	run	diff_same_name_two_files/first diff_same_name_two_files/second
+diff_same_names	diff	diff_same_names/first:diff_same_names/a.js:View	View	added
+diff_same_names	diff	diff_same_names/second:diff_same_names/a.js:View	View	added
+diff_same_names	file	diff_same_names/a.js	-	diff_same_names/first diff_same_names/second
+diff_same_names_one_edited	diff	diff_same_names_one_edited/first:diff_same_names_one_edited/a.js:View	View	added
+diff_same_names_one_edited	diff	diff_same_names_one_edited/second:diff_same_names_one_edited/a.js:View	View	modified
+diff_same_names_one_edited	file	diff_same_names_one_edited/a.js	-	diff_same_names_one_edited/first diff_same_names_one_edited/second
 diff_swapped	asked	diff_swapped/a.go:one	one	diff_swapped/first maybe=diff_swapped/second
 diff_swapped	asked	diff_swapped/a.go:two	two	diff_swapped/first
 diff_swapped	blame	diff_swapped/a.go:one	one	Bob=3

@@ -61,7 +61,7 @@ Say what to find, give it a name, and speak of it by that name.
 <!--since-->- `changed` includes what was added. Neither an import nor a re-export is a use; `reexported` tells the latter.
 <!--property-->- `f.signature` is the text of the declaration, with types and words such as `async`: `f.signature like "*Result<*"`.
 <!--group-->- `f.body` is a function's code without comments and layout, for comparing: `group by f.name, f.body having count >= 3`.
-- Commits are those of all branches that led here. They are shown with author and date unless `show` says otherwise. A merge (`is_merge`) touches nothing itself. A file keeps its history when it is renamed.
+- Commits are those of all branches that led here. They are shown with author and date unless `show` says otherwise. A merge (`is_merge`) touches nothing itself. A file keeps its history when it is renamed, and so does a function that is renamed or moved as it is.
 - `is_test` goes by the usual names (`.test.`, `_test`, a directory `tests`…) and what `[tests]` in `aperture.toml` adds. `generated` is code that a tool wrote; reports leave it out, and a rule can say `not f.generated`.
 <!--in-->- `f.directory` is the one that directly holds the file; `f in "src"` also takes all below it.
 <!--in-->- `x in tries` means in the part that is guarded, not in `catch`.

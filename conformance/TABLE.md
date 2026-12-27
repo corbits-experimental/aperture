@@ -101,8 +101,8 @@ Written by `cargo run --release -p aperture-conformance`; do not edit. `✓` all
 | `flow.files`: through functions of other files | ✓ 56/56 | ✓ 58/58 | ✓ 68/68 | ✓ 45/45 | – |
 | `flow.fields`: through parts of objects, and not through other parts | ✓ 147/147 | ✓ 80/80 | ~ 189/191 | ✓ 91/91 | – |
 | `flow.collections`: through lists, maps and loops | ~ 60/61 | ~ 62/63 | ~ 57/59 | ~ 51/52 | – |
-| `diff.added`: functions that a commit adds and takes away | – | – | – | – | ✓ 29/29 |
-| `diff.changed`: functions that it changes, by body or declaration | – | – | – | – | ✓ 28/28 |
+| `diff.added`: functions that a commit adds and takes away | – | – | – | – | ✓ 32/32 |
+| `diff.changed`: functions that it changes, by body or declaration | – | – | – | – | ✓ 31/31 |
 | `diff.moved`: functions that it renames or moves | – | – | – | – | ✓ 21/21 |
 | `diff.unchanged`: functions that stay the same, though what is around them does not | – | – | – | – | ✓ 22/22 |
 | `history.created`: the commit that adds a function | – | – | – | – | ✓ 10/10 |

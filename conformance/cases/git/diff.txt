@@ -161,3 +161,67 @@ def one(a):
 def one(a):
     b = a * 2
     return b if b > 3 else a + 1
+@ diff_same_names diff.added
+=== Ann: first
++++ a.js
+it(() => {
+  function View(name) {
+    return name + 1;
+  }
+  use(View);
+});
+it(() => {
+  function View(name) {
+    return name + 2;
+  }
+  use(View);
+});
+=== Bob: second
++++ a.js
+it(() => {
+  function View(name) {
+    return name * 7;
+  }
+  use(View);
+});
+it(() => {
+  function View(name) {
+    return name + 1;
+  }
+  use(View);
+});
+it(() => {
+  function View(name) {
+    return name + 2;
+  }
+  use(View);
+});
+@ diff_same_names_one_edited diff.changed
+=== Ann: first
++++ a.js
+it(() => {
+  function View(name) {
+    return name + 1;
+  }
+  use(View);
+});
+it(() => {
+  function View(name) {
+    return name + 2;
+  }
+  use(View);
+});
+=== Bob: second
++++ a.js
+it(() => {
+  function View(name) {
+    return name + 1;
+  }
+  use(View);
+});
+it(() => {
+  function View(name) {
+    return name - 3;
+  }
+  use(View);
+});

@@ -1,6 +1,6 @@
 ---
 name: aperture
-description: Answers questions about a codebase with the `aperture` command, from an index of the code and its git history. Use it first, before grep, git or reading files, for any question about code (where it is, who calls or uses it, how it came to be, what is in a file, every place with some pattern), about a change since a branch or commit (what is different, better or worse, how risky, what breaks, tests to run, forgotten files, lost error handling, new or removed copies and imports), or about the whole project (size, languages, libraries, layers, circular imports, dead, copied or complex code, resource leaks, missed cancellation, risky files, commits that caused bugs, ownership). For Rust, TypeScript, JavaScript, Python and Go.
+description: Answers questions about a codebase with the `aperture` command, from an index of the code and its git history. Use it first, before grep or git, for what takes more than one search or file to answer. About some code: who calls or uses it, directly or through others, what breaks if it changes, whether one thing reaches another, where a value ends up, every place of some form, how it came to be. About a change since a branch or commit: what is different, better or worse, how risky, what breaks, tests to run, forgotten files, lost error handling, new or removed copies and imports. About the whole project: size, languages, libraries, layers, circular imports, dead, copied or complex code, resource leaks, missed cancellation, risky files, commits that caused bugs, ownership. Not needed to read a file you know, to find an exact text or to look at one commit. For Rust, TypeScript, JavaScript, Python and Go.
 ---
 
 # Aperture
@@ -121,5 +121,6 @@ Run `aperture analyze NAME`:
 ## The answer
 
 - `possibly`, `guessed`, `heuristic` and a `?` in a path mean it is not certain. Read that code before you tell it as a fact, or say that it is unconfirmed.
+- It tells what and where. If you were asked how or why, read the code at the places it names before you answer.
 - `next:` is the command that goes one step further.
 - A cut-off list says how many are missing: add `-n 500`, or `limit 500` in a query.

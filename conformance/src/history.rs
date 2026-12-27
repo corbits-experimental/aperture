@@ -56,6 +56,8 @@ pub fn add(ap: &Aperture, g: &CodeGraph, out: &mut Facts) {
     let said = |answers: Vec<String>| Said { answers: answers.into_iter().map(|a| a.replace(' ', "_")).collect(), certain: true, call: false };
     for (_, n) in g.symbols().filter(|(_, n)| SymbolKind::parse(n.sub()).is_some_and(|k| k.is_callable())) {
         let (at, id) = (format!("{}:{}", n.path(), n.name()), format!("{}#{}", n.path(), n.qname()));
+        // Which of several of one name is meant cannot be said by it.
+        if g.symbols().filter(|(_, m)| m.path() == n.path() && m.qname() == n.qname()).count() > 1 { continue }
         let v = ap.symbol_history(&id, 1000).unwrap();
         out.insert(("touched".into(), at.clone()), said(v.into_iter().map(|r| r.commit.summary).collect()));
         let b = ap.blame(&id).unwrap();

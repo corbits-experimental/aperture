@@ -29,7 +29,8 @@ def code(p, t):
         # The declaration ends where the body begins.
         # What decorates it is a part of it.
         head = ' '.join(l[:k]) + re.match(r'(.*?)(?:\{\s*$|\{ .*\}\s*$|:\s*$|$)', l[k])[1]
-        got[name] = (plain(head), plain(' '.join(l)), '\n'.join(t.split('\n')[a - 1:b]))
+        n = sum(k.split('#')[0] == name for k in got)
+        got[f'{name}#{n}' if n else name] = (plain(head), plain(' '.join(l)), '\n'.join(t.split('\n')[a - 1:b]))
     return got
 did = collections.defaultdict(dict); came = {}; same_text = set(); commit = {}
 for line in git('log', '--no-merges', '--format=%H %s').strip().split('\n'):
@@ -42,7 +43,13 @@ for line in git('log', '--no-merges', '--format=%H %s').strip().split('\n'):
         s, *ps = l.split('\t'); a, b = ps[0], ps[-1]
         if s[0] != 'A': old |= {(b if s[0] == 'R' else a, n): v for n, v in code(a, git('show', f'{h}^:{a}')).items()}
         if s[0] != 'D': new |= {(b, n): v for n, v in code(b, git('show', f'{h}:{b}')).items()}
-    at = lambda k: f'{subject}:{k[0]}:{k[1]}'.replace(' ', '_')
+    # Several of one name: those that are the same go together, then by order.
+    for p, name in {(k[0], k[1].split('#')[0]) for d in (old, new) for k in d if '#' in k[1]}:
+        a, b = ([d.pop(k) for k in list(d) if k[0] == p and k[1].split('#')[0] == name] for d in (old, new))
+        for x in list(a):
+            if y := next((y for y in b if y[:2] == x[:2]), None): a.remove(x); b.remove(y); d = f'{name}#={len(old)}'; old[p, d] = x; new[p, d] = y
+        for d, v in ((old, a), (new, b)): d.update({(p, f'{name}#{i}'): x for i, x in enumerate(v)})
+    at = lambda k: f'{subject}:{k[0]}:{k[1].split("#")[0]}'.replace(' ', '_')
     told = {k: 'nothing' if old[k][:2] == new[k][:2] else 'signature' if old[k][0] != new[k][0] else 'modified' for k in old.keys() & new.keys()}
     gone, fresh = old.keys() - new.keys(), new.keys() - old.keys()
     for g in sorted(gone):
@@ -52,7 +59,9 @@ for line in git('log', '--no-merges', '--format=%H %s').strip().split('\n'):
     for f in fresh: told.setdefault(f, 'added')
     for k, v in told.items(): did[k][subject.replace(' ', '_')] = v
     same_text |= {(h, k) for k in old.keys() & new.keys() if old[k][2] == new[k][2]}
-    for k, v in told.items(): print(c, 'diff', at(k), k[1], v, sep='\t')
+    several = collections.defaultdict(set)
+    for k, v in told.items(): several[at(k), k[1].split('#')[0]].add(v)
+    for (k, n), v in several.items(): print(c, 'diff', k, n, ' '.join(sorted(v - {'nothing'} or v)), sep='\t')
 def history(rev, p, name, a, b):
     """Commits for sure and perhaps: `-L` goes by lines alone, so it takes a
     function that stands elsewhere now for a new one, and one in the place of
@@ -78,7 +87,9 @@ for p in git('ls-files').split():
     if subjects(git('log', '--follow', '--diff-filter=C', '--format=@@S: %s', '--', p)): follow, plain = follow & plain, follow | plain
     print(c, 'file', p, '-', say(follow, plain), sep='\t')
     moved = subjects(git('log', '--follow', '-M', '--diff-filter=R', '--format=@@S: %s', '--', p))
+    names = collections.Counter(n for n, _, _ in functions(p))
     for name, a, b in functions(p):
+        if names[name] > 1: continue
         # `-L` ends where the function was last added: what added or took away one of that name before may be told, too.
         before = subjects(git('log', '--format=@@S: %s', '--pickaxe-regex', '-S', r'(function|def|fn|func) (.*[^A-Za-z0-9_])?' + name + r'\(', '--', p))
         sure, maybe = history('HEAD', p, name, a, b); s = say(sure, maybe | moved | before)

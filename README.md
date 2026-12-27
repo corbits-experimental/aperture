@@ -54,7 +54,7 @@ cargo test --workspace
 cargo run --release -p aperture-code -- outline crates/cli/src/main.rs
 ```
 
-[Architecture](docs/architecture.md) says how the crates are layered; `cargo xtask layers` checks it.
+[Architecture](docs/architecture.md) says how the crates are layered; `cargo xtask layers` checks it. Every fix comes with a tiny program that shows the fault: see [conformance](conformance/README.md).
 
 ## What it does
 
@@ -80,7 +80,7 @@ cargo run --release -p aperture-code -- outline crates/cli/src/main.rs
 | Leave notes for next time | `annotate`, `annotations` |
 | Add precision | `precise` (runs rust-analyzer, scip-typescript, scip-python or scip-go if installed), `import index.scip` |
 
-Rust, TypeScript, JavaScript, Python and Go are understood. Every reference says how certain it is: `exact` (from a compiler), `scoped` (names followed through scopes and imports) or `heuristic` (a guess from the name).
+Rust, TypeScript, JavaScript, Python and Go are understood. Every reference says how certain it is: `exact` (from a compiler), `scoped` (names followed through scopes and imports) or `heuristic` (a guess from the name). [This table](conformance/TABLE.md) shows, feature by feature, how the answers compare with those of the compilers and of Git, and what is still missing.
 
 **For agents:** `claude mcp add aperture -- aperture mcp`, or run `aperture mcp` from any MCP client. Several sessions can share one project. In a project you trust (`aperture trust`), the server also runs precise indexers in the background when the code has been quiet for a while.
 
