@@ -14,7 +14,7 @@ impl LanguageModule for Go {
     fn version(&self) -> u32 { 11 }
     fn extension(&self, name: &str) -> Option<&'static str> { (name == "go").then_some("go") }
     fn is_test_file(&self, name: &str) -> bool { name.ends_with("_test.go") }
-    fn matches(&self, path: &str) -> bool { path.ends_with(".go") }
+    fn extensions(&self) -> &'static [&'static str] { &["go"] }
     fn config_files(&self) -> &[&'static str] { &["go.mod"] }
     fn parse(&self, _: &str, src: &str) -> Option<Tree> { kit::parse(&tree_sitter_go::LANGUAGE.into(), src) }
     fn extract(&self, path: &str, src: &str, tree: &Tree, limits: &Limits) -> FileFacts { kit::extract(&GoRules, path, src, tree, limits) }
@@ -48,10 +48,11 @@ impl LanguageModule for Go {
     }
     fn tokens(&self, path: &str, src: &str) -> Vec<(Span, u64)> { self.parse(path, src).map(|t| kit::tokens(&GoRules, src, &t)).unwrap_or_default() }
     fn frames(&self) -> &'static [(&'static str, &'static str)] { &[("package p\n", ""), ("package p\nfunc _() {\n", "\n}"), ("package p\nvar _ = ", ""), ("package p\ntype _ struct {\n", "\n}")] }
-    fn naming(&self) -> Naming { Naming { shared: true, ..Default::default() } }
+    fn semantics(&self) -> &'static Semantics { &SEMANTICS }
     fn vocabulary(&self) -> &'static Vocabulary { &VOCAB }
     fn library(&self) -> &'static str { include_str!("library.txt") }
 }
+static SEMANTICS: Semantics = Semantics { settings: &["mod", "work"], shared: true, subtyping: Subtyping::MethodSets, ancestors: Ancestors::Near, ..Semantics::DEFAULT };
 static VOCAB: Vocabulary = Vocabulary {
     functions: &["function_declaration", "method_declaration", "func_literal"],
     branches: &["if_statement", "for_statement", "expression_case", "type_case", "communication_case"],
@@ -268,7 +269,6 @@ fn package_files(p: &dyn ProjectView, dir: &str) -> Vec<String> {
     all[from..].iter().take_while(|x| x.starts_with(&pre)).filter(|x| x.ends_with(".go") && !x[pre.len()..].contains('/')).cloned().collect()
 }
 impl ImportResolver for GoResolver {
-    fn order(&self) -> Ancestors { Ancestors::Near }
     fn resolve(&self, from: &str, i: &ImportFact, p: &dyn ProjectView) -> Vec<ImportTarget> {
         let package = |d: &str| -> Vec<_> { package_files(p, d).into_iter().filter(|f| !f.ends_with("_test.go")).map(ImportTarget::File).collect() };
         // A vendored copy wins over anything else, nearest first.

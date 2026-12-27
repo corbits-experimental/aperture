@@ -28,7 +28,7 @@ struct Project<'a> { g: &'a CodeGraph, view: &'a dyn FactsView, around: &'a Arou
     names: FxHashMap<(&'a str, &'a str), u32>, /// Packages of others.
     foreign: FxHashSet<&'a str> }
 /// One file, and which of its uses are linked.
-struct File<'a> { of: &'a Project<'a>, i: u32, path: &'a str, lang: &'a str, facts: &'a FileFacts, /// By where the name begins.
+struct File<'a> { of: &'a Project<'a>, i: u32, path: &'a str, lang: &'a str, rules: &'static Semantics, facts: &'a FileFacts, /// By where the name begins.
     done: FxHashSet<u32>, /// It imports all that some module has.
     star: bool, /// Imports that lead to packages of others, and to nothing here.
     gone: FxHashSet<u32> }
@@ -53,7 +53,7 @@ impl<'a> Project<'a> {
         let (mut away, mut here): (FxHashSet<u32>, FxHashSet<u32>) = Default::default();
         for (e, j) in self.g.out(i as usize).filter(|(e, _)| e.kind == EdgeKind::Imports) { if self.g.at(j).kind == NodeKind::Package && self.foreign.contains(self.g.at(j).name()) { away.insert(e.start); } else { here.insert(e.start); } }
         let file = File {
-            of: self, i, path, lang, facts: &facts,
+            of: self, i, path, lang, rules: self.view.semantics(lang), facts: &facts,
             done: self.g.written_in(path).filter(|e| e.best()).map(|e| e.start).collect(),
             star: facts.imports.iter().any(|m| m.names.iter().any(|n| n.name == "*" && n.alias.is_empty())),
             gone: away.difference(&here).copied().collect(),
@@ -71,7 +71,7 @@ impl File<'_> {
         if q.contains(['[', '@', '=']) { return false; }
         let first = q.split(|c| !is_word(c)).next().unwrap_or("");
         let mut of = self.facts.imports.iter().filter(|m| m.names.iter().any(|n| n.alias == first)).peekable();
-        if of.peek().is_none() { return self.lang == "rust" && q.starts_with(&format!("{first}::")) && self.of.foreign.contains(first); }
+        if of.peek().is_none() { return self.rules.separator == "::" && q.starts_with(&format!("{first}::")) && self.of.foreign.contains(first); }
         of.all(|m| self.is_gone(m))
     }
     /// `b` in `a.b` is a member of something, unless `a` was imported and may
@@ -82,7 +82,7 @@ impl File<'_> {
         if q.contains("::") { return (true, true); }
         // `Cart` of `Cart.total`, `:Cart` or `Cart()[]`.
         let first = q.trim_start_matches([':', '\'']).split(|c| !(is_word(c) || c == '?')).next().unwrap_or(q);
-        (matches!(first, "" | "?" | "this" | "self" | "super" | "cls") || self.star || self.imports(first) || self.of.names.contains_key(&(self.lang, first)), q == "?" || self.star || self.imports(q))
+        (matches!(first, "" | "?" | "this") || self.rules.is_receiver(first) || self.rules.parent.contains(&first) || self.star || self.imports(first) || self.of.names.contains_key(&(self.lang, first)), q == "?" || self.star || self.imports(q))
     }
     fn uses(&self) -> Vec<Use> {
         let f = self.facts;

@@ -91,7 +91,7 @@ Aperture indexes 5M lines in about 15 s, and most later questions take between a
 
 ## Extend it
 
-A plugin is any program that reads and writes JSON, such as [an analysis](examples/plugins/todo_count.py), [a review check](examples/plugins/risky_words.py) or [a risk signal](examples/plugins/late_commits.py). The Rust library is in [crates/lib](crates/lib/src/lib.rs); without default features it needs no C++ database.
+A plugin is any program that reads and writes JSON, such as [an analysis](examples/plugins/todo_count.py), [a review check](examples/plugins/risky_words.py) [a risk signal](examples/plugins/late_commits.py) or [a new word for queries](examples/plugins/code_owners.py). The Rust library is in [crates/lib](crates/lib/src/lib.rs); without default features it needs no C++ database.
 
 More: [architecture](docs/architecture.md), [plan and status](docs/build-plan.md), [design wish list](docs/design-wishlist.md).
 

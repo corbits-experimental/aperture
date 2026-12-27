@@ -1,11 +1,8 @@
 //! Indexing, resolution and queries. Sees only ports, never a concrete backend.
 
-mod annotate;
-pub use annotate::new_annotation_id;
 mod analyze;
 mod call_tree;
 mod facts;
-mod history;
 mod project;
 mod query;
 mod resolve;
@@ -17,11 +14,9 @@ mod walk;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub use annotate::*;
-pub use history::*;
 pub use query::*;
 
-pub use state::{Coverage, IndexStats};
+pub use state::{Coverage, IndexStats, now};
 
 use aperture_model::*;
 use aperture_module_api::toml_value::Config;
@@ -48,9 +43,30 @@ pub struct Modules {
     pub limits: Vec<&'static Limit>,
     /// See [`AnalysisContext::open`](aperture_module_api::AnalysisContext::open).
     pub open: Option<Opener>,
+    /// What else search finds.
+    pub texts: Vec<Arc<dyn TextSource>>,
+    /// See [`AnalysisContext::changes`](aperture_module_api::AnalysisContext::changes).
+    pub changes: Option<Compare>,
+}
+/// Text besides code that search finds.
+pub trait TextSource: Send + Sync {
+    /// What its documents are.
+    fn kind(&self) -> NodeKind;
+    /// All of them, for a search index that is made anew.
+    fn documents(&self, e: &Engine) -> Result<Vec<TextDoc>>;
+    /// What to show for those of its documents that have one of these ids.
+    fn found(&self, e: &Engine, ids: &[NodeId]) -> Result<Vec<(NodeId, SymbolRef)>>;
+}
+/// Files and symbols that differ between two revisions; without the second
+/// one, up to what is indexed now.
+pub type Compare = fn(&Engine, &str, Option<&str>) -> Result<Changes>;
+impl Modules {
+    /// The rules of a language, by any name that a module knows it by: one
+    /// module reads both `typescript` and `javascript`.
+    pub fn semantics(&self, language: &str) -> &'static Semantics { self.languages.iter().find(|l| l.id() == language || l.extension(language).is_some()).map_or(&Semantics::DEFAULT, |l| l.semantics()) }
 }
 const NEAR: Limit = Limit::new("lookup_symbols", 256, "Symbols whose uses are looked up in the store one by one; for more the whole graph is loaded.");
-pub const LIMITS: &[&Limit] = &[&NEAR, &state::FILE, &state::HOLD, &state::WALK_ANYWAY, &types::DEEP, &resolve::ROUNDS, &resolve::GUESSES, &history::MOVES, &query::LINE];
+pub const LIMITS: &[&Limit] = &[&NEAR, &state::FILE, &state::HOLD, &state::WALK_ANYWAY, &types::DEEP, &resolve::ROUNDS, &resolve::GUESSES, &query::LINE];
 pub struct Stores {
     pub graph: Arc<dyn GraphStore>,
     pub text: Arc<dyn TextIndex>,
@@ -104,6 +120,7 @@ impl Engine {
     pub fn config(&self) -> &Config { &self.config }
     pub fn modules(&self) -> &Modules { &self.modules }
     pub fn stores(&self) -> &Stores { &self.stores }
+    pub(crate) fn semantics(&self, language: &str) -> &'static Semantics { self.modules.semantics(language) }
 
     /// The whole graph. Cached until the index changes.
     pub fn code_graph(&self) -> Result<Arc<CodeGraph>> {
@@ -146,7 +163,7 @@ impl Engine {
     /// Read-only query in the graph store's own language.
     pub fn raw(&self, query: &str) -> Result<(Vec<String>, Vec<Vec<serde_json::Value>>)> { self.graph_store()?.raw(query) }
     /// Nodes from memory if the graph is there, else from the store.
-    pub(crate) fn nodes(&self, q: &NodeQuery) -> Result<Vec<NodeRow>> {
+    pub fn nodes(&self, q: &NodeQuery) -> Result<Vec<NodeRow>> {
         let Some(g) = self.loaded() else { return self.graph_store()?.nodes(q) };
         Ok(answer::nodes(&g, q))
     }
@@ -155,7 +172,7 @@ impl Engine {
         let Some(g) = self.loaded() else { return Ok(self.graph_store()?.edges_of_file(path)?.into_iter().filter(|e| e.best).collect()) };
         Ok(g.written_in(path).filter(|e| e.best()).map(|e| e.row()).collect())
     }
-    pub(crate) fn edges(&self, q: &EdgeQuery) -> Result<Vec<EdgeRow>> {
+    pub fn edges(&self, q: &EdgeQuery) -> Result<Vec<EdgeRow>> {
         match self.loaded() { Some(g) => Ok(answer::edges(&g, q)), None => self.graph_store()?.edges(q) }
     }
     /// Enough of the graph to walk `depth` edges from `start`. Answers about one
@@ -181,7 +198,7 @@ impl Engine {
         let nodes = self.graph_store()?.nodes(&NodeQuery { ids: Some(seen.into_iter().collect()), ..Default::default() })?;
         Ok(Arc::new(CodeGraph::new(nodes, edges.into_iter().collect())))
     }
-    pub(crate) fn language(&self, path: &str) -> Option<&Arc<dyn LanguageModule>> {
+    pub fn language(&self, path: &str) -> Option<&Arc<dyn LanguageModule>> {
         self.modules.languages.iter().find(|l| l.matches(path))
     }
     /// Text of a project file. Refuses paths that lead outside the root.

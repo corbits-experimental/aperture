@@ -13,10 +13,10 @@ impl LanguageModule for Python {
     fn id(&self) -> &'static str { "python" }
     fn version(&self) -> u32 { 11 }
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "python" | "py").then_some("py") }
-    fn matches(&self, path: &str) -> bool { path.ends_with(".py") || path.ends_with(".pyi") }
+    fn extensions(&self) -> &'static [&'static str] { &["py", "pyi"] }
     fn parse(&self, _: &str, src: &str) -> Option<Tree> { kit::parse(&tree_sitter_python::LANGUAGE.into(), src) }
     fn extract(&self, path: &str, src: &str, tree: &Tree, limits: &Limits) -> FileFacts { kit::extract(&PyRules, path, src, tree, limits) }
-    fn naming(&self) -> Naming { Naming { hidden: Some('_'), ..Default::default() } }
+    fn semantics(&self) -> &'static Semantics { &SEMANTICS }
     fn packages(&self, p: &dyn ProjectView) -> Vec<Package> {
         let mut dirs: Vec<&str> = p.paths().iter().filter(|f| matches!(f.rsplit('/').next(), Some("pyproject.toml" | "setup.py" | "setup.cfg"))).map(|f| dir_of(f)).collect();
         dirs.dedup();
@@ -50,6 +50,12 @@ impl LanguageModule for Python {
     fn vocabulary(&self) -> &'static Vocabulary { &VOCAB }
     fn library(&self) -> &'static str { include_str!("library.txt") }
 }
+static SEMANTICS: Semantics = Semantics {
+    instance: &["self"], class: &["cls", "Self"], parent: &["super", "super()"], constructor: Some("__init__"),
+    index_files: &["__init__"], settings: &["toml", "cfg"], hidden: Some('_'),
+    ancestors: Ancestors::Linear, parts_are_called: false,
+    ..Semantics::DEFAULT
+};
 static VOCAB: Vocabulary = Vocabulary {
     functions: &["function_definition", "lambda"],
     branches: &["if_statement", "elif_clause", "for_statement", "while_statement", "except_clause", "except_group_clause", "conditional_expression", "case_clause", "for_in_clause", "if_clause"],
@@ -337,8 +343,6 @@ impl PyResolver {
     }
 }
 impl ImportResolver for PyResolver {
-    fn order(&self) -> Ancestors { Ancestors::Linear }
-    fn parts_are_called(&self) -> bool { false }
     fn within(&self, outer: &str, inner: &str) -> bool { outer == inner }
     fn names_file(&self, from: &str, specifier: &str, name: &str, path: &str) -> bool {
         let file = path.trim_end_matches(".pyi").trim_end_matches(".py");

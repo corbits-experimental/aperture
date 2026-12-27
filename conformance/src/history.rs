@@ -62,9 +62,9 @@ pub fn of(root: &Path) -> Facts {
         let (at, id) = (format!("{}:{}", n.path(), n.name()), format!("{}#{}", n.path(), n.qname()));
         // Which of several of one name is meant cannot be said by it.
         if g.symbols().filter(|(_, m)| m.path() == n.path() && m.qname() == n.qname()).count() > 1 { continue }
-        let v = ap.symbol_history(&id, 1000).unwrap();
+        let v = ap.history().symbol(&id, 1000).unwrap();
         out.insert(("touched".into(), at.clone()), said(v.into_iter().map(|r| r.commit.summary).collect()));
-        let b = ap.blame(&id).unwrap();
+        let b = ap.history().blame(&id).unwrap();
         out.insert(("blame".into(), at.clone()), said(b.authors.into_iter().map(|a| format!("{}={}", a.author, a.lines)).collect()));
         out.insert(("asked".into(), at), said(ask(ap, &format!("find commits c where c touches \"{id}\" show c.message"))));
     }
@@ -72,7 +72,7 @@ pub fn of(root: &Path) -> Facts {
     for l in git(root, &["log", "--no-merges", "--format=%H %P|%s"], "Zoe", 0).lines() {
         let (h, subject) = l.split_once('|').unwrap();
         let Some((h, _)) = h.split_once(' ').filter(|p| !p.1.is_empty()) else { continue };
-        let changes = ap.semantic_diff(&format!("{h}^"), Some(h), false).unwrap();
+        let changes = ap.history().diff(&format!("{h}^"), Some(h), false).unwrap();
         for c in changes.iter().filter(|c| c.kind == "file") { out.insert(("diff".into(), format!("{subject}:{}:file", c.path).replace(' ', "_")), said(vec![c.change.clone()])); }
         for c in changes.into_iter().filter(|c| SymbolKind::parse(&c.kind).is_some_and(|k| k.is_callable())) {
             out.entry(("diff".into(), format!("{subject}:{}:{}", c.path, c.name.rsplit('.').next().unwrap_or("")).replace(' ', "_"))).or_insert(said(vec![])).answers.insert(c.change);

@@ -14,6 +14,14 @@ use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct Ask { pub suppliers: Vec<Arc<dyn Supplier>> }
+impl Ask {
+    /// What is built in, and what the project adds.
+    fn all(&self, cx: &AnalysisContext) -> Vec<Arc<dyn Supplier>> {
+        let mut all = self.suppliers.clone();
+        if !cx.config.facts.is_empty() { all.push(Arc::new(crate::vocabulary::declared::Declared(cx.config.facts.clone()))); }
+        all
+    }
+}
 impl Default for Ask { fn default() -> Self { Ask { suppliers: suppliers() } } }
 
 const PAGE: &str = include_str!("language.md");
@@ -81,7 +89,7 @@ impl Ask {
     /// Do something with the facts of `rev`, or of now.
     fn at<T: Send + 'static>(&self, cx: &AnalysisContext, rev: Option<&str>, renamed: Option<Arc<Renames>>, commits: usize, now: i64, f: impl FnOnce(&dyn World) -> Result<T> + Send + 'static) -> Result<T> { self.at_with(cx, rev, renamed, commits, now, true, f) }
     fn at_with<T: Send + 'static>(&self, cx: &AnalysisContext, rev: Option<&str>, renamed: Option<Arc<Renames>>, commits: usize, now: i64, by_name: bool, f: impl FnOnce(&dyn World) -> Result<T> + Send + 'static) -> Result<T> {
-        let all = self.suppliers.clone();
+        let all = self.all(cx);
         let there = move |cx: &AnalysisContext, history: bool| -> Result<T> {
             let mut s = Setting::new(cx, commits, now, history)?;
             s.by_name = by_name;
@@ -114,13 +122,13 @@ impl Ask {
         let code = say.split_once(&format!("` {BAD}"))?.0.split_once('`')?.1;
         let from = src.find(code)?;
         let v = vec![Problem { at: At { from, to: from + code.len() }, say: format!("this {}", say.split_once(BAD).map(|x| format!("{BAD}{}", x.1))?), instead: None }];
-        let (w, src, now) = (Words { limits: cx.config.limits.clone(), ..words(&self.suppliers) }, src.to_string(), now());
+        let (w, src, now) = (Words { limits: cx.config.limits.clone(), ..words(&self.all(cx)) }, src.to_string(), now());
         self.at(cx, None, None, commits, now, move |there| Ok(refused(&src, &v, &w, now, &|q| match named(q, there) { Ok(v) if v.is_empty() => answer(q, there, None, None, 1, None, false).err().map(|e| Problem { at: At { from: 0, to: 0 }, say: e.to_string(), instead: None }).into_iter().collect(), Ok(v) => v, Err(_) => vec![] }))).ok()
     }
     fn answered(&self, cx: &AnalysisContext, src: &str, limit: usize, commits: usize, places: bool) -> Result<Table> {
         let now = now();
         let (limit, guesses) = if limit == 0 { (100, Some(cx.config.limits.size(&GUESSED))) } else { (limit, None) };
-        let w = Arc::new(Words { limits: cx.config.limits.clone(), ..words(&self.suppliers) });
+        let w = Arc::new(Words { limits: cx.config.limits.clone(), ..words(&self.all(cx)) });
         let q = understood(src, &w, now).map_err(|(t, v)| {
             // What is given back should run, so the project has to know the names in it.
             let (t2, v2, w2) = (t.clone(), v.clone(), w.clone());
@@ -250,8 +258,8 @@ impl Analysis for Ask {
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let src = cx.params.str("query");
-        if src.trim().is_empty() { return Ok(Report::new("Query language", Shape::Table { columns: vec![], rows: vec![] }).note(page(&words(&self.suppliers)))); }
-        if let Some(r) = plain(cx, src, &words(&self.suppliers)) { return Ok(r); }
+        if src.trim().is_empty() { return Ok(Report::new("Query language", Shape::Table { columns: vec![], rows: vec![] }).note(page(&words(&self.all(cx))))); }
+        if let Some(r) = plain(cx, src, &words(&self.all(cx))) { return Ok(r); }
         let limit = cx.params.usize("limit");
         let t = self.answer(cx, src, limit, cx.params.usize("commits"), false)?;
         // What came and went was perhaps only moved. Git does not read dates

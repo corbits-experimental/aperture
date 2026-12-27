@@ -157,7 +157,7 @@ pub fn surface(g: &CodeGraph, files: &dyn FactsView) -> Surface {
     let mut w = Walk { g, files, facts: Default::default(), read: Default::default(), names: Default::default(), modules: vec![], package: 0, entry: String::new(), hidden: None, all_imports: false };
     let at: FxHashMap<&str, usize> = g.files().map(|(i, n)| (n.path(), i)).collect();
     for (k, p) in packages.iter().enumerate() {
-        (w.package, w.hidden) = (k as u32, files.naming(p.language).hidden);
+        (w.package, w.hidden) = (k as u32, files.semantics(p.language).hidden);
         w.read.clear();
         for e in p.entries.iter().flatten() {
             let Some(f) = at.get(e.file.as_str()) else { continue };
@@ -169,7 +169,7 @@ pub fn surface(g: &CodeGraph, files: &dyn FactsView) -> Surface {
     let mut s = Surface { packages, names: Default::default(), modules: std::mem::take(&mut w.modules) };
     // What stands apart from the type it belongs to: `impl` blocks, methods
     // beside their type, fields that a constructor makes.
-    let shared: FxHashSet<&str> = s.packages.iter().map(|p| p.language).filter(|l| files.naming(l).shared).collect();
+    let shared: FxHashSet<&str> = s.packages.iter().map(|p| p.language).filter(|l| files.semantics(l).shared).collect();
     let home = |n: &Node<'_>| -> (String, bool) { let own = files.language(n.path()).is_some_and(|l| shared.contains(l)); (if own { n.path().rsplit_once('/').map_or("", |x| x.0).into() } else { n.path().to_string() }, own) };
     let types: FxHashMap<(String, String), u32> = w.names.keys().map(|i| g.at(*i as usize)).filter(|n| SymbolKind::parse(n.sub()).is_some_and(|k| k.is_type())).map(|n| ((home(&n).0, n.qname().to_string()), g.idx(n.id).expect("it is there") as u32)).collect();
     let entered: FxHashSet<&str> = s.packages.iter().filter(|p| shared.contains(p.language)).flat_map(|p| p.entries.iter().flatten()).map(|e| e.file.as_str()).collect();

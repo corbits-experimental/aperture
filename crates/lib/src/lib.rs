@@ -14,6 +14,8 @@ pub mod fronts;
 
 pub use aperture_engine as engine;
 pub use aperture_model as model;
+pub use aperture_annotations::{self as annotations, Annotations};
+pub use aperture_versions::{self as versions, History};
 pub use aperture_sidecar as sidecar;
 pub use aperture_module_api as module_api;
 pub use aperture_store_api as store_api;
@@ -38,6 +40,10 @@ pub struct Options {
 
 /// An open project. Dereferences to the engine for every query.
 pub struct Aperture { engine: Engine, pub warnings: Vec<String> }
+impl Aperture {
+    pub fn annotations(&self) -> Annotations<'_> { Annotations(&self.engine) }
+    pub fn history(&self) -> History<'_> { History(&self.engine) }
+}
 impl std::ops::Deref for Aperture {
     type Target = Engine;
     fn deref(&self) -> &Engine { &self.engine }
@@ -86,18 +92,31 @@ pub fn index_dir(root: &Path, c: &Config) -> Result<PathBuf> {
     }
 }
 
-/// The query language on one page.
-pub fn query_page() -> String { aperture_query::ask::page(&aperture_query::vocabulary::words(&query_words())) }
+/// The query language on one page, with the words that the project adds.
+pub fn query_page(c: &Config) -> String {
+    let mut all = query_words();
+    all.push(Arc::new(aperture_query::vocabulary::declared::Declared(c.facts.clone())));
+    aperture_query::ask::page(&aperture_query::vocabulary::words(&all))
+}
 /// What the query language can speak of. Embedders can add to it.
 pub fn query_words() -> Vec<Arc<dyn aperture_query::vocabulary::Supplier>> {
     let mut all = aperture_query::vocabulary::suppliers();
     all.extend(aperture_query_flow::suppliers());
+    all.push(Arc::new(Extensions(languages().iter().flat_map(|l| l.extensions()).copied().collect())));
     all
+}
+/// Tells the query language which files there are.
+struct Extensions(Vec<&'static str>);
+impl aperture_query::vocabulary::Supplier for Extensions {
+    fn words(&self) -> aperture_query::words::Words { aperture_query::words::Words { extensions: self.0.clone(), ..Default::default() } }
+    fn relations<'a>(&self, _: &'a aperture_query::vocabulary::Setting<'a>, _: &mut aperture_query::relation::Database<'a>) {}
 }
 
 pub use aperture_analysis_reported::read as read_sarif;
 fn ask() -> aperture_query::Ask { aperture_query::Ask { suppliers: query_words() } }
 
+/// Every built-in language.
+pub fn languages() -> Vec<Arc<dyn aperture_module_api::LanguageModule>> { vec![Arc::new(aperture_lang_typescript::TypeScript), Arc::new(aperture_lang_rust::Rust), Arc::new(aperture_lang_python::Python), Arc::new(aperture_lang_go::Go)] }
 /// Every built-in module. Embedders can add to or remove from the result.
 pub fn modules() -> Modules {
     use aperture_analysis_centrality as centrality;
@@ -110,7 +129,7 @@ pub fn modules() -> Modules {
     use aperture_analysis_risk as risk;
     use aperture_analysis_structure as structure;
     Modules {
-        languages: vec![Arc::new(aperture_lang_typescript::TypeScript), Arc::new(aperture_lang_rust::Rust), Arc::new(aperture_lang_python::Python), Arc::new(aperture_lang_go::Go)],
+        languages: languages(),
         syntax: vec![Arc::new(aperture_analysis_complexity::ComplexityMetrics), Arc::new(aperture_analysis_allocation::AllocationSites)],
         views: vec![Arc::new(aperture_view_scip::Scip), Arc::new(aperture_view_stack_graphs::StackGraphs)],
         analyses: vec![
@@ -135,13 +154,15 @@ pub fn modules() -> Modules {
         indexers: vec![],
         limits: limits(),
         open: Some(beside::open),
+        texts: vec![Arc::new(aperture_annotations::Searched)],
+        changes: Some(aperture_versions::changes),
     }
 }
 /// What `[limits]` can set, collected from every crate that declares some.
 pub fn limits() -> Vec<&'static Limit> {
     let mut all: Vec<&Limit> = [
         &[&aperture_model::limits::MEMORY][..],
-        aperture_engine::LIMITS, aperture_module_api::LIMITS, aperture_syntax_kit::LIMITS, aperture_flow::LIMITS, aperture_query_flow::LIMITS, aperture_query::LIMITS,
+        aperture_engine::LIMITS, aperture_versions::LIMITS, aperture_module_api::LIMITS, aperture_syntax_kit::LIMITS, aperture_flow::LIMITS, aperture_query_flow::LIMITS, aperture_query::LIMITS,
         aperture_core::LIMITS, aperture_analysis_structure::LIMITS, aperture_analysis_dependencies::LIMITS, aperture_analysis_complexity::LIMITS,
         aperture_lang_typescript_compiler::LIMITS, aperture_watch::LIMITS,
         #[cfg(feature = "mapped")] aperture_store_mapped::LIMITS,
@@ -163,6 +184,7 @@ fn configure(m: &mut Modules, c: &Config) -> Result<()> {
         if m.measures.iter().any(|y| y.info(&c.limits).id == x.id) { return Err(Error::invalid(format!("[[measure]] {}: a measure of this name exists", x.id))); }
         m.measures.push(Arc::new(aperture_analysis_measures::Counted::new(x.clone())?));
     }
+    if !c.facts.is_empty() { aperture_query::vocabulary::declared::check(&c.facts, &aperture_query::vocabulary::words(&query_words()))?; }
     for x in &c.checks {
         if m.analyses.iter().any(|a| a.manifest().id == x.id) { return Err(Error::invalid(format!("check {}: an analysis of this name exists", x.id))); }
         m.analyses.push(Arc::new(aperture_analysis_checks::Check::new(x.clone())?));

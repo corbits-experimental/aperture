@@ -22,10 +22,11 @@ impl Supplier for Symbols {
     fn words(&self) -> Words {
         let measure = |word: &'static str, name: &str, old: bool| Prop { word, of: &["function"], sort: Sort::Number, from: Source { with: vec![(1, Val::text(name))], ..Source::new("measures", 2) }, old: old.then(|| (Source { with: vec![(2, Val::text(name))], key: 1, col: 3, rel: "before".into() }, 0)) };
         let old = |mut p: Prop, name: &str| { p.old = Some((Source { with: vec![(2, Val::text(name))], key: 1, col: 3, rel: "before".into() }, 0)); p };
-        let file = |s: &str| crate::check::is_path(s);
-        fn dir(s: &str) -> bool { crate::check::is_path(s) && !s.contains(['*', '?']) && !crate::check::is_path(s.trim_end_matches('/').rsplit('/').next().unwrap_or(s)) }
-        fn name(s: &str) -> bool { !crate::check::is_path(s) }
+        let file = |w: &Words, s: &str| w.is_path(s);
+        fn dir(w: &Words, s: &str) -> bool { w.is_path(s) && !s.contains(['*', '?']) && !w.is_path(s.trim_end_matches('/').rsplit('/').next().unwrap_or(s)) }
+        fn name(w: &Words, s: &str) -> bool { !w.is_path(s) }
         Words {
+            extensions: vec!["json", "toml", "md", "css", "html", "yaml", "yml"],
             kinds: vec![
                 Kind { word: "functions|function|methods", gives: "function", set: kind("function") }, Kind { word: "types|type|classes", gives: "type", set: kind("type") },
                 Kind { word: "files", gives: "file", set: kind("file") }, Kind { word: "directories|folders", gives: "directory", set: kind("directory") },

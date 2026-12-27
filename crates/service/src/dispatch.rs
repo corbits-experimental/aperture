@@ -1,7 +1,7 @@
 use crate::{Reply, Request};
 use aperture_lib::{Aperture, fronts};
 use aperture_lib::engine::*;
-use aperture_lib::engine::new_annotation_id;
+use aperture_lib::annotations::{AnnotationFilter, new_annotation_id};
 use aperture_lib::model::*;
 use aperture_lib::store_api::Direction;
 use serde::Serialize;
@@ -204,22 +204,22 @@ impl Service {
                 let (t, k, b, d, w) = (a.get::<String>("target")?, a.need("kind")?, a.need("body")?, a.opt("data")?, a.opt("author")?.unwrap_or_else(|| "unknown".to_string()));
                 let id = a.opt("id")?.unwrap_or_else(new_annotation_id);
                 a.done()?;
-                Ok(Out::One(js(e.annotate_as(&id, &t, &k, &b, d, &w)?)?))
+                Ok(Out::One(js(e.annotations().add_as(&id, &t, &k, &b, d, &w)?)?))
             }
-            "annotations" => { let f = AnnotationFilter { target: a.opt("target")?, kind: a.opt("kind")?, status: a.opt("status")?, author: a.opt("author")? }; a.done()?; full(e.annotations(&f)?) }
-            "annotation_remove" => { let i = a.need("id")?; a.done()?; e.remove_annotation(&i)?; Ok(Out::One(json!({ "removed": i }))) }
-            "annotation_confirm" => { let (i, b): (_, Option<String>) = (a.need("id")?, a.opt("body")?); a.done()?; Ok(Out::One(js(e.confirm_annotation(&i, b.as_deref())?)?)) }
-            "annotation_plan" => { let k = a.need("kind")?; a.done()?; let (v, n) = e.annotation_plan(&k, take)?; list(v, n) }
-            "history" => { let t = a.need("target")?; a.done()?; let v = e.symbol_history(&t, take + 1)?; full(v) }
+            "annotations" => { let f = AnnotationFilter { target: a.opt("target")?, kind: a.opt("kind")?, status: a.opt("status")?, author: a.opt("author")? }; a.done()?; full(e.annotations().list(&f)?) }
+            "annotation_remove" => { let i = a.need("id")?; a.done()?; e.annotations().remove(&i)?; Ok(Out::One(json!({ "removed": i }))) }
+            "annotation_confirm" => { let (i, b): (_, Option<String>) = (a.need("id")?, a.opt("body")?); a.done()?; Ok(Out::One(js(e.annotations().confirm(&i, b.as_deref())?)?)) }
+            "annotation_plan" => { let k = a.need("kind")?; a.done()?; let (v, n) = e.annotations().plan(&k, take)?; list(v, n) }
+            "history" => { let t = a.need("target")?; a.done()?; let v = e.history().symbol(&t, take + 1)?; full(v) }
             "log" => {
                 let t: String = a.get("path")?;
                 a.done()?;
                 let v = e.stores().vcs.as_ref().ok_or_else(|| Error::invalid("not a Git repository"))?;
                 full(if t.is_empty() { v.history("HEAD", take + 1)? } else { v.file_history(&t, take + 1)? })
             }
-            "blame" => { let t = a.need("target")?; a.done()?; Ok(Out::One(js(e.blame(&t)?)?)) }
+            "blame" => { let t = a.need("target")?; a.done()?; Ok(Out::One(js(e.history().blame(&t)?)?)) }
             "diff" => self.diff(a),
-            "backfill" => { let n = a.opt("commits")?.unwrap_or(1000); a.done()?; Ok(Out::One(js(e.backfill(n)?)?)) }
+            "backfill" => { let n = a.opt("commits")?.unwrap_or(1000); a.done()?; Ok(Out::One(js(e.history().backfill(n)?)?)) }
             "import_view" => self.import_view(a),
             "limits" => {
                 a.done()?;
@@ -279,7 +279,7 @@ impl Service {
         let i = g.idx(n.id).ok_or_else(|| Error::not_found("symbol in graph"))?;
         let count = |k: &dyn Fn(EdgeKind) -> bool, inn: bool| if inn { g.inc(i).filter(|e| k(e.0.kind)).count() } else { g.out(i).filter(|e| k(e.0.kind)).count() };
         let attrs: Value = serde_json::from_str(&n.attrs).unwrap_or(Value::Null);
-        let notes = e.annotations(&AnnotationFilter { target: Some(n.id.to_string()), ..Default::default() })?;
+        let notes = e.annotations().list(&AnnotationFilter { target: Some(n.id.to_string()), ..Default::default() })?;
         let views: Vec<_> = ViewId::ALL.into_iter().filter(|v| n.seen_by(*v)).map(|v| v.as_str()).collect();
         Ok(Out::One(json!({ "symbol": SymbolRef::from(&n), "views": views, "attributes": attrs, "used": count(&|k| k.is_use(), true), "callers": count(&|k| k == EdgeKind::Calls, true), "callees": count(&|k| k == EdgeKind::Calls, false), "annotations": notes })))
     }
@@ -319,7 +319,7 @@ impl Service {
         // As Git has it: what moved out of a directory is gone from
         // there, and what moved in is new there.
         let asked = |c: &aperture_lib::module_api::SymbolChange| only.is_empty() || only.contains(&c.change.as_str()) || c.old_path.as_deref().is_some_and(|o| match (within(o), within(&c.path)) { (true, false) => only.contains(&"removed"), (false, true) => only.contains(&"added"), _ => false });
-        let (v, other): (Vec<_>, Vec<_>) = e.semantic_diff(&f, t.as_deref(), kind.as_ref().is_some_and(|k| k != "file"))?.into_iter()
+        let (v, other): (Vec<_>, Vec<_>) = e.history().diff(&f, t.as_deref(), kind.as_ref().is_some_and(|k| k != "file"))?.into_iter()
             .filter(|c| (within(&c.path) || c.old_path.as_deref().is_some_and(&within)) && kind.as_ref().is_none_or(|k| c.kind == *k))
             .partition(asked);
         if only.iter().any(|w| matches!(*w, "added" | "removed")) {

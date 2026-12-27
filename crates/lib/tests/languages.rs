@@ -282,3 +282,17 @@ fn a_variable_in_a_macro_is_no_module() {
     let id = g.files().find(|(_, n)| n.path() == "src/id.rs").unwrap().0;
     assert!(g.inc(id).filter(|(e, _)| e.kind.is_use() && *e.path() == *"src/b.rs").all(|(e, _)| e.line == 3));
 }
+/// One module reads several languages, and its rules are those of all of them.
+#[test]
+fn rules_are_found_by_every_name_of_a_language() {
+    let m = aperture_lib::modules();
+    for (a, b) in [("typescript", "javascript"), ("typescript", "tsx"), ("rust", "rs"), ("python", "py")] { assert!(std::ptr::eq(m.semantics(a), m.semantics(b)), "{a} and {b}"); }
+    assert_eq!((m.semantics("cobol").separator, m.semantics("cobol").subtyping), (".", Subtyping::Nominal));
+}
+/// What `super` and `Self` are is up to the language.
+#[test]
+fn words_of_one_language_are_names_in_another() {
+    let (_d, a) = project(&[("go.mod", "module x\n"), ("a.go", "package x\n\ntype Door struct{}\n\nfunc (self Door) Open() {}\n\ntype Gate struct{ super Door }\n\nfunc (this Gate) Open() { this.super.Open() }\n\nfunc (self Gate) Shut() { self.Open() }\n")]);
+    assert_eq!(refs(&a, "Door.Open"), ["a.go:9 CALLS"]);
+    assert_eq!(refs(&a, "Gate.Open"), ["a.go:11 CALLS"]);
+}

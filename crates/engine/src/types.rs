@@ -165,7 +165,7 @@ impl Project {
     }
     fn type_called(&self, at: At, n: &str, args: Vec<Ty>, depth: u8) -> Ty {
         let segs: Vec<&str> = n.split('/').collect();
-        if matches!(segs[0], "Self" | "this" | "self") {
+        if segs[0] == "this" || self.semantics(at.file).is_receiver(segs[0]) {
             // An `impl` block says what it is for, and with which bounds.
             let mut c = (at.def != NONE).then_some(at.def);
             while let Some(d) = c.filter(|d| self.def(at.file, *d).kind != SymbolKind::Impl) { c = self.def(at.file, d).parent; }
@@ -179,8 +179,7 @@ impl Project {
         }
         let last = segs[segs.len() - 1];
         let v = if segs.len() == 1 { self.scope(at.file, n, at.def) } else {
-            let by = if self.facts(at.file).is_some_and(|x| x.lang() == "rust") { "::" } else { "." };
-            self.by_path(at.file, at.def, &segs[..segs.len() - 1].join(by), last, depth + 1).unwrap_or_default()
+            self.by_path(at.file, at.def, &segs[..segs.len() - 1].join(self.semantics(at.file).separator), last, depth + 1).unwrap_or_default()
         };
         match self.a_type(&v).or_else(|| self.renamed(&v, depth + 1)) { Some(k) => Ty::Def(k, args), None if v.is_empty() || !last.is_empty() => Ty::Lib(last.into(), args), None => Ty::Unknown }
     }
@@ -215,7 +214,7 @@ impl Project {
         }
         let n = word(e);
         *s = &e[n..];
-        match &e[..n] { "" => None, "this" | "self" | "cls" | "Self" => Some(Val::Is(self.type_called(at, "this", vec![], depth))), p => Some(Val::Path(p)) }
+        match &e[..n] { "" => None, w if w == "this" || self.semantics(at.file).is_receiver(w) => Some(Val::Is(self.type_called(at, "this", vec![], depth))), p => Some(Val::Path(p)) }
     }
     /// Reads the next part of `e`, which starts at `s`, on what came before;
     /// `made` are the types that a call is written with. None if nobody can
@@ -277,10 +276,10 @@ impl Project {
         let Val::Path(p) = v else { return Some(Val::Member(self.settle(at, v, depth), &r[..n])) };
         Some(match if dot { self.instance(at, p, depth) } else { self.path_value(at, p, depth) } { Ty::Unknown => Val::Path(&e[..e.len() - s.len()]), t => Val::Member(t, &r[..n]) })
     }
-    /// In Rust the name of a struct without fields is also the only one of it.
+    /// Where types can be units, the name of one is also its only value.
     fn instance(&self, at: At, p: &str, depth: u8) -> Ty {
         match self.path_value(at, p, depth) {
-            Ty::Unknown if self.facts(at.file).is_some_and(|x| x.lang() == "rust") => self.path(at, p, depth).into_iter().find_map(|x| match x { Found::Def(file, def) if self.def(file, def).kind == SymbolKind::Struct => Some(Ty::Def(Kind { file, def }, vec![])), _ => None }).unwrap_or(Ty::Unknown),
+            Ty::Unknown if self.semantics(at.file).unit_types => self.path(at, p, depth).into_iter().find_map(|x| match x { Found::Def(file, def) if self.def(file, def).kind == SymbolKind::Struct => Some(Ty::Def(Kind { file, def }, vec![])), _ => None }).unwrap_or(Ty::Unknown),
             t => t,
         }
     }
@@ -318,7 +317,7 @@ impl Project {
                     let of = Kind { file: f, def: d };
                     // `new Holder(new Box())` says what it is made for.
                     let names = if args.is_empty() && with.first.is_some() { self.made_for(of) } else { vec![] };
-                    let by = if names.is_empty() { vec![] } else { ["constructor", "__init__"].iter().flat_map(|n| self.inherited(of, n, Want::Call, 1, false)).next().map_or(vec![], |(f, d)| self.bound(f, d, with.first)) };
+                    let by = if names.is_empty() { vec![] } else { self.semantics(f).constructor.and_then(|n| self.inherited(of, n, Want::Call, 1, false).into_iter().next()).map_or(vec![], |(f, d)| self.bound(f, d, with.first)) };
                     Ty::Def(of, if by.is_empty() { args.to_vec() } else { names.iter().map(|n| by.iter().find(|b| b.0 == *n).map_or(Ty::Unknown, |b| b.1.clone())).collect() })
                 }
                 k @ (SymbolKind::Constructor | SymbolKind::EnumMember) => parent(k).unwrap_or(Ty::Unknown),
@@ -453,7 +452,7 @@ impl Project {
     fn wanted(&self, at: At, v: Val, i: usize, depth: u8) -> Ty {
         if depth >= self.deep { return Ty::Unknown; }
         let of = |v: Vec<(u32, u32)>, made: &[(String, Ty)]| v.into_iter().find_map(|(f, d)| {
-            let (f, d) = if self.def(f, d).kind.is_type() { *self.inherited(Kind { file: f, def: d }, "constructor", Want::Call, 6, false).first()? } else { (f, d) };
+            let (f, d) = if self.def(f, d).kind.is_type() { *self.inherited(Kind { file: f, def: d }, self.semantics(f).constructor?, Want::Call, 6, false).first()? } else { (f, d) };
             Some(self.value(At { file: f, def: d, made }, self.held(f, d, &format!("@{i}"))?, depth + 1))
         }).unwrap_or(Ty::Unknown);
         let t = match v {

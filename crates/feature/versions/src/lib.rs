@@ -1,6 +1,6 @@
 //! What Git cannot tell you: history in terms of symbols.
 
-use crate::Engine;
+use aperture_engine::{Engine, parse_place};
 use aperture_model::*;
 pub use aperture_module_api::{Changes, SymbolChange};
 use aperture_store_api::*;
@@ -20,26 +20,32 @@ pub struct Backfill { pub commits: usize, pub versions: usize, pub distinct_blob
 type Ff = Arc<FileFacts>;
 fn metric(d: &DefFact, m: &str) -> f64 { d.metrics.iter().find(|x| x.0 == m).map_or(0.0, |x| x.1) }
 
-pub(crate) const MOVES: Limit = Limit::new("history_moves", 20, "Moves from file to file through which the history of a symbol is followed.").within(1, 100_000);
-impl Engine {
-    fn vcs(&self) -> Result<&dyn Vcs> { self.stores.vcs.as_deref().ok_or_else(|| Error::invalid("not a Git repository")) }
+const MOVES: Limit = Limit::new("history_moves", 20, "Moves from file to file through which the history of a symbol is followed.").within(1, 100_000);
+pub const LIMITS: &[&Limit] = &[&MOVES];
+/// What [`aperture_engine::Modules::changes`] asks for.
+pub fn changes(e: &Engine, from: &str, to: Option<&str>) -> Result<Changes> { History(e).changes(from, to) }
+
+/// A project through time.
+pub struct History<'a>(pub &'a Engine);
+impl History<'_> {
+    fn vcs(&self) -> Result<&dyn Vcs> { self.0.stores().vcs.as_deref().ok_or_else(|| Error::invalid("not a Git repository")) }
 
     /// Commits that changed one symbol, newest first, through renames and moves.
-    pub fn symbol_history(&self, target: &str, limit: usize) -> Result<Vec<SymbolRevision>> {
+    pub fn symbol(&self, target: &str, limit: usize) -> Result<Vec<SymbolRevision>> {
         let v = self.vcs()?;
-        let n = self.select(target)?;
+        let n = self.0.select(target)?;
         let (mut path, mut q, kind) = (n.path.clone(), n.qname.clone(), n.sub.clone());
         let mut out: Vec<SymbolRevision> = Vec::new();
         let mut before_commit: Option<String> = None;
         // Each round follows one file; a move to another file starts the next.
-        'file: for _ in 0..self.config.limits.size(&MOVES) {
+        'file: for _ in 0..self.0.config().limits.size(&MOVES) {
             let mut log = v.file_history(&path, usize::MAX)?;
             if let Some(c) = &before_commit {
                 let Some(i) = log.iter().position(|x| x.commit.id == *c) else { break };
                 log.drain(..i);
             }
             let want: Vec<(String, BlobId)> = log.iter().flat_map(|c| &c.changes).flat_map(|c| [c.new_blob.map(|b| (c.path.clone(), b)), c.old_blob.map(|b| (c.old_path.clone().unwrap_or_else(|| c.path.clone()), b))].into_iter().flatten().chain(c.others.iter().map(|b| (c.path.clone(), *b))).collect::<Vec<_>>()).collect();
-            let got = self.facts_for(&want)?;
+            let got = self.0.facts_for(&want)?;
             let facts: FxHashMap<BlobId, Ff> = want.iter().zip(got).filter_map(|(w, f)| Some((w.1, f?))).collect();
             let find = |f: &FileFacts, q: &str| (0..f.defs.len()).filter(|i| f.defs[*i].kind.as_str() == kind && f.qualified_name(*i) == q).max_by_key(|i| f.defs[*i].nodes);
             for c in &log {
@@ -73,7 +79,7 @@ impl Engine {
                             // Moved from another file in the same commit?
                             let all = v.diff(&format!("{}^", c.commit.id), Some(&c.commit.id)).unwrap_or_default();
                             let others: Vec<(String, BlobId)> = all.iter().filter(|x| x.path != path).filter_map(|x| Some((x.old_path.clone().unwrap_or_else(|| x.path.clone()), x.old_blob?))).collect();
-                            let fs = self.facts_for(&others)?;
+                            let fs = self.0.facts_for(&others)?;
                             let after: FxHashMap<String, Option<BlobId>> = all.iter().map(|x| (x.old_path.clone().unwrap_or_else(|| x.path.clone()), x.new_blob)).collect();
                             let src = others.iter().zip(&fs).find_map(|(w, f)| { let f = f.as_ref()?; Some((w.0.clone(), f.qualified_name(twin(f, d)?))) });
                             if let Some((p, oq)) = src {
@@ -103,8 +109,8 @@ impl Engine {
 
     pub fn blame(&self, target: &str) -> Result<Blame> {
         let v = self.vcs()?;
-        let p = crate::parse_place(target);
-        let (path, range) = if self.has_file(&p.path) && p.column.is_none() { (p.path, p.start.zip(p.end)) } else { let n = self.select(target)?; (n.path, Some((n.line, n.end_line))) };
+        let p = parse_place(target);
+        let (path, range) = if self.0.has_file(&p.path) && p.column.is_none() { (p.path, p.start.zip(p.end)) } else { let n = self.0.select(target)?; (n.path, Some((n.line, n.end_line))) };
         let lines = v.blame(None, &path, range.as_slice(), false)?;
         let mut by: FxHashMap<&str, (usize, i64)> = FxHashMap::default();
         for l in &lines { let e = by.entry(&l.author).or_default(); e.0 += 1; e.1 = e.1.max(l.time); }
@@ -118,10 +124,10 @@ impl Engine {
     /// A file that moved takes what is in it along: that is one change, of
     /// kind `file`, and what is in it is only listed if it changed besides, or
     /// if `each` asks for it.
-    pub fn semantic_diff(&self, from: &str, to: Option<&str>, each: bool) -> Result<Vec<SymbolChange>> {
+    pub fn diff(&self, from: &str, to: Option<&str>, each: bool) -> Result<Vec<SymbolChange>> {
         let c = self.changes(from, to)?;
         let split = |p: &str| p.rsplit_once('/').map_or((String::new(), p.to_string()), |(d, n)| (d.into(), n.into()));
-        let files = c.files.iter().filter(|f| self.language(&f.path).is_some()).filter_map(|f| {
+        let files = c.files.iter().filter(|f| self.0.language(&f.path).is_some()).filter_map(|f| {
             let old = f.old_path.as_ref().filter(|o| **o != f.path)?;
             let ((d, n), (e, m)) = (split(&f.path), split(old));
             Some(SymbolChange { change: if d == e { "renamed" } else { "moved" }.into(), kind: "file".into(), old_name: (n != m).then_some(m), name: n, path: f.path.clone(), old_path: Some(old.clone()), ..Default::default() })
@@ -134,7 +140,7 @@ impl Engine {
         let v = self.vcs()?;
         let mut files = v.diff(from, to)?;
         if to.is_some() { return Ok(files); }
-        let now = self.versions();
+        let now = self.0.versions();
         for f in &mut files { if f.kind != ChangeKind::Deleted { f.new_blob = now.get(&f.path).copied(); } }
         let known: FxHashSet<String> = v.files_at(from)?.into_iter().map(|f| f.0).chain(files.iter().map(|f| f.path.clone())).collect();
         files.extend(now.into_iter().filter(|(p, _)| !known.contains(p)).map(|(path, b)| FileChange { kind: ChangeKind::Added, path, old_path: None, old_blob: None, new_blob: Some(b), others: vec![] }));
@@ -149,7 +155,7 @@ impl Engine {
         let news: Vec<Option<(String, BlobId)>> = files.iter().map(|c| Some((c.path.clone(), c.new_blob?))).collect();
         let load = |x: &[Option<(String, BlobId)>]| -> Result<Vec<Option<Ff>>> {
             let want: Vec<(String, BlobId)> = x.iter().flatten().cloned().collect();
-            let mut got = self.facts_for(&want)?.into_iter();
+            let mut got = self.0.facts_for(&want)?.into_iter();
             Ok(x.iter().map(|o| o.as_ref().and_then(|_| got.next().flatten())).collect())
         };
         let (of, nf) = (load(&olds)?, load(&news)?);
@@ -217,10 +223,10 @@ impl Engine {
         let mut uses: FxHashMap<NodeId, usize> = FxHashMap::default();
         let paths: std::collections::BTreeSet<String> = out.iter().map(|c| c.0.path.clone()).collect();
         let names: FxHashSet<(&str, &str)> = out.iter().map(|c| (c.0.path.as_str(), c.0.name.as_str())).collect();
-        let symbols: FxHashMap<NodeId, NodeRow> = self.nodes(&NodeQuery { kind: Some(NodeKind::Symbol), paths: Some(paths.into_iter().collect()), ..Default::default() })?
+        let symbols: FxHashMap<NodeId, NodeRow> = self.0.nodes(&NodeQuery { kind: Some(NodeKind::Symbol), paths: Some(paths.into_iter().collect()), ..Default::default() })?
             .into_iter().filter(|n| names.contains(&(n.path.as_str(), n.qname.as_str()))).map(|n| (n.id, n)).collect();
         for ids in symbols.keys().copied().collect::<Vec<_>>().chunks(256) {
-            for e in self.edges(&EdgeQuery { of: ids.to_vec(), direction: Direction::In, kinds: EdgeKind::USES.to_vec(), best_only: true })? {
+            for e in self.0.edges(&EdgeQuery { of: ids.to_vec(), direction: Direction::In, kinds: EdgeKind::USES.to_vec(), best_only: true })? {
                 *uses.entry(e.dst).or_default() += 1;
             }
         }
@@ -247,14 +253,14 @@ impl Engine {
     pub fn backfill(&self, limit: usize) -> Result<Backfill> {
         let t0 = std::time::Instant::now();
         let v = self.vcs()?;
-        let m = self.stores.metrics.as_ref().ok_or_else(|| Error::Unsupported("no metric store is configured".into()))?;
+        let m = self.0.stores().metrics.as_ref().ok_or_else(|| Error::Unsupported("no metric store is configured".into()))?;
         let head = v.head()?.ok_or_else(|| Error::invalid("the repository has no commits"))?;
         let mut log = v.history(&head, limit)?;
         log.reverse();
         let Some(first) = log.first() else { return Ok(Default::default()) };
         let base = v.position(&head)? - (log.len() as i64 - 1);
         let start = v.files_at(&first.commit.id)?;
-        let code = |p: &str| self.extractor(p).is_some();
+        let code = |p: &str| self.0.extractor(p).is_some();
         let mut want: Vec<(String, BlobId)> = start.into_iter().filter(|x| code(&x.0)).collect();
         let initial = want.len();
         for c in &log[1..] { want.extend(c.changes.iter().filter(|x| code(&x.path)).filter_map(|x| Some((x.path.clone(), x.new_blob?)))); }
@@ -262,11 +268,11 @@ impl Engine {
         #[derive(Clone, Default)] struct Sum { lines: f64, symbols: f64, complexity: f64, each: Vec<(String, f64)> }
         let mut sums: FxHashMap<(BlobId, u64), Arc<Sum>> = FxHashMap::default();
         for part in want.chunks(4000) {
-            let part: Vec<(String, BlobId)> = part.iter().filter(|w| !sums.contains_key(&(w.1, self.extractor(&w.0).unwrap()))).cloned().collect();
-            for (w, f) in part.iter().zip(self.facts_for(&part)?) {
+            let part: Vec<(String, BlobId)> = part.iter().filter(|w| !sums.contains_key(&(w.1, self.0.extractor(&w.0).unwrap()))).cloned().collect();
+            for (w, f) in part.iter().zip(self.0.facts_for(&part)?) {
                 let Some(f) = f else { continue };
                 let each: Vec<(String, f64)> = f.defs.iter().enumerate().filter(|(_, d)| d.kind.is_callable()).map(|(i, d)| (f.qualified_name(i), metric(d, "complexity"))).collect();
-                sums.insert((w.1, self.extractor(&w.0).unwrap()), Arc::new(Sum { lines: f.lines() as f64, symbols: f.defs.len() as f64, complexity: each.iter().map(|e| e.1).sum(), each }));
+                sums.insert((w.1, self.0.extractor(&w.0).unwrap()), Arc::new(Sum { lines: f.lines() as f64, symbols: f.defs.len() as f64, complexity: each.iter().map(|e| e.1).sum(), each }));
             }
         }
         let mut live: FxHashMap<String, Arc<Sum>> = FxHashMap::default();
@@ -279,7 +285,7 @@ impl Engine {
                 c.changes.iter().flat_map(|x| x.old_path.iter().map(|p| (p.clone(), None)).chain([(x.path.clone(), x.new_blob)])).filter(|x| code(&x.0)).collect()
             };
             for (p, b) in touched {
-                let s = b.and_then(|b| sums.get(&(b, self.extractor(&p)?)).cloned());
+                let s = b.and_then(|b| sums.get(&(b, self.0.extractor(&p)?)).cloned());
                 let old = match &s { Some(s) => live.insert(p.clone(), s.clone()), None => live.remove(&p) };
                 let z = s.unwrap_or_default();
                 pt("file.lines", &p, z.lines);

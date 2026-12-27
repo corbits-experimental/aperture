@@ -116,7 +116,7 @@ pub fn of(root: &Path) -> Facts {
         let s = out.entry(("implements".into(), format!("{}:{}:{}", c(0), c(1), c(2)))).or_insert(Said { certain: true, ..Default::default() });
         s.answers.insert(format!("{}:{}", c(3), c(4))); s.certain &= sure;
     }
-    let d = Dispatch::new(&g);
+    let d = Dispatch::new(&g, &|l| ap.modules().semantics(l));
     for m in d.tops() {
         for o in d.below(m) {
             let (a, b) = (g.at(m), g.at(o));

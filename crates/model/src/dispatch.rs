@@ -53,7 +53,6 @@ fn role(g: &CodeGraph, m: usize) -> Role {
         None => Role::Unknown,
     }
 }
-fn is_go(g: &CodeGraph, i: usize) -> bool { g.at(i).lang() == "go" }
 fn folder(g: &CodeGraph, i: usize) -> &str { g.at(i).path().rsplit_once('/').map_or("", |p| p.0) }
 fn holder_of(g: &CodeGraph, i: usize) -> Option<usize> { g.inc(i).find(|(e, _)| e.kind == EdgeKind::Contains).map(|x| x.1) }
 fn members(g: &CodeGraph, i: usize) -> impl Iterator<Item = usize> + '_ {
@@ -64,6 +63,8 @@ fn members(g: &CodeGraph, i: usize) -> impl Iterator<Item = usize> + '_ {
 /// What the code says of types and what is in them.
 struct Hierarchy<'g> {
     g: &'g CodeGraph,
+    /// How types of each language relate; few, so that a list is enough.
+    subtyping: Vec<(&'g str, Subtyping)>,
     symbols: Vec<(usize, SymbolKind)>,
     types: Vec<usize>,
     /// Members by type, those in other files too.
@@ -79,17 +80,21 @@ struct Hierarchy<'g> {
     keys: Vec<u32>,
 }
 impl<'g> Hierarchy<'g> {
-    fn declared(g: &'g CodeGraph) -> Self {
+    fn declared(g: &'g CodeGraph, semantics: &dyn Fn(&str) -> &'static Semantics) -> Self {
+        let mut subtyping: Vec<(&str, Subtyping)> = vec![];
+        for (_, n) in g.files() { if !subtyping.iter().any(|s| s.0 == n.lang()) { subtyping.push((n.lang(), semantics(n.lang()).subtyping)); } }
         // One look at every symbol, on all cores; what follows goes in order.
         let symbols: Vec<(usize, SymbolKind)> = g.par_nodes().filter(|(_, n)| n.kind == NodeKind::Symbol).filter_map(|(i, n)| SymbolKind::parse(n.sub()).filter(|k| k.is_type() || matches!(k, SymbolKind::Impl | SymbolKind::Method | SymbolKind::Property)).map(|k| (i, k))).collect();
         let types: Vec<usize> = symbols.iter().filter(|x| x.1.is_type()).map(|x| x.0).collect();
         let own = types.iter().map(|t| (*t, members(g, *t).collect())).collect();
-        let mut h = Hierarchy { g, symbols, types, own, ups: Default::default(), under: Default::default(), held: vec![], keys: vec![0; g.len()] };
+        let mut h = Hierarchy { g, subtyping, symbols, types, own, ups: Default::default(), under: Default::default(), held: vec![], keys: vec![0; g.len()] };
         h.add_methods();
         h.add_subtypes();
         for m in h.own.values().flatten() { let mut s = FxHasher::default(); g.at(*m).name().hash(&mut s); h.keys[*m] = (s.finish() >> 32) as u32 | 1; }
         h
     }
+    fn subtyping(&self, i: usize) -> Subtyping { let l = self.g.at(i).lang(); self.subtyping.iter().find(|s| s.0 == l).map_or(Subtyping::Nominal, |s| s.1) }
+    fn by_methods(&self, i: usize) -> bool { self.subtyping(i) == Subtyping::MethodSets }
     /// Methods that stand outside of their type or in no type at all.
     fn add_methods(&mut self) {
         let g = self.g;
@@ -117,7 +122,7 @@ impl<'g> Hierarchy<'g> {
             for (e, k) in g.inc(*u).filter(|(e, k)| k != u && matches!(e.kind, EdgeKind::Extends | EdgeKind::Implements)) {
                 self.ups.entry(k).or_default().push(*u);
                 // Embedding a struct shares its methods but replaces none.
-                if is_go(g, k) && !contract(kind(g, *u)) { continue; }
+                if self.by_methods(k) && !contract(kind(g, *u)) { continue; }
                 // In `impl Trait for Type` they are in the block.
                 let block = blocks.get(e.path()).and_then(|v| v.iter().find(|b| b.0 <= e.start && e.end <= b.1)).map(|b| members(g, b.2).collect());
                 self.under.entry(*u).or_default().push((k, block));
@@ -143,7 +148,7 @@ impl<'g> Hierarchy<'g> {
         while n < v.len() { for u in self.ups.get(&v[n]).into_iter().flatten() { if !v.contains(u) { v.push(*u); } } n += 1; }
         v
     }
-    /// Whether all that a type of Go embeds is in the project.
+    /// Whether all that a type embeds is in the project.
     fn embeds_known(&self, i: usize) -> bool {
         let embeds = self.g.at(i).attrs().split_once("\"embeds\":").map_or(0, |x| x.1.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or(0));
         self.ups.get(&i).map_or(0, |v| v.len()) >= embeds
@@ -168,9 +173,8 @@ impl<'g> Hierarchy<'g> {
     }
 }
 
-/// Structural subtypes: always in Go, elsewhere where none is declared, and
-/// always for objects, which declare nothing. In TypeScript an alias of an
-/// object type is as good as an interface.
+/// Structural subtypes, in languages that have them: by method sets always,
+/// else where none is declared, and always for objects, which declare nothing.
 struct Structural<'h, 'g> {
     g: &'g CodeGraph,
     h: &'h Hierarchy<'g>,
@@ -181,7 +185,8 @@ struct Structural<'h, 'g> {
     objects: FxHashMap<usize, Vec<(&'g str, usize)>>,
     /// Types and objects by language and what they have, if anyone asks for it.
     with: FxHashMap<(&'g str, &'g str), Vec<usize>>,
-    /// `type A = B` in Go is the same type under another name.
+    /// Of languages with method sets: `type A = B` is the same type under
+    /// another name.
     alias: FxHashSet<&'g str>,
 }
 /// What fits an interface: methods with what an object has for them, and types
@@ -192,22 +197,22 @@ struct Fit { objects: Vec<(usize, usize)>, types: Vec<(usize, Vec<usize>)> }
 impl<'h, 'g> Structural<'h, 'g> {
     fn new(h: &'h Hierarchy<'g>) -> Self {
         let g = h.g;
-        let asked: FxHashMap<usize, Vec<usize>> = h.types.iter().copied().filter(|x| match kind(g, *x) { SymbolKind::Interface => true, SymbolKind::TypeAlias => !is_go(g, *x) && g.at(*x).lang() != "rust", _ => false })
+        let asked: FxHashMap<usize, Vec<usize>> = h.types.iter().copied().filter(|x| match h.subtyping(*x) { Subtyping::Nominal => false, Subtyping::Structural => matches!(kind(g, *x), SymbolKind::Interface | SymbolKind::TypeAlias), Subtyping::MethodSets => kind(g, *x) == SymbolKind::Interface })
             .map(|i| (i, h.all(i))).filter(|x| !x.1.is_empty()).collect();
         let names: FxHashSet<(&str, &str)> = asked.iter().flat_map(|(i, v)| v.iter().map(|m| (g.at(*i).lang(), g.at(*m).name()))).collect();
         let objects = objects(h, &names);
-        let of: Vec<usize> = h.types.iter().copied().filter(|x| !contract(kind(g, *x)) && (is_go(g, *x) || kind(g, *x) != SymbolKind::TypeAlias)).collect();
+        let of: Vec<usize> = h.types.iter().copied().filter(|x| !contract(kind(g, *x)) && match h.subtyping(*x) { Subtyping::Nominal => false, Subtyping::Structural => kind(g, *x) != SymbolKind::TypeAlias, Subtyping::MethodSets => true }).collect();
         let has: Vec<Vec<(&str, &str)>> = of.par_iter().map(|x| h.all(*x).into_iter().map(|m| (g.at(*x).lang(), g.at(m).name())).filter(|k| names.contains(k)).collect()).collect();
         let mut with: FxHashMap<(&str, &str), Vec<usize>> = FxHashMap::default();
         for (x, has) in of.iter().zip(has) { for k in has { with.entry(k).or_default().push(*x); } }
         for (o, v) in &objects { for (n, _) in v { let k = (g.at(*o).lang(), *n); if names.contains(&k) { with.entry(k).or_default().push(*o); } } }
         with.par_iter_mut().for_each(|(_, v)| { v.sort_unstable(); v.dedup(); });
-        let alias = h.types.iter().filter(|t| is_go(g, **t) && g.at(**t).signature().contains(" = ")).map(|t| g.at(*t).name()).collect();
+        let alias = h.types.iter().filter(|t| h.by_methods(**t) && g.at(**t).signature().contains(" = ")).map(|t| g.at(*t).name()).collect();
         Structural { g, h, asked, objects, with, alias }
     }
-    fn role(&self, m: usize) -> Role { if is_go(self.g, m) { Role::Function } else { role(self.g, m) } }
-    fn is_optional(&self, m: usize) -> bool { let n = self.g.at(m); !is_go(self.g, m) && n.signature().find(n.name()).is_some_and(|i| n.signature()[i + n.name().len()..].starts_with('?')) }
-    /// Whether two methods of Go have the same type, if that can be told.
+    fn role(&self, m: usize) -> Role { if self.h.by_methods(m) { Role::Function } else { role(self.g, m) } }
+    fn is_optional(&self, m: usize) -> bool { let n = self.g.at(m); !self.h.by_methods(m) && n.signature().find(n.name()).is_some_and(|i| n.signature()[i + n.name().len()..].starts_with('?')) }
+    /// Whether two methods have the same type, if that can be told.
     fn same_type(&self, a: usize, b: usize) -> Option<bool> {
         let (m, n) = (self.g.at(a), self.g.at(b));
         if m.signature() == n.signature() { return Some(true); }
@@ -220,7 +225,8 @@ impl<'h, 'g> Structural<'h, 'g> {
     fn fits(&self, asked: usize, has: usize) -> bool {
         let g = self.g;
         let (a, b) = (g.at(asked), g.at(has));
-        if is_go(g, asked) {
+        let exactly = self.h.by_methods(asked);
+        if exactly {
             // A field is no method there, whatever its type.
             if !kind(g, has).is_callable() { return false; }
             // Only the same package can have a method that is not exported.
@@ -228,7 +234,7 @@ impl<'h, 'g> Structural<'h, 'g> {
             if self.same_type(asked, has) == Some(false) { return false; }
         }
         match (self.role(asked), self.role(has)) { (Role::Function, Role::Data | Role::Getter) | (Role::Data, Role::Function) => return false, (Role::Function, Role::Function) => {}, _ => return true }
-        match (arity(a.signature(), a.name()), arity(b.signature(), b.name())) { (Some(x), Some(y)) => if a.lang() == "go" { x == y && gives_same(a.signature(), a.name(), b.signature(), b.name()) } else { y <= x || b.signature().contains("...") || a.signature().contains("...") }, _ => true }
+        match (arity(a.signature(), a.name()), arity(b.signature(), b.name())) { (Some(x), Some(y)) => if exactly { x == y && gives_same(a.signature(), a.name(), b.signature(), b.name()) } else { y <= x || b.signature().contains("...") || a.signature().contains("...") }, _ => true }
     }
     fn having(&self, i: usize, m: usize) -> &[usize] { self.with.get(&(self.g.at(i).lang(), self.g.at(m).name())).map_or(&[], |v| v) }
     fn matches(&self) -> Vec<(usize, Fit)> { self.asked.par_iter().map(|(i, want)| (*i, self.fit(*i, want))).collect() }
@@ -252,19 +258,19 @@ impl<'h, 'g> Structural<'h, 'g> {
                 if needed.iter().all(|m| hit.iter().any(|(x, o)| x == m && self.fits(*m, *o))) { fit.objects.extend(hit); }
                 continue;
             }
-            if !is_go(self.g, i) && self.h.under.contains_key(&i) { continue; }
+            if !self.h.by_methods(i) && self.h.under.contains_key(&i) { continue; }
             let has = self.h.all(*k);
             if needed.iter().all(|m| has.iter().any(|h| self.h.same_name(*h, *m) && self.fits(*m, *h))) { fit.types.push((*k, has)); }
         }
         fit
     }
-    /// The types that fit, each with whether that is certain: so far only in
-    /// Go, if the types of all methods are known to be the same.
+    /// The types that fit, each with whether that is certain: only with
+    /// method sets, if the types of all methods are known to be the same.
     fn certain(&self, found: &[(usize, Fit)]) -> Vec<(u32, u32, bool)> {
         // `type List[T any]` has type parameters, `type Bytes []byte` has none.
         let generic = |i: usize| { let n = self.g.at(i); n.signature().split_once(n.name()).is_some_and(|x| x.1.starts_with('[')) };
         // What an interface takes over from outside is not known.
-        let whole = |i: usize| is_go(self.g, i) && !generic(i) && self.h.embeds_known(i);
+        let whole = |i: usize| self.h.by_methods(i) && !generic(i) && self.h.embeds_known(i);
         let mut out: Vec<(u32, u32, bool)> = found.par_iter().flat_map_iter(|(i, fit)| {
             let firm = self.h.supertypes(*i).into_iter().all(whole);
             let sure = |m: &usize, has: &[usize]| has.iter().any(|h| self.h.same_name(*h, *m) && self.same_type(*m, *h) == Some(true));
@@ -309,12 +315,13 @@ impl Dispatch {
     /// saying that they are one, and if that is certain.
     pub fn fits(&self) -> impl Iterator<Item = (usize, usize, bool)> + '_ { self.fits.iter().map(|x| (x.0 as usize, x.1 as usize, x.2)) }
 
-    /// Types of Go that embed something from outside the project: which methods
+    /// Types that embed something from outside the project: which methods
     /// they have from there is not known.
     pub fn open(&self) -> &[u32] { &self.open }
 
-    pub fn new(g: &CodeGraph) -> Dispatch {
-        let mut h = Hierarchy::declared(g);
+    /// `semantics` gives the rules of a language by its name.
+    pub fn new(g: &CodeGraph, semantics: &dyn Fn(&str) -> &'static Semantics) -> Dispatch {
+        let mut h = Hierarchy::declared(g, semantics);
         let structural = Structural::new(&h);
         let found = structural.matches();
         let fits = structural.certain(&found);
@@ -328,7 +335,7 @@ impl Dispatch {
         for (f, o) in &h.held {
             for (_, ty) in g.out(*o as usize).filter(|(e, _)| e.kind == EdgeKind::HasType) { below.extend(h.all(ty).into_iter().filter(|m| h.replaces(*f as usize, *m)).map(|m| (m as u32, *f))); }
         }
-        let open = h.types.iter().filter(|i| is_go(g, **i) && kind(g, **i) == SymbolKind::Struct && !h.embeds_known(**i)).map(|i| *i as u32).collect();
+        let open = h.types.iter().filter(|i| h.by_methods(**i) && kind(g, **i) == SymbolKind::Struct && !h.embeds_known(**i)).map(|i| *i as u32).collect();
         let turned = |v: &[(u32, u32)]| v.iter().map(|(a, b)| (*b, *a)).collect();
         Dispatch { above: Pairs::new(turned(&below)), below: Pairs::new(below), holds: Pairs::new(turned(&h.held)), held: Pairs::new(h.held), fits, open }
     }

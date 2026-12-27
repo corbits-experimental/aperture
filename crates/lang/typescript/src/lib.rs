@@ -31,9 +31,7 @@ impl LanguageModule for TypeScript {
     fn id(&self) -> &'static str { "typescript" }
     fn version(&self) -> u32 { 14 }
     fn extension(&self, name: &str) -> Option<&'static str> { match name { "typescript" | "ts" => Some("ts"), "tsx" => Some("tsx"), "javascript" | "js" => Some("js"), _ => None } }
-    fn matches(&self, path: &str) -> bool {
-        path.rsplit_once('.').is_some_and(|(_, e)| EXTS.contains(&e))
-    }
+    fn extensions(&self) -> &'static [&'static str] { &EXTS }
     fn config_files(&self) -> &[&'static str] { &["tsconfig.json", "tsconfig.base.json", "tsconfig.app.json", "jsconfig.json", "package.json"] }
     fn parse(&self, path: &str, src: &str) -> Option<Tree> { kit::parse(&language(path).0, src) }
     fn extract(&self, path: &str, src: &str, tree: &Tree, limits: &Limits) -> FileFacts {
@@ -49,10 +47,16 @@ impl LanguageModule for TypeScript {
     fn resolver(&self, p: &dyn ProjectView) -> std::sync::Arc<dyn ImportResolver> { std::sync::Arc::new(TsResolver::new(p)) }
     fn tokens(&self, path: &str, src: &str) -> Vec<(Span, u64)> { self.parse(path, src).map(|t| kit::tokens(&TsRules(language(path).1), src, &t)).unwrap_or_default() }
     fn frames(&self) -> &'static [(&'static str, &'static str)] { &[("", ""), ("function* _f() {\n", "\n}"), ("async function _f() {\n", "\n}"), ("class _C {\n", "\n}"), ("(", ")"), ("switch (_x) {\n", "\n}")] }
-    fn naming(&self) -> Naming { Naming { types_vanish: true, visibility: &["export", "default", "declare", "public"], ..Default::default() } }
+    fn semantics(&self) -> &'static Semantics { &SEMANTICS }
     fn vocabulary(&self) -> &'static Vocabulary { &VOCAB }
     fn library(&self) -> &'static str { include_str!("library.txt") }
 }
+static SEMANTICS: Semantics = Semantics {
+    instance: &["this"], parent: &["super", "super()"], constructor: Some("constructor"),
+    settings: &["json"], visibility: &["export", "default", "declare", "public"],
+    types_vanish: true, declarations_merge: true, subtyping: Subtyping::Structural,
+    ..Semantics::DEFAULT
+};
 static VOCAB: Vocabulary = Vocabulary {
     functions: FUNCTIONS,
     branches: &["if_statement", "for_statement", "for_in_statement", "while_statement", "do_statement", "switch_case", "catch_clause", "ternary_expression"],

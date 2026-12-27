@@ -330,6 +330,23 @@ fn plugins_take_part_in_reviews_and_scores() {
 }
 
 #[test]
+fn a_plugin_adds_a_word_to_queries() {
+    let toml = "[[plugin]]\nname='owners'\ncommand=['python3','owners.py']\n[[fact]]\nword='team'\nof='file'\ntype='text'\nanalysis='code-owners'\nfield='team'\notherwise='nobody'\n";
+    let p = P::new(&[("pay/a.py", "def charge():\n    return 1\n"), ("web/b.py", "from pay.a import charge\ndef page():\n    return charge()\n"), ("CODEOWNERS", "# who\npay/ @payments\n"),
+        ("owners.py", include_str!("../../../examples/plugins/code_owners.py")), ("aperture.toml", toml)]);
+    let ask = |trust: &str, q: &str| p.raw(&[trust, "--bare", "-f", "json", "ask", q]);
+    let (c, o, e) = ask("--trust", "find functions f, functions g where f calls g and f.file.team != g.file.team show f.name, f.file.team, g.file.team");
+    assert_eq!(c, 0, "{e}");
+    assert_eq!(serde_json::from_str::<Value>(&o).unwrap()["rows"], serde_json::json!([["charge pay/a.py:1", "page", "nobody", "@payments"]]), "{o}");
+    // A name that no file has is a mistake, not an empty answer.
+    let (c, _, e) = ask("--trust", "find files f where f.team = \"@paymnts\"");
+    assert!(c != 0 && e.contains("try: \"@payments\""), "{e}");
+    assert!(p.raw(&["ask"]).1.contains("`team`"));
+    let (c, _, e) = ask("--ephemeral", "find files f where f.team = \"@payments\"");
+    assert!(c != 0 && e.contains("is this project trusted?"), "{e}");
+}
+
+#[test]
 fn plugins_can_ask_whatever_a_built_in_report_can() {
     let toml = "[[plugin]]\nname='hh'\ncommand=['python3','hh.py']\n[[plugin]]\nname='self'\ncommand=['python3','self.py']\n[[plugin]]\nname='lost'\ncommand=['python3','lost.py']\n";
     let needs = |id: &str, of: &str| format!("import json, sys\nr = json.load(sys.stdin)\njson.dump({{'manifest': {{'id': '{id}', 'question': '?', 'needs': {{'x': {{'analysis': '{of}'}}}}}}}}, sys.stdout)\n");

@@ -149,6 +149,33 @@ fn any_analysis_can_be_a_signal() {
 }
 
 #[test]
+fn any_analysis_can_be_a_word_of_queries() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    start(root);
+    let fact = |more: &str| format!("[[fact]]\nword = \"heat\"\nof = \"file\"\ntype = \"number\"\nanalysis = \"hotspots\"\n{more}");
+    let ask = |a: &aperture_lib::Aperture, q: &str| a.analyze("ask", json!({ "query": q }).as_object().unwrap()).map(|r| { let Shape::Table { rows, .. } = r.shape else { panic!() }; (rows, r.notes) });
+    let a = plain(root, &fact("otherwise = -1\n")).unwrap();
+    let mut hot: Vec<(String, i64)> = ranked(&run(&a, "hotspots", json!({}))).into_iter().map(|h| (h.0, h.1.round() as i64)).collect();
+    hot.sort();
+    let (rows, _) = ask(&a, "find files f where f.heat >= 0 show f.path, f.heat sort by f.path asc").unwrap();
+    assert_eq!(rows.iter().map(|r| (r[0].as_str().unwrap().to_string(), r[1].as_i64().unwrap())).collect::<Vec<_>>(), hot);
+    // What is not listed has the value that was given, or an unknown one.
+    let left = ask(&a, "find files f where f.heat = -1 show f.path").unwrap().0.len();
+    assert!(left > 0);
+    let (rows, notes) = ask(&plain(root, &fact("")).unwrap(), "find files f where f.heat = -1 show f.path").unwrap();
+    assert!(rows.len() == left && rows.iter().all(|r| r[1] == "possibly") && !notes.is_empty(), "{rows:?}");
+    // Rules can use it, and older versions refuse it.
+    let rule = "[[rule]]\nid = \"hot\"\nmessage = \"$f\"\nquery = \"find files f where f.heat >= 0\"\n";
+    let Shape::Findings { items } = run(&plain(root, &(fact("otherwise = -1\n") + rule)).unwrap(), "query-rules", json!({})).shape else { panic!() };
+    assert_eq!(items.len(), hot.len());
+    let e = ask(&a, "find files f at \"HEAD~1\" where f.heat > 1").unwrap_err().to_string();
+    assert!(e.contains("[[fact]] heat") && e.contains("as it is now"), "{e}");
+    let query = fact("").replace("hotspots", "ask");
+    assert!(ask(&plain(root, &query).unwrap(), "find files f where f.heat > 1").unwrap_err().to_string().contains("contains itself"));
+}
+
+#[test]
 fn mistakes_are_named() {
     let d = tempfile::tempdir().unwrap();
     let root = d.path();
@@ -158,6 +185,13 @@ fn mistakes_are_named() {
     bad("[defaults.nothing]\nx = 1\n", "nothing");
     bad("[[signal]]\nid = \"x\"\nof = \"fil\"\nanalysis = \"risk\"\n", "file or change");
     bad("[[signal]]\nid = \"changes\"\nof = \"file\"\nanalysis = \"risk\"\n", "exists");
+    let fact = |word: &str, of: &str, sort: &str| format!("[[fact]]\nword = \"{word}\"\nof = \"{of}\"\ntype = \"{sort}\"\nanalysis = \"hotspots\"\n");
+    for w in ["lines", "calls", "files", "where", "risk"] { bad(&fact(w, "file", "number"), "has this word already"); }
+    bad(&fact("heat", "file", "number").repeat(2), "has this word already");
+    bad(&fact("Heat", "file", "number"), "small letters");
+    bad(&fact("heat", "commit", "number"), "file or function");
+    bad(&fact("heat", "file", "float"), "number or text");
+    bad(&(fact("heat", "file", "number") + "otherwise = \"x\"\n"), "not a number");
     bad("[tests]\npaths = [\"a[\"]\n", "[tests]");
     let fails = |toml: &str, id: &str, says: &str| { let e = plain(root, toml).unwrap().analyze(id, &Default::default()).unwrap_err().to_string(); assert!(e.contains(says), "{e}"); };
     fails("[compose.risk.weights]\nchanges = -1\n", "risk", "zero or more");

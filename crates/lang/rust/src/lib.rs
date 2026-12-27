@@ -17,7 +17,7 @@ impl LanguageModule for Rust {
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "rust" | "rs").then_some("rs") }
     /// `mod tests` beside the code it tests.
     fn is_test(&self, n: &aperture_model::Node<'_>) -> bool { n.qname().split('.').rev().skip(1).any(|p| matches!(p, "tests" | "test")) || n.sub() == "module" && matches!(n.name(), "tests" | "test") }
-    fn matches(&self, path: &str) -> bool { path.ends_with(".rs") }
+    fn extensions(&self) -> &'static [&'static str] { &["rs"] }
     fn config_files(&self) -> &[&'static str] { &["Cargo.toml"] }
     fn parse(&self, _: &str, src: &str) -> Option<Tree> { kit::parse(&tree_sitter_rust::LANGUAGE.into(), src) }
     fn extract(&self, path: &str, src: &str, tree: &Tree, limits: &Limits) -> FileFacts { kit::extract(&RustRules, path, src, tree, limits) }
@@ -37,7 +37,7 @@ impl LanguageModule for Rust {
             Some(Package { dir: dir.into(), name, language: "rust", entries, private })
         }).collect()
     }
-    fn naming(&self) -> Naming { Naming { visibility: &["pub"], ..Default::default() } }
+    fn semantics(&self) -> &'static Semantics { &SEMANTICS }
     fn resolver(&self, p: &dyn ProjectView) -> std::sync::Arc<dyn ImportResolver> { std::sync::Arc::new(RustResolver::new(p)) }
     fn tokens(&self, path: &str, src: &str) -> Vec<(Span, u64)> { self.parse(path, src).map(|t| kit::tokens(&RustRules, src, &t)).unwrap_or_default() }
     fn frames(&self) -> &'static [(&'static str, &'static str)] { &[("", ""), ("fn _f() {\n", "\n}"), ("impl _T {\n", "\n}"), ("fn _f() { match _x {\n", "\n} }"), ("struct _S {\n", "\n}")] }
@@ -45,6 +45,12 @@ impl LanguageModule for Rust {
     fn vocabulary(&self) -> &'static Vocabulary { &VOCAB }
     fn library(&self) -> &'static str { include_str!("library.txt") }
 }
+static SEMANTICS: Semantics = Semantics {
+    instance: &["self"], class: &["Self"], roots: &["crate", "self", "super", "$crate"], separator: "::",
+    index_files: &["mod"], settings: &["toml"], visibility: &["pub"],
+    separate_names: true, sees_through: true, modules_are_values: false, unit_types: true,
+    ..Semantics::DEFAULT
+};
 static VOCAB: Vocabulary = Vocabulary {
     functions: &["function_item", "closure_expression"],
     branches: &["if_expression", "for_expression", "while_expression", "loop_expression", "match_arm", "try_expression"],
@@ -558,8 +564,6 @@ impl RustResolver {
     }
 }
 impl ImportResolver for RustResolver {
-    fn sees_through(&self) -> bool { true }
-    fn modules_are_values(&self) -> bool { false }
     fn within(&self, outer: &str, inner: &str) -> bool {
         let mut f = inner;
         for _ in 0..64 {
@@ -570,7 +574,6 @@ impl ImportResolver for RustResolver {
         }
         true
     }
-    fn separate_names(&self) -> bool { true }
     fn from_top(&self, specifier: &str, inside: &[&str]) -> String {
         if specifier.starts_with(BESIDE) { return specifier.into(); }
         let segs: Vec<&str> = specifier.split("::").collect();

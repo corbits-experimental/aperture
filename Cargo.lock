@@ -342,6 +342,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "aperture-annotations"
+version = "0.2.0"
+dependencies = [
+ "aperture-engine",
+ "aperture-model",
+ "aperture-module-api",
+ "aperture-store-api",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aperture-code"
 version = "0.2.0"
 dependencies = [
@@ -500,6 +513,7 @@ dependencies = [
  "aperture-analysis-risk",
  "aperture-analysis-similarity",
  "aperture-analysis-structure",
+ "aperture-annotations",
  "aperture-core",
  "aperture-engine",
  "aperture-flow",
@@ -528,6 +542,7 @@ dependencies = [
  "aperture-syntax-kit",
  "aperture-testkit",
  "aperture-vcs-git",
+ "aperture-versions",
  "aperture-view-indexers",
  "aperture-view-scip",
  "aperture-view-stack-graphs",
@@ -797,6 +812,18 @@ version = "0.2.0"
 dependencies = [
  "aperture-model",
  "aperture-store-api",
+]
+
+[[package]]
+name = "aperture-versions"
+version = "0.2.0"
+dependencies = [
+ "aperture-engine",
+ "aperture-model",
+ "aperture-module-api",
+ "aperture-store-api",
+ "rustc-hash",
+ "serde",
 ]
 
 [[package]]

@@ -1,0 +1,17 @@
+[package]
+name = "aperture-annotations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Part of Aperture (aperture-code). Notes on code that say when the code under them changed"
+repository.workspace = true
+license-file.workspace = true
+
+[dependencies]
+aperture-engine.workspace = true
+aperture-model.workspace = true
+aperture-module-api.workspace = true
+aperture-store-api.workspace = true
+rustc-hash.workspace = true
+serde.workspace = true
+serde_json.workspace = true

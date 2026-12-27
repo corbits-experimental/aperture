@@ -136,7 +136,8 @@ fn carry(path: &str, old: &FileFacts, new: &FileFacts, v: &IndexedFacts) -> Inde
     IndexedFacts { occurrences, carried: true, ..v.clone() }
 }
 
-pub(crate) fn now() -> i64 {
+/// Nanoseconds since 1970.
+pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as i64)
 }
 
@@ -153,7 +154,7 @@ impl Engine {
     }
     /// Cache key for a path's extractor. The file name's suffix is included
     /// because it selects the grammar and marks generated files.
-    pub(crate) fn extractor(&self, path: &str) -> Option<u64> {
+    pub fn extractor(&self, path: &str) -> Option<u64> {
         let l = self.language(path)?;
         let name = path.rsplit('/').next().unwrap_or(path);
         let suffix = name.find('.').map_or("", |i| &name[i..]);
@@ -299,9 +300,12 @@ impl Engine {
         // What the stores hold is worked out from the previous facts. After a
         // restart that also needs the previous configuration, which is gone.
         let first = state.saved.files.is_empty();
-        let fresh = fresh || first || config_changed && state.live.is_none();
+        let mut fresh = fresh || first || config_changed && state.live.is_none();
         if state.live.is_none() && !fresh {
-            state.live = Some(Live { project: Arc::new(self.load_project(&state.saved)?) });
+            match self.load_project(&state.saved)? {
+                Some(p) => state.live = Some(Live { project: Arc::new(p) }),
+                None => fresh = true,
+            }
             lap(&mut st, "load");
         }
 
@@ -407,8 +411,8 @@ impl Engine {
         state.live = Some(Live { project: Arc::new(project) });
         self.invalidate();
         drop(state);
-        // A rebuilt text index has no notes yet; it is complete with them.
-        self.index_annotations()?;
+        // A rebuilt text index has only code yet.
+        for t in &self.modules.texts { self.stores.text.update(&[], &t.documents(self)?)?; }
         self.stores.facts.set_meta(&[("dirty", b"0")])?;
         let state = self.state.read().unwrap();
         let kept = state.saved.views.iter().map(|v| v.1).chain(state.saved.viewed.iter().map(|v| v.1)).collect();
@@ -537,12 +541,15 @@ impl Engine {
         out.iter_mut().for_each(|v| v.sort_by_key(|f| std::cmp::Reverse(f.view)));
         Ok(out)
     }
-    fn load_project(&self, saved: &Saved) -> Result<Project> {
+    /// None if the cache no longer has all of it, or not in a form that this
+    /// program reads; then the files have to be read again.
+    fn load_project(&self, saved: &Saved) -> Result<Option<Project>> {
         let keys: Vec<(usize, FactKey)> = saved.files.iter().enumerate().filter_map(|(i, s)| Some((i, FactKey { blob: s.blob, extractor: s.key? }))).collect();
         let got = self.outlines(&keys.iter().map(|k| k.1).collect::<Vec<_>>())?;
+        if got.iter().any(|o| o.is_none()) { return Ok(None); }
         let parsed: FxHashMap<usize, Arc<Outline>> = keys.iter().zip(got).filter_map(|(k, o)| Some((k.0, o?))).collect();
         let mut views = self.load_views(saved, &saved.files, &|_| None)?;
-        Ok(Project::new(self, saved.files.iter().enumerate().map(|(i, s)| (s.clone(), parsed.get(&i).cloned(), std::mem::take(&mut views[i]))).collect(), None, true))
+        Ok(Some(Project::new(self, saved.files.iter().enumerate().map(|(i, s)| (s.clone(), parsed.get(&i).cloned(), std::mem::take(&mut views[i]))).collect(), None, true)))
     }
     pub(crate) fn paths(&self) -> Vec<String> { self.state.read().unwrap().saved.files.iter().map(|f| f.path.clone()).collect() }
     pub(crate) fn code_paths(&self) -> Vec<String> { self.state.read().unwrap().saved.files.iter().filter(|f| f.key.is_some()).map(|f| f.path.clone()).collect() }
@@ -561,7 +568,9 @@ impl Engine {
         let (project, generation) = {
             let s = self.state.read().unwrap();
             if s.live.is_some() || s.dirty || s.saved.files.is_empty() { return Ok(()); }
-            (self.load_project(&s.saved)?, s.saved.generation)
+            // The next refresh reads the files again.
+            let Some(p) = self.load_project(&s.saved)? else { return Ok(()) };
+            (p, s.saved.generation)
         };
         let mut s = self.state.write().unwrap();
         if s.live.is_none() && s.saved.generation == generation { s.live = Some(Live { project: Arc::new(project) }); }
@@ -606,7 +615,7 @@ impl Engine {
         {
             let mut s = self.state.write().unwrap();
             // The update compares with what the stores hold now.
-            if s.live.is_none() && !s.saved.files.is_empty() && !s.dirty { s.live = Some(Live { project: Arc::new(self.load_project(&s.saved)?) }); }
+            if s.live.is_none() && !s.saved.files.is_empty() && !s.dirty { s.live = self.load_project(&s.saved)?.map(|p| Live { project: Arc::new(p) }); }
             let docs: FxHashMap<u64, (&str, BlobId)> = got.documents.iter().map(|d| (view_key(view, &d.path), (d.path.as_str(), d.blob))).collect();
             s.saved.views.extend(docs.iter().map(|(k, d)| (d.1, *k)));
             s.saved.views.sort();

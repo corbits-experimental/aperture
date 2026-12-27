@@ -140,9 +140,7 @@ fn a(t: &[Type]) -> String {
 }
 /// The file and the name in `src/a.ts#Type.method`. A private member, `#x` or
 /// `Type.#x`, has no file before it.
-pub fn address(s: &str) -> Option<(&str, &str)> { s.split_once('#').filter(|(f, n)| is_path(f) && !n.is_empty() && !f.contains(['*', '?'])).map(|(f, n)| (f.trim_start_matches("./"), n)) }
-/// Does this look like a path rather than a name?
-pub fn is_path(s: &str) -> bool { s.contains('/') || s.rsplit_once('.').is_some_and(|(_, e)| matches!(e, "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "cts" | "rs" | "py" | "go" | "json" | "toml" | "md" | "css" | "html" | "yaml" | "yml")) }
+pub fn address<'a>(s: &'a str, w: &Words) -> Option<(&'a str, &'a str)> { s.split_once('#').filter(|(f, n)| w.is_path(f) && !n.is_empty() && !f.contains(['*', '?'])).map(|(f, n)| (f.trim_start_matches("./"), n)) }
 fn path_test(s: &str) -> Test {
     let s = s.trim_start_matches("./");
     let dir = s.strip_suffix("/**").or(s.strip_suffix("/**/*")).unwrap_or(s).trim_end_matches('/');
@@ -296,8 +294,8 @@ impl Check<'_> {
     }
     fn quoted(&mut self, t: &str, at: At) -> P<(Set, Vec<Type>)> {
         if t.is_empty() { return Err(wrong(at, "an empty name names nothing")); }
-        if let Some((file, name)) = address(t) { return self.addressed(file, name, at); }
-        let of: Vec<_> = self.w.named.iter().filter(|n| (n.fits)(t)).collect();
+        if let Some((file, name)) = address(t, self.w) { return self.addressed(file, name, at); }
+        let of: Vec<_> = self.w.named.iter().filter(|n| (n.fits)(self.w, t)).collect();
         let path = of.iter().any(|n| n.path);
         let p = if path { t.trim_start_matches("./").trim_end_matches('/') } else { t };
         let test = if p.contains(['*', '?']) && (path || p.contains('*')) { Test::Like { glob: p.into(), path } } else { Test::Is(Val::text(p)) };
@@ -454,7 +452,7 @@ impl Check<'_> {
             let mut there = self.w.named.iter().find(|n| n.path).map(|n| Set::from(n.rel, n.with.iter().cloned().chain([(n.cols[0], path_test(p))]).collect(), 0));
             // `"src"` may be a directory, or the name of what it stands in.
             let mut all = vec![place];
-            if !is_path(p) && !p.contains(['*', '?']) && self.w.named.iter().any(|n| !n.path && (n.fits)(p)) {
+            if !self.w.is_path(p) && !p.contains(['*', '?']) && self.w.named.iter().any(|n| !n.path && (n.fits)(self.w, p)) {
                 let named = self.named.len();
                 let (x, u) = self.quoted(p, o.at)?;
                 self.named.truncate(named);

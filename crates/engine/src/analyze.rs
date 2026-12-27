@@ -27,7 +27,7 @@ impl FactsView for Facts<'_> {
     fn frames(&self, path: &str) -> &'static [(&'static str, &'static str)] { self.0.language(path).map_or(&[], |l| l.frames()) }
     fn opaque(&self, path: &str) -> Option<(&'static str, &'static [(&'static str, &'static str)])> { self.0.language(path)?.opaque() }
     fn vocabulary(&self, path: &str) -> Option<&'static aperture_module_api::Vocabulary> { Some(self.0.language(path)?.vocabulary()) }
-    fn naming(&self, language: &str) -> Naming { self.0.modules.languages.iter().find(|l| l.id() == language).map_or(Naming::default(), |l| l.naming()) }
+    fn semantics(&self, language: &str) -> &'static Semantics { self.0.semantics(language) }
     fn languages(&self) -> Vec<&'static str> { self.0.modules.languages.iter().map(|l| l.id()).collect() }
     fn packages(&self) -> Vec<Package> {
         let paths = self.0.paths();
@@ -107,7 +107,7 @@ impl Engine {
             // One graph for the whole request, also if an edit arrives meanwhile.
             load_graph: &graph, load_kept: &|| Ok(self.kept(&graph()?)), files: &files, config: &self.config, vcs: self.stores.vcs.as_deref(), metrics: self.stores.metrics.as_deref(), params, progress: watch,
             ask_language: &|l, c, p| self.ask_language(l, c, None, p.as_object().unwrap_or(&Map::new()), watch),
-            run: &|id, p| self.analyze_within(id, p.as_object().unwrap_or(&Map::new()), &stack, memo, watch), changes: &|a, b| self.changes(a, b), open: &|files| self.modules.open.ok_or_else(|| Error::invalid("other files cannot be opened here"))?(files, &self.config, self.stores.facts.clone()) })?;
+            run: &|id, p| self.analyze_within(id, p.as_object().unwrap_or(&Map::new()), &stack, memo, watch), changes: &|a, b| self.modules.changes.ok_or_else(|| Error::invalid("versions cannot be compared here"))?(self, a, b), open: &|files| self.modules.open.ok_or_else(|| Error::invalid("other files cannot be opened here"))?(files, &self.config, self.stores.facts.clone()) })?;
         // A part leaves the last word to its report.
         if !outer.is_empty() { r.next = None; }
         Ok(r)

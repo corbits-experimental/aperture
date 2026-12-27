@@ -280,7 +280,7 @@ fn meet(s: &Setting, file: u32, src: Arc<str>, flow: Arc<FileFlow>, groups: &FxH
         if !base.is_empty() && callee == base { return g.out(class()?).find(|(e, _)| e.kind == EdgeKind::Extends).and_then(|(e, _)| Some((g.idx(e.dst())?, e.confidence() > Confidence::Heuristic))); }
         let of = flow.functions[f].parameters.iter().find(|p| p.position == Position::Receiver && p.place != NONE)?;
         let name = flow.place(of.place).span.text(&src);
-        if name != callee || name == "self" { return None; }
+        if name != callee || s.cx.files.semantics(g.at(node[f]? as usize).lang()).instance.contains(&name) { return None; }
         let class = class()?;
         Some((class, !g.inc(class).any(|(e, _)| e.kind == EdgeKind::Extends)))
     };

@@ -154,7 +154,7 @@ fn merges_stand_for_what_they_brought() {
     let s = sections(run(&a, "bug-origins", json!({})));
     assert_eq!(rows(&s[1]).iter().map(|r| r[2].as_str().unwrap()).collect::<Vec<_>>(), ["Speed up f (#7)"]);
     // Asking about lines still names who wrote them, and where.
-    let b = a.blame("a.ts").unwrap();
+    let b = a.history().blame("a.ts").unwrap();
     assert!(b.authors.iter().any(|x| x.author == "Ben" && x.lines == 1), "{b:?}");
 }
 

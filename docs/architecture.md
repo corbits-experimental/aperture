@@ -19,10 +19,11 @@ Statements marked **[tested]** were measured from 2026-12-23 to 25 on an Apple M
 ## Layers
 
 ```
-L8  cli          aperture-code
-L7  mcp          aperture-mcp
-L6  service      one request format; one owner per index, shared over a socket
-L5  facade       aperture-lib          composition only: picks modules, wires them
+L9  cli          aperture-code
+L8  mcp          aperture-mcp
+L7  service      one request format; one owner per index, shared over a socket
+L6  facade       aperture-lib          composition only: picks modules, wires them
+L5  features     feature/*             annotations · versions: built on the engine, which knows neither
 L4  joins        query-flow            query-flow joins query with data flow; only the facade uses it
     engine       ingest · resolve · query · analysis scheduler
 L3  modules      store/*   vcs/*   view/*   lang/*   analysis/*   query   render   plugin-host   watch
@@ -35,7 +36,7 @@ L0  model        aperture-model        ids, spans, facts, reports; no I/O
 
 1. A crate depends only on lower layers. In addition, the engine may not depend on modules or core; it sees only L0 and L1.
 2. Modules never depend on each other. What two of them need moves down to core, or one reads the other's output through the engine. The exception is a **join**, a crate that only connects two modules, such as `query-flow` for the query language and data flow.
-3. Only the facade names concrete modules. The development crates `testkit`, `conformance` and `xtask` sit outside the layers.
+3. Only the facade imports concrete modules and features. A feature uses the engine's public API; where the engine needs something from one, such as the text of annotations for search, it declares a port (`TextSource`, `Compare`) and the facade connects the two. The development crates `testkit`, `conformance` and `xtask` sit outside the layers.
 4. No backend type, such as `tree_sitter::Node`, appears in an L0 type or a storage port. The language API is one deliberate exception: it exposes the tree-sitter tree, because a second abstraction would cost time on every node.
 
 `cargo xtask layers` checks crate dependencies, and `aperture analyze layering --check` checks imports against the rules in [aperture.toml](../aperture.toml).
@@ -185,7 +186,7 @@ The index takes 96 MB on disk for 0.9M lines, 692 MB for 5M and 892 MB for 6.5M.
 
 | Trait | Responsibility |
 |---|---|
-| `LanguageModule` | grammar, extraction, import resolution, extra language commands |
+| `LanguageModule` | grammar, extraction, import resolution, extra language commands, and `Semantics`: the rules of the language as data, such as its words for `this` and how its types are related. Shared code asks for a rule and never for a language by name; `cargo xtask layers` checks that. |
 | `ViewProvider` | produces facts from a source: tree-sitter, SCIP, stack-graphs |
 | `Analysis` | computes metrics or reports from facts and graph |
 | `Renderer` | turns a report into an output format |
@@ -234,6 +235,7 @@ A report doesn't list its parts, and a score doesn't list its signals. Each part
 | An architecture smell | an analysis with `part_of: smells` | `smells` |
 | A risk measure | a `FileSignal` or `ChangeSignal`, or `[[signal]]` over any analysis | `risk`, `change-risk` |
 | A number to compare versions by | a `ProjectMeasure`, or `[[measure]]` with a query whose rows are counted | `measures`, `review` |
+| A property in the query language | `[[fact]]` over any analysis that returns a ranking | every query, rule, check and measure |
 | Any of these in another language | a plugin; see `examples/plugins` | the same places |
 
 A project chooses in `aperture.toml`, without code:
@@ -259,6 +261,14 @@ of = "file"
 analysis = "centrality"
 weight = 0.5
 
+[[fact]]                         # any ranking can become a word of queries:
+word = "team"                    # find files f where f.team = "nobody"
+of = "file"                      # or function
+type = "text"                    # or number, which is rounded to a whole one
+analysis = "code-owners"         # here a plugin: examples/plugins/code_owners.py
+field = "team"                   # in `extra`; without it, the ranked value
+otherwise = "nobody"             # what is not ranked; without it, unknown
+
 [compose.monday]                 # a report of its own: `aperture analyze monday`
 question = "What needs attention this week?"
 parts = ["risk", "smells", "untested"]
@@ -272,6 +282,8 @@ paths = ["qa/**"]
 [history]                        # how messages tell a fix; replaces the usual words
 fix_words = ["fix", "behebt"]
 ```
+
+A `[[fact]]` is worked out only when a query uses it, once for all rules of a check. Its analysis finds each file by `path`, or a function by the `id` that plugins get with `symbols`. It describes the project as it is now, so a query about an older version refuses it. `aperture ask` lists the word with the built-in ones.
 
 A check that can't run appears as an error finding, so it never looks like a pass. A signal that fails is left out of the score, and the report says so.
 

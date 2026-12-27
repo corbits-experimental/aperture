@@ -67,7 +67,7 @@ pub struct Near { pub any: &'static str, pub all: &'static [(Type, &'static str)
 /// and have the text in one of `cols`.
 pub struct Named { /// The column with the file that each is in, if a name can be told from
     /// others by it.
-    pub place: Option<usize>, pub path: bool, pub fits: fn(&str) -> bool, pub gives: &'static [Type], pub rel: &'static str, pub with: Vec<(usize, Test)>, pub cols: &'static [usize] }
+    pub place: Option<usize>, pub path: bool, pub fits: fn(&Words, &str) -> bool, pub gives: &'static [Type], pub rel: &'static str, pub with: Vec<(usize, Test)>, pub cols: &'static [usize] }
 /// How something was, or might be, said that has one other way: refused, with
 /// that way as the remedy. A verb may end in `+`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,18 +93,22 @@ pub struct Words { pub kinds: Vec<Kind>, pub verbs: Vec<Verb>, pub props: Vec<Pr
     pub beside: Vec<(Type, &'static [&'static str])>,
     /// Words that will mean something one day, and what is missing.
     pub later: Vec<(&'static str, &'static str)>,
+    /// Of files: a text that ends so is a path and no name.
+    pub extensions: Vec<&'static str>,
     pub limits: Limits }
 pub fn spelled(word: &str, w: &str) -> bool { word.split('|').any(|x| x == w) }
 pub fn proper(word: &'static str) -> &'static str { word.split('|').next().unwrap_or(word) }
 impl Words {
     pub fn add(&mut self, o: Words) {
         self.kinds.extend(o.kinds); self.verbs.extend(o.verbs); self.props.extend(o.props); self.since.extend(o.since); self.holds.extend(o.holds); self.within.extend(o.within); self.along.extend(o.along); self.named.extend(o.named);
-        self.was.extend(o.was); self.beside.extend(o.beside); self.later.extend(o.later);
+        self.was.extend(o.was); self.beside.extend(o.beside); self.later.extend(o.later); self.extensions.extend(o.extensions);
         // What one module lacks another may bring.
         let mut later = std::mem::take(&mut self.later);
         later.retain(|l| !self.is_word(l.0) && !self.along.iter().any(|a| a.word == l.0));
         self.later = later;
     }
+    /// Does this look like a path rather than a name?
+    pub fn is_path(&self, s: &str) -> bool { s.contains('/') || s.rsplit_once('.').is_some_and(|(_, e)| self.extensions.contains(&e)) }
     pub fn kind(&self, w: &str) -> Option<&Kind> { self.kinds.iter().find(|k| spelled(k.word, w)) }
     /// All that kinds of this word hold.
     pub fn kinds_of(&self, w: &str) -> Option<(Set, Vec<Type>)> {

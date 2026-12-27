@@ -6,7 +6,7 @@ use aperture_module_api::*;
 use std::sync::{Arc, Mutex};
 
 /// May this file decide how code is read, or what a package offers?
-pub fn decides(path: &str) -> bool { matches!(path.rsplit(['/', '.']).next(), Some("json" | "toml" | "mod" | "work" | "cfg")) }
+pub fn decides(cx: &AnalysisContext, path: &str) -> bool { path.rsplit(['/', '.']).next().is_some_and(|e| cx.files.languages().iter().any(|l| cx.files.semantics(l).settings.contains(&e))) }
 
 /// Projects up to this size stay open until the index changes, so that a
 /// server need not open them for each request.
@@ -28,7 +28,7 @@ pub fn ask<T: Send + 'static>(cx: &AnalysisContext, there: &dyn Opened, work: im
 /// All that ask for one version in one request share it.
 pub fn at<T: Send + 'static>(cx: &AnalysisContext, rev: &str, work: impl FnOnce(&AnalysisContext) -> Result<T> + Send + 'static) -> Result<T> {
     let Some(vcs) = cx.vcs else { return Err(Error::invalid("older versions need a Git repository")) };
-    let wanted = |p: &str| cx.files.language(p).is_some() || decides(p);
+    let wanted = |p: &str| cx.files.language(p).is_some() || decides(cx, p);
     let inside = |p: &str| std::path::Path::new(p).components().all(|c| matches!(c, std::path::Component::Normal(_)));
     let list: Vec<(String, BlobId)> = vcs.files_at(rev)?.into_iter().filter(|(p, _)| wanted(p) && inside(p)).collect();
     if list.len() > cx.limit(&MOST) { return Err(Error::invalid(format!("{rev} has {} files, more than `version_files` in [limits] allows to open for a comparison ({})", list.len(), cx.limit(&MOST)))); }
