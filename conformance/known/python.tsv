@@ -1,6 +1,1 @@
-broken_member	call	broken_member/main.py:7:6	shut	wrong-guess
-duck_typing	call	duck_typing/main.py:5:13	speaks	guess
 flow_collections	flow	flow_collections/main.py:7	sink	guess
-import_try	call	import_try/main.py:5:0	greet	guess
-import_try	use	import_try/main.py:4:29	greet	guess
-monkeypatched	call	monkeypatched/main.py:4:6	open	missing

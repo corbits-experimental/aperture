@@ -1,4 +1,4 @@
-# e331a4a75c272a72
+# 649f99e4c9a3d62e
 alias_type	call	alias_type/src/lib.rs:5:35	open	alias_type/src/lib.rs:2
 alias_type	call	alias_type/src/lib.rs:5:50	Ok	outside
 alias_type	call	alias_type/src/lib.rs:5:64	open	alias_type/src/lib.rs:2
@@ -1234,6 +1234,48 @@ flow_options	use	flow_options/src/main.rs:9:38	One	flow_options/src/main.rs:3
 flow_options	use	flow_options/src/main.rs:9:53	x	local=flow_options/src/main.rs:9
 flow_options	use	flow_options/src/main.rs:9:57	Kind	flow_options/src/main.rs:3
 flow_options	use	flow_options/src/main.rs:9:63	Two	flow_options/src/main.rs:3
+flow_results	call	flow_results/src/io.rs:1:35	to_string	outside
+flow_results	call	flow_results/src/main.rs:3:30	Some	outside
+flow_results	call	flow_results/src/main.rs:3:35	source	flow_results/src/io.rs:1
+flow_results	call	flow_results/src/main.rs:5:16	ok_or	outside
+flow_results	call	flow_results/src/main.rs:5:26	unwrap	outside
+flow_results	call	flow_results/src/main.rs:5:4	sink	flow_results/src/io.rs:2
+flow_results	call	flow_results/src/main.rs:5:9	some	flow_results/src/main.rs:3
+flow_results	call	flow_results/src/main.rs:6:16	ok_or_else	outside
+flow_results	call	flow_results/src/main.rs:6:33	unwrap	outside
+flow_results	call	flow_results/src/main.rs:6:4	sink	flow_results/src/io.rs:2
+flow_results	call	flow_results/src/main.rs:6:9	some	flow_results/src/main.rs:3
+flow_results	caller	flow_results/src/main.rs:3:35	source	flow_results/src/main.rs:3
+flow_results	caller	flow_results/src/main.rs:5:4	sink	flow_results/src/main.rs:4
+flow_results	caller	flow_results/src/main.rs:5:9	some	flow_results/src/main.rs:4
+flow_results	caller	flow_results/src/main.rs:6:4	sink	flow_results/src/main.rs:4
+flow_results	caller	flow_results/src/main.rs:6:9	some	flow_results/src/main.rs:4
+flow_results	def	flow_results/src/io.rs:1:source	source	function
+flow_results	def	flow_results/src/io.rs:2:sink	sink	function
+flow_results	def	flow_results/src/main.rs:1:io	io	module
+flow_results	def	flow_results/src/main.rs:3:some	some	function
+flow_results	def	flow_results/src/main.rs:4:main	main	function
+flow_results	export	flow_results/src/io.rs:1:source	source	yes
+flow_results	export	flow_results/src/io.rs:2:sink	sink	yes
+flow_results	export	flow_results/src/main.rs:3:some	some	no
+flow_results	export	flow_results/src/main.rs:4:main	main	no
+flow_results	flow	flow_results/src/main.rs:5	sink	yes
+flow_results	flow	flow_results/src/main.rs:6	sink	yes
+flow_results	import	flow_results/src/main.rs:1	io	flow_results/src/io.rs
+flow_results	import	flow_results/src/main.rs:2	-	maybe=flow_results/src/io.rs
+flow_results	unused	flow_results/src/io.rs:1:source	source	no
+flow_results	unused	flow_results/src/io.rs:2:sink	sink	no
+flow_results	unused	flow_results/src/main.rs:3:some	some	no
+flow_results	use	flow_results/src/io.rs:1:19	String	outside
+flow_results	use	flow_results/src/io.rs:2:15	std	outside
+flow_results	use	flow_results/src/io.rs:2:20	fmt	outside
+flow_results	use	flow_results/src/io.rs:2:25	Debug	outside
+flow_results	use	flow_results/src/io.rs:2:32	_x	local=flow_results/src/io.rs:2
+flow_results	use	flow_results/src/main.rs:2:15	source	flow_results/src/io.rs:1
+flow_results	use	flow_results/src/main.rs:2:4	io	maybe=flow_results/src/io.rs:1 maybe=flow_results/src/main.rs:1
+flow_results	use	flow_results/src/main.rs:2:9	sink	flow_results/src/io.rs:2
+flow_results	use	flow_results/src/main.rs:3:13	Option	outside
+flow_results	use	flow_results/src/main.rs:3:20	String	outside
 flow_variable	call	flow_variable/src/io.rs:1:35	to_string	outside
 flow_variable	call	flow_variable/src/main.rs:10:4	sink	flow_variable/src/io.rs:2
 flow_variable	call	flow_variable/src/main.rs:11:11	len	outside
@@ -1662,6 +1704,29 @@ impl_per_type	use	impl_per_type/src/lib.rs:4:29	Holder	impl_per_type/src/lib.rs:
 impl_per_type	use	impl_per_type/src/lib.rs:4:36	bool	outside
 impl_per_type	use	impl_per_type/src/lib.rs:4:45	a	local=impl_per_type/src/lib.rs:4
 impl_per_type	use	impl_per_type/src/lib.rs:4:57	b	local=impl_per_type/src/lib.rs:4
+import_in_body_and_signature	def	import_in_body_and_signature/src/lib.rs:1:Cup	Cup	class
+import_in_body_and_signature	def	import_in_body_and_signature/src/lib.rs:1:a	a	module
+import_in_body_and_signature	def	import_in_body_and_signature/src/lib.rs:2:Cup	Cup	class
+import_in_body_and_signature	def	import_in_body_and_signature/src/lib.rs:3:go	go	function
+import_in_body_and_signature	export	import_in_body_and_signature/src/lib.rs:1:Cup	Cup	yes
+import_in_body_and_signature	export	import_in_body_and_signature/src/lib.rs:1:a	a	yes
+import_in_body_and_signature	export	import_in_body_and_signature/src/lib.rs:2:Cup	Cup	yes
+import_in_body_and_signature	export	import_in_body_and_signature/src/lib.rs:3:go	go	yes
+import_in_body_and_signature	import	import_in_body_and_signature/src/lib.rs:3	-	maybe=import_in_body_and_signature/src/lib.rs
+import_in_body_and_signature	public	import_in_body_and_signature/src/lib.rs:1:Cup	Cup	yes
+import_in_body_and_signature	public	import_in_body_and_signature/src/lib.rs:2:Cup	Cup	yes
+import_in_body_and_signature	public	import_in_body_and_signature/src/lib.rs:3:go	go	yes
+import_in_body_and_signature	unused	import_in_body_and_signature/src/lib.rs:2:Cup	Cup	no
+import_in_body_and_signature	unused	import_in_body_and_signature/src/lib.rs:3:go	go	yes
+import_in_body_and_signature	use	import_in_body_and_signature/src/lib.rs:3:10	x	local=import_in_body_and_signature/src/lib.rs:3
+import_in_body_and_signature	use	import_in_body_and_signature/src/lib.rs:3:13	Cup	import_in_body_and_signature/src/lib.rs:2
+import_in_body_and_signature	use	import_in_body_and_signature/src/lib.rs:3:21	Cup	import_in_body_and_signature/src/lib.rs:2
+import_in_body_and_signature	use	import_in_body_and_signature/src/lib.rs:3:31	a	import_in_body_and_signature/src/lib.rs:1
+import_in_body_and_signature	use	import_in_body_and_signature/src/lib.rs:3:34	Cup	import_in_body_and_signature/src/lib.rs:1
+import_in_body_and_signature	use	import_in_body_and_signature/src/lib.rs:3:43	_y	local=import_in_body_and_signature/src/lib.rs:3
+import_in_body_and_signature	use	import_in_body_and_signature/src/lib.rs:3:47	Cup	import_in_body_and_signature/src/lib.rs:1
+import_in_body_and_signature	use	import_in_body_and_signature/src/lib.rs:3:53	Cup	import_in_body_and_signature/src/lib.rs:1
+import_in_body_and_signature	use	import_in_body_and_signature/src/lib.rs:3:58	x	local=import_in_body_and_signature/src/lib.rs:3
 imported_from_two_places	call	imported_from_two_places/src/lib.rs:3:34	as_secs	either imported_from_two_places/src/time.rs:6 outside
 imported_from_two_places	call	imported_from_two_places/src/time.rs:6:78	own	imported_from_two_places/src/time.rs:6
 imported_from_two_places	caller	imported_from_two_places/src/lib.rs:3:34	as_secs	imported_from_two_places/src/lib.rs:3
@@ -1684,13 +1749,14 @@ imported_from_two_places	public	imported_from_two_places/src/time.rs:6:Duration	
 imported_from_two_places	public	imported_from_two_places/src/time.rs:6:as_secs	as_secs	no
 imported_from_two_places	public	imported_from_two_places/src/time.rs:6:own	own	no
 imported_from_two_places	unused	imported_from_two_places/src/lib.rs:3:go	go	yes
-imported_from_two_places	use	imported_from_two_places/src/lib.rs:2:10	Duration	imported_from_two_places/src/time.rs:6
+imported_from_two_places	use	imported_from_two_places/src/lib.rs:2:10	Duration	either imported_from_two_places/src/time.rs:6 outside
 imported_from_two_places	use	imported_from_two_places/src/lib.rs:2:4	time	maybe=imported_from_two_places/src/lib.rs:1 maybe=imported_from_two_places/src/time.rs:1
 imported_from_two_places	use	imported_from_two_places/src/lib.rs:3:10	d	local=imported_from_two_places/src/lib.rs:3
-imported_from_two_places	use	imported_from_two_places/src/lib.rs:3:13	Duration	imported_from_two_places/src/time.rs:6
+imported_from_two_places	use	imported_from_two_places/src/lib.rs:3:13	Duration	either imported_from_two_places/src/time.rs:6 outside
 imported_from_two_places	use	imported_from_two_places/src/lib.rs:3:26	u64	outside
 imported_from_two_places	use	imported_from_two_places/src/lib.rs:3:32	d	local=imported_from_two_places/src/lib.rs:3
 imported_from_two_places	use	imported_from_two_places/src/time.rs:2:13	time	maybe=imported_from_two_places/src/lib.rs:1 maybe=imported_from_two_places/src/time.rs:1
+imported_from_two_places	use	imported_from_two_places/src/time.rs:2:19	Duration	outside
 imported_from_two_places	use	imported_from_two_places/src/time.rs:2:8	std	outside
 imported_from_two_places	use	imported_from_two_places/src/time.rs:4:14	Duration	imported_from_two_places/src/time.rs:6
 imported_from_two_places	use	imported_from_two_places/src/time.rs:4:24	own	imported_from_two_places/src/time.rs:6
@@ -1777,6 +1843,7 @@ inline_module_glob_outside	use	inline_module_glob_outside/src/lib.rs:1:18	std	ou
 inline_module_glob_outside	use	inline_module_glob_outside/src/lib.rs:1:23	collections	outside
 inline_module_glob_outside	use	inline_module_glob_outside/src/lib.rs:2:0	*	maybe=inline_module_glob_outside/src/lib.rs:1
 inline_module_glob_outside	use	inline_module_glob_outside/src/lib.rs:2:4	sys	inline_module_glob_outside/src/lib.rs:1
+inline_module_glob_outside	use	inline_module_glob_outside/src/lib.rs:3:15	HashMap	outside
 inline_module_glob_outside	use	inline_module_glob_outside/src/lib.rs:3:23	u32	outside
 inline_module_glob_outside	use	inline_module_glob_outside/src/lib.rs:3:28	u32	outside
 inline_module_glob_outside	use	inline_module_glob_outside/src/lib.rs:3:35	HashMap	outside
@@ -1796,9 +1863,12 @@ inline_module_implements	unused	inline_module_implements/src/lib.rs:3:Cup	Cup	ye
 inline_module_implements	unused	inline_module_implements/src/lib.rs:4:go	go	yes
 inline_module_implements	use	inline_module_implements/src/lib.rs:1:18	std	outside
 inline_module_implements	use	inline_module_implements/src/lib.rs:1:23	cell	outside
+inline_module_implements	use	inline_module_implements/src/lib.rs:1:29	Cell	outside
 inline_module_implements	use	inline_module_implements/src/lib.rs:1:47	Cup	inline_module_implements/src/lib.rs:3
 inline_module_implements	use	inline_module_implements/src/lib.rs:2:4	imp	inline_module_implements/src/lib.rs:1
+inline_module_implements	use	inline_module_implements/src/lib.rs:2:9	Cell	outside
 inline_module_implements	use	inline_module_implements/src/lib.rs:4:10	c	local=inline_module_implements/src/lib.rs:4
+inline_module_implements	use	inline_module_implements/src/lib.rs:4:13	Cell	outside
 inline_module_implements	use	inline_module_implements/src/lib.rs:4:18	u32	outside
 inline_module_implements	use	inline_module_implements/src/lib.rs:4:27	u32	outside
 inline_module_implements	use	inline_module_implements/src/lib.rs:4:33	c	local=inline_module_implements/src/lib.rs:4
@@ -1836,7 +1906,10 @@ inline_module_named_like_outside	public	inline_module_named_like_outside/src/lib
 inline_module_named_like_outside	unused	inline_module_named_like_outside/src/lib.rs:1:Duration	Duration	yes
 inline_module_named_like_outside	unused	inline_module_named_like_outside/src/lib.rs:4:go	go	yes
 inline_module_named_like_outside	use	inline_module_named_like_outside/src/lib.rs:2:19	std	outside
+inline_module_named_like_outside	use	inline_module_named_like_outside/src/lib.rs:2:30	Duration	outside
+inline_module_named_like_outside	use	inline_module_named_like_outside/src/lib.rs:3:10	Duration	outside
 inline_module_named_like_outside	use	inline_module_named_like_outside/src/lib.rs:3:4	time	inline_module_named_like_outside/src/lib.rs:2
+inline_module_named_like_outside	use	inline_module_named_like_outside/src/lib.rs:4:15	D	outside
 inline_module_named_like_outside	use	inline_module_named_like_outside/src/lib.rs:4:19	D	outside
 inline_module_reexports_outside	call	inline_module_reexports_outside/src/lib.rs:4:35	own	inline_module_reexports_outside/src/lib.rs:1
 inline_module_reexports_outside	call	inline_module_reexports_outside/src/lib.rs:4:42	new	inline_module_reexports_outside/src/lib.rs:3
@@ -1859,8 +1932,11 @@ inline_module_reexports_outside	unused	inline_module_reexports_outside/src/lib.r
 inline_module_reexports_outside	unused	inline_module_reexports_outside/src/lib.rs:4:go	go	yes
 inline_module_reexports_outside	use	inline_module_reexports_outside/src/lib.rs:1:18	std	outside
 inline_module_reexports_outside	use	inline_module_reexports_outside/src/lib.rs:1:23	collections	outside
+inline_module_reexports_outside	use	inline_module_reexports_outside/src/lib.rs:1:36	HashMap	outside
+inline_module_reexports_outside	use	inline_module_reexports_outside/src/lib.rs:2:10	HashMap	outside
 inline_module_reexports_outside	use	inline_module_reexports_outside/src/lib.rs:2:19	own	inline_module_reexports_outside/src/lib.rs:1
 inline_module_reexports_outside	use	inline_module_reexports_outside/src/lib.rs:2:4	sys	inline_module_reexports_outside/src/lib.rs:1
+inline_module_reexports_outside	use	inline_module_reexports_outside/src/lib.rs:4:15	HashMap	outside
 inline_module_reexports_outside	use	inline_module_reexports_outside/src/lib.rs:4:23	u32	outside
 inline_module_reexports_outside	use	inline_module_reexports_outside/src/lib.rs:4:28	u32	outside
 inline_module_reexports_outside	use	inline_module_reexports_outside/src/lib.rs:4:49	HashMap	outside
@@ -2073,6 +2149,7 @@ macro_makes_items	public	macro_makes_items/src/lib.rs:1:make	make	no
 macro_makes_items	public	macro_makes_items/src/lib.rs:3:go	go	yes
 macro_makes_items	unused	macro_makes_items/src/lib.rs:1:make	make	no
 macro_makes_items	unused	macro_makes_items/src/lib.rs:3:go	go	yes
+macro_makes_items	use	macro_makes_items/src/lib.rs:2:6	made	local=macro_makes_items/src/lib.rs:2
 macro_makes_items	use	macro_makes_items/src/lib.rs:3:14	made	local=macro_makes_items/src/lib.rs:2
 macro_method_inside	call	macro_method_inside/src/lib.rs:3:40	open	macro_method_inside/src/lib.rs:2
 macro_method_inside	caller	macro_method_inside/src/lib.rs:3:40	open	macro_method_inside/src/lib.rs:3
@@ -2796,9 +2873,12 @@ same_method_outside	public	same_method_outside/src/lib.rs:3:go	go	yes
 same_method_outside	unused	same_method_outside/src/lib.rs:3:go	go	yes
 same_method_outside	use	same_method_outside/src/lib.rs:1:18	std	outside
 same_method_outside	use	same_method_outside/src/lib.rs:1:23	sync	outside
+same_method_outside	use	same_method_outside/src/lib.rs:1:29	Mutex	outside
 same_method_outside	use	same_method_outside/src/lib.rs:1:59	Guard	same_method_outside/src/lib.rs:1
 same_method_outside	use	same_method_outside/src/lib.rs:2:4	imp	same_method_outside/src/lib.rs:1
+same_method_outside	use	same_method_outside/src/lib.rs:2:9	Mutex	outside
 same_method_outside	use	same_method_outside/src/lib.rs:3:10	m	local=same_method_outside/src/lib.rs:3
+same_method_outside	use	same_method_outside/src/lib.rs:3:13	Mutex	outside
 same_method_outside	use	same_method_outside/src/lib.rs:3:19	u32	outside
 same_method_outside	use	same_method_outside/src/lib.rs:3:31	_	local=same_method_outside/src/lib.rs:3
 same_method_outside	use	same_method_outside/src/lib.rs:3:35	m	local=same_method_outside/src/lib.rs:3
@@ -3043,6 +3123,7 @@ stand_in_for_dependency	public	stand_in_for_dependency/src/lib.rs:2:as_secs	as_s
 stand_in_for_dependency	public	stand_in_for_dependency/src/lib.rs:4:go	go	yes
 stand_in_for_dependency	unused	stand_in_for_dependency/src/lib.rs:4:go	go	yes
 stand_in_for_dependency	use	stand_in_for_dependency/lib/src/lib.rs:1:13	time	outside
+stand_in_for_dependency	use	stand_in_for_dependency/lib/src/lib.rs:1:19	Duration	outside
 stand_in_for_dependency	use	stand_in_for_dependency/lib/src/lib.rs:1:8	std	outside
 stand_in_for_dependency	use	stand_in_for_dependency/src/lib.rs:2:37	Duration	stand_in_for_dependency/src/lib.rs:2
 stand_in_for_dependency	use	stand_in_for_dependency/src/lib.rs:2:73	u64	outside

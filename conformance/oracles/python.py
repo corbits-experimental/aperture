@@ -165,6 +165,21 @@ def either(module, name):
     """All that a module may define as `name` under a condition."""
     p = rel(module.__file__)
     return [f'{p}:{n.lineno}' for s in trees[p].body if isinstance(s, (ast.If, ast.Try)) for n in ast.walk(s) if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name == name]
+def tried(path, name):
+    """Whether `name` comes from a module that is not here, and only otherwise from
+    another: `try: from fast import f`, `except ImportError: from slow import f`."""
+    def gives(b): return [n for s in b for n in ast.walk(s) if isinstance(n, ast.ImportFrom) and any((a.asname or a.name) == name for a in n.names)]
+    def there(n):
+        try: importlib.import_module('.' * n.level + (n.module or ''), mods[path].__package__); return True
+        except ImportError: return False
+    return any(isinstance(t, ast.Try) and any(gives(h.body) for h in t.handlers) and any(not there(n) for n in gives(t.body)) for t in ast.walk(trees[path]))
+def untold(path, line, col, name):
+    """Whether it is a part of a parameter of which no hint says the type."""
+    for f in ast.walk(trees[path]):
+        if not isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)): continue
+        free = {a.arg for a in f.args.posonlyargs + f.args.args + f.args.kwonlyargs if not a.annotation} - {'self', 'cls'}
+        if any(isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in free and (n.end_lineno, n.end_col_offset - len(name.encode())) == (line, col) for n in ast.walk(f)): return True
+    return False
 def declared(path, line, col, name):
     """What `self.name`, or `x.name` of a parameter `x: Class`, is by its class."""
     for n in ast.walk(trees[path]):
@@ -227,6 +242,8 @@ for (how, path, line, col, name, call), vs in seen.items():
         for v, *base in vs:
             k = base[0] if isinstance(base[0], type) else type(base[0])
             if not isinstance(base[0], types.ModuleType): a.update('maybe=' + x for x in given(k, name) if x not in a)
+    # What only another run would tell is not certain.
+    if how == 'name' and not own and tried(path, name) or how == 'attr' and len({x for x in a if '=' not in x}) > 1 and untold(path, line, col, name): a.add('either')
     if a: put('call' if call else 'use', f'{path}:{line}:{col}', name, *a)
 
 for path, t in trees.items():
@@ -248,6 +265,7 @@ for path, t in trees.items():
         a = {y for y in (x, h) if y} | set(either(mods[path], name))
         if name in type_checked(path): a.add(type_checked(path)[name])
         if not a: a = {'outside'}
+        if tried(path, name): a.add('either')
         put('use', f'{path}:{l}:{c}', name, *(('maybe=' + y if soft and y != 'outside' else y) for y in a))
     def hint(n, dl=0, dc=0):
         for c in ast.walk(n):

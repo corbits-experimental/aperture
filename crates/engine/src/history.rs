@@ -38,7 +38,7 @@ impl Engine {
                 let Some(i) = log.iter().position(|x| x.commit.id == *c) else { break };
                 log.drain(..i);
             }
-            let want: Vec<(String, BlobId)> = log.iter().flat_map(|c| &c.changes).flat_map(|c| [c.new_blob.map(|b| (c.path.clone(), b)), c.old_blob.map(|b| (c.old_path.clone().unwrap_or_else(|| c.path.clone()), b))]).flatten().collect();
+            let want: Vec<(String, BlobId)> = log.iter().flat_map(|c| &c.changes).flat_map(|c| [c.new_blob.map(|b| (c.path.clone(), b)), c.old_blob.map(|b| (c.old_path.clone().unwrap_or_else(|| c.path.clone()), b))].into_iter().flatten().chain(c.others.iter().map(|b| (c.path.clone(), *b))).collect::<Vec<_>>()).collect();
             let got = self.facts_for(&want)?;
             let facts: FxHashMap<BlobId, Ff> = want.iter().zip(got).filter_map(|(w, f)| Some((w.1, f?))).collect();
             let find = |f: &FileFacts, q: &str| (0..f.defs.len()).filter(|i| f.defs[*i].kind.as_str() == kind && f.qualified_name(*i) == q).max_by_key(|i| f.defs[*i].nodes);
@@ -53,11 +53,15 @@ impl Engine {
                 };
                 let d = &nf.defs[ni];
                 let rev = |change: &str| SymbolRevision { commit: c.commit.clone(), change: change.into(), path: path.clone(), name: q.clone(), signature: d.signature.clone(), lines: nf.line_of(d.span.end) - nf.line_of(d.span.start) + 1 };
-                let same = old.and_then(|f| Some((f, find(f, &q)?)));
+                let as_in = |f: &FileFacts, i: usize| { let o = &f.defs[i]; o.signature == d.signature && o.text_hash == d.text_hash };
+                // A merge that has it as one of its parents did nothing to it.
+                let others: Vec<(&Ff, usize)> = ch.others.iter().filter_map(|b| { let f = facts.get(b)?; Some((f, find(f, &q)?)) }).collect();
+                if others.iter().any(|(f, i)| as_in(f, *i)) { continue; }
+                let same = old.and_then(|f| Some((f, find(f, &q)?))).or(others.first().copied());
                 match same {
                     Some((of, oi)) => {
                         let o = &of.defs[oi];
-                        if o.signature != d.signature { out.push(rev("signature")); } else if o.ast_hash != d.ast_hash { out.push(rev("modified")); }
+                        if o.signature != d.signature { out.push(rev("signature")); } else if o.ast_hash != d.ast_hash { out.push(rev("modified")); } else if o.text_hash != d.text_hash { out.push(rev("text")); }
                     }
                     None => {
                         // Renamed within the file?
@@ -121,7 +125,7 @@ impl Engine {
         let now = self.versions();
         for f in &mut files { if f.kind != ChangeKind::Deleted { f.new_blob = now.get(&f.path).copied(); } }
         let known: FxHashSet<String> = v.files_at(from)?.into_iter().map(|f| f.0).chain(files.iter().map(|f| f.path.clone())).collect();
-        files.extend(now.into_iter().filter(|(p, _)| !known.contains(p)).map(|(path, b)| FileChange { kind: ChangeKind::Added, path, old_path: None, old_blob: None, new_blob: Some(b) }));
+        files.extend(now.into_iter().filter(|(p, _)| !known.contains(p)).map(|(path, b)| FileChange { kind: ChangeKind::Added, path, old_path: None, old_blob: None, new_blob: Some(b), others: vec![] }));
         files.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(files)
     }

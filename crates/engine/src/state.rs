@@ -14,7 +14,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Bump when row construction changes in a way that needs a rebuild.
-const SCHEMA: u32 = 13;
+const SCHEMA: u32 = 14;
 /// Bump when stored view facts change shape.
 const VIEWS: &str = "3";
 pub(crate) const FILE: Limit = Limit::new("file_kb", 3_072, "Size of a file that is read as code; a larger one is only listed.").within(1, 1_000_000).indexed();

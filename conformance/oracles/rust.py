@@ -20,7 +20,8 @@ crates = {t['name'].replace('-', '_'): os.path.relpath(os.path.dirname(t['src_pa
 # Once as it is, and once with what `#[cfg(special)]` lets in.
 docs = [root + '-target', root + '-special']
 def document(dir, more):
-    for x in ('--generate-link-to-definition', '--output-format json'): must(cargo('doc', '--workspace', '--no-deps', CARGO_TARGET_DIR=dir, RUSTDOCFLAGS=flags + more + x))
+    # In this order: what lists the items takes the pages away.
+    for x in ('--output-format json', '--generate-link-to-definition'): must(cargo('doc', '--workspace', '--no-deps', CARGO_TARGET_DIR=dir, RUSTDOCFLAGS=flags + more + x))
 with concurrent.futures.ThreadPoolExecutor() as pool: list(pool.map(document, docs, ['', '--cfg special ']))
 out = collections.defaultdict(set)
 def put(facet, place, name, *answers): out[place.split('/')[0], facet, place, name].update(answers)

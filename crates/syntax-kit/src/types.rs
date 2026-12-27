@@ -216,6 +216,8 @@ impl Reader {
             let bound = r.child_by_field_name("arguments").and_then(|a| children(a).find(|a| a.child_by_field_name("name").is_some_and(|n| text(n, src) == "bound"))).and_then(|a| a.child_by_field_name("value")).map(|b| text(b, src).to_string());
             self.generics.insert(0, Generic { name: text(l, src).into(), end: u32::MAX, bound });
         }
+        if self.y.dialect == Dialect::TypeScript && (kind == "extends_clause" || kind == "class_heritage" && n.named_child(0).is_some_and(|c| !c.kind().ends_with("_clause"))) && let Some(d) = self.now && let Some(of) = n.child_by_field_name("value").or_else(|| n.named_child(0)) { self.heritage(d, defs[d as usize].kind.is_callable(), of, src, seen); }
+        if self.y.dialect == Dialect::Python && kind == "class_definition" && let Some(d) = self.now && let Some(of) = n.child_by_field_name("superclasses").and_then(|l| l.named_child(0)) { self.heritage(d, false, of, src, seen); }
         // What an object is written for has the parts that it names.
         if self.y.dialect == Dialect::TypeScript && let Some(key) = match kind { "pair" => n.child_by_field_name("key"), _ => None }.filter(|k| k.kind() != "computed_property_name")
             && let Some(of) = at.parent(n).filter(|p| p.kind() == "object").and_then(|o| self.wanted(at, o, src, seen, 0)) { self.part_of(key, src, of, within, true); }
@@ -370,6 +372,24 @@ impl Reader {
         let i = children(args).filter(|c| !c.kind().ends_with("comment")).position(|c| c == n)?;
         Some(format!("{}@{i}", self.read(call.child_by_field_name(f)?, src, seen, 0)?))
     }
+    /// See [`HERITAGE`]; `made` if the function `d` makes the class.
+    fn heritage(&mut self, d: u32, made: bool, of: Node, src: &str, seen: &Seen) {
+        let called = |x: Node| matches!(x.kind(), "call_expression" | "call");
+        // `class Tagged extends Base`, where `Base` is what the function gets.
+        if of.kind() == "identifier" && smallest(seen, text(of, src), of.start_byte() as u32).is_some() { return self.keep(Some(d), format!("{HERITAGE}0"), Some("@".into()), true); }
+        if made {
+            let v = self.read(of, src, seen, 0).map(|v| if called(of) { v } else { format!("{v}()") });
+            return self.keep(Some(d), format!("{HERITAGE}0"), v, true);
+        }
+        let (mut c, mut i) = (Some(of), 0);
+        while let Some(x) = c.filter(|x| i < 9 && (i > 0 || called(*x))) {
+            let call = called(x);
+            let v = self.read(x, src, seen, 0).map(|v| if call { v } else { format!("{v}()") });
+            self.keep(Some(d), format!("{HERITAGE}{i}"), v, true);
+            c = if call { x.child_by_field_name("arguments").and_then(|a| a.named_child(0)) } else { None };
+            i += 1;
+        }
+    }
     /// What the names of a pattern hold if it is given `of`.
     fn bind(&mut self, p: Node, src: &str, of: Option<String>, to: &To, depth: u8) {
         if depth > 8 { return; }
@@ -410,6 +430,9 @@ impl Reader {
         // `self.x = …` is a part of the type around.
         if let Some((_, o, m)) = self.y.members.iter().find(|m| m.0 == k) {
             let (Some(o), Some(m)) = (p.child_by_field_name(o), p.child_by_field_name(m)) else { return };
+            // `Cup.open = open_it`, `Cup.prototype.open = openIt`.
+            let whose = text(o, src).trim_end_matches(".prototype");
+            if to.within.is_none() && !self.y.this.contains(&whose) && whose.split('.').all(plain) && let Some(of) = of.as_ref().filter(|h| h.split('.').all(plain)) { return self.keep(None, format!("{whose}.{}", text(m, src)), Some(of.clone()), to.stated); }
             if !self.y.this.contains(&text(o, src)) { return; }
             let mut c = to.within;
             while let Some(d) = c { let x = &to.defs[d as usize]; if x.kind.is_type() || x.kind == SymbolKind::Impl { break; } c = x.parent; }
@@ -450,6 +473,8 @@ impl Reader {
     fn read(&self, n: Node, src: &str, seen: &Seen, depth: u8) -> Option<String> {
         if depth > 24 { return None; }
         let (kind, next) = (n.kind(), |n: Node| self.read(n, src, seen, depth + 1));
+        // `return class extends Base {}`: its parts are written in this function.
+        if kind == "class" && self.y.dialect == Dialect::TypeScript { return self.around.last().and_then(|a| a.0).map(|d| format!(":{{{d}}}")); }
         let y = &self.y;
         if y.this.contains(&text(n, src)) { return Some("this".into()); }
         if y.dialect == Dialect::Go && kind == "unary_expression" && n.child(0).is_some_and(|o| o.kind() == "<-") { return Some(format!("{}[]", next(part(n, "")?)?)); }

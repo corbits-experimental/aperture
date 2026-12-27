@@ -94,6 +94,23 @@ function tagged(C: typeof Base) { return class extends C { tag() {} }; }
 class Box extends tagged(Base) {}
 new Box().open();
 new Box().tag();
+@ mixins_chained members.inherited
+=== main.ts
+type New = new (...a: any[]) => {};
+function one<T extends New>(Base: T) { return class extends Base { first() {} }; }
+const two = <T extends New>(Base: T) => class extends Base { second() {} };
+class Plain { open() {} }
+class Box extends one(two(Plain)) { shut() {} }
+const box = new Box();
+box.first();
+box.second();
+box.open();
+@ prototype_given functions.attached
+=== main.js
+function Cup() {}
+function openIt() {}
+Cup.prototype.open = openIt;
+new Cup().open();
 @ element_access members.computed
 === main.ts
 export class Box { open() {} }

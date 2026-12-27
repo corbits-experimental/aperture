@@ -32,6 +32,11 @@ pub fn go() -> kind::A {
     let _ = A;
     crate::kind::A
 }
+@ import_in_body_and_signature modules.block
+=== src/lib.rs
+pub mod a { pub struct Cup; }
+pub struct Cup;
+pub fn go(x: Cup) -> Cup { use a::Cup; let _y: Cup = Cup; x }
 @ inline_module_implements modules.external
 === src/lib.rs
 mod imp { pub use std::cell::Cell; impl super::Cup { pub fn get(&self) {} } }

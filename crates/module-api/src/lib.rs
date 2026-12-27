@@ -142,6 +142,7 @@ pub trait LanguageModule: Send + Sync {
     /// Record .[*] .* = 1                  # `.*` is any part that has no rule
     /// FC .() (0)                          # it can be called, and takes that
     /// [*] -> __getitem__                  # the method that `x[i]` runs
+    /// global window = Window              # a variable that is always there
     /// Lists : Vec,List                    # a name for several
     /// - .get .push                        # names that say nothing of a type
     /// ```
@@ -478,8 +479,9 @@ pub struct SymbolChange {
     #[serde(skip)]
     pub measured: Vec<(String, f64)>,
 }
-/// Functions of a file by name, and a hash of the code of each.
-pub type Bodies = Vec<(String, u64)>;
+/// Functions of a file by name, with a hash of the code of each and one of its
+/// text, which has comments and layout as well.
+pub type Bodies = Vec<(String, u64, u64)>;
 pub trait FactsView: Sync {
     fn paths(&self) -> Vec<String>;
     fn facts(&self, path: &str) -> Option<Arc<FileFacts>>;

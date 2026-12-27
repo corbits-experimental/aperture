@@ -79,6 +79,8 @@ pub struct DefFact {
     /// Structure with this symbol's own name, comments and whitespace removed.
     /// Drives annotation staleness and move detection.
     pub ast_hash: u64,
+    /// Its very text, comments and layout as well.
+    pub text_hash: u64,
     /// Structure with every identifier and literal normalized: the clone key.
     pub shape_hash: u64,
     /// MinHash of the normalized syntax fragments; empty for tiny definitions.
@@ -111,6 +113,11 @@ pub const PACKAGE: &str = "package";
 /// What a file defines for all others although it is a module, as in TypeScript's
 /// `declare global`: a `HoldFact` of the file by this and the name.
 pub const FOR_ALL: &str = "global ";
+/// Held by a class that extends what a call gives, `class Box extends
+/// tagged(Base)`: with `0` for that call, `1` for what is given to it, and so
+/// on. A function that makes such a class holds `0`, too: `@` if that is its
+/// own parameter.
+pub const HERITAGE: &str = "extends ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

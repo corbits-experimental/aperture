@@ -221,7 +221,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
                     name, kind: d.kind, name_span: span(d.name), span: outer, parent: within, owner: d.owner,
                     signature: signature(src.get(outer.start as usize..sig_end).unwrap_or(""), long),
                     params_hash: d.params.map_or(0, |p| stable_hash(squash(text(p, src)).as_bytes()) as u32),
-                    exported: d.exported, public, ast_hash: 0, shape_hash: 0, fingerprint: vec![], nodes: 0,
+                    exported: d.exported, public, ast_hash: 0, text_hash: 0, shape_hash: 0, fingerprint: vec![], nodes: 0,
                     metrics: if run_elsewhere(src.get(attrs[depth as usize].unwrap_or(outer.start).min(outer.start) as usize..d.name.start_byte()).unwrap_or("")) { vec![("framework".into(), 1.0)] } else { vec![] },
                 });
                 open.push((i, outer.end));
@@ -337,6 +337,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
     }
     f.holds = reader.done();
     fingerprints(&mut f, &toks);
+    for d in &mut f.defs { d.text_hash = stable_hash(&src.as_bytes()[d.span.start as usize..d.span.end as usize]); }
     comments(rules, src, &mut f, &raw_comments, docstrings, &toks, &leads);
     f
 }

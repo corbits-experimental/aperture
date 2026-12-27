@@ -47,8 +47,9 @@ impl Supplier for History {
         let dir = move |d: &str| s.make("directory", d, d, None);
         db.add(Listed::new("commits", &["commit", "name", "time", "fix", "author", "message", "merge"], move || { let p = past()?; Ok(p.log.iter().zip(&p.fix).map(|(c, f)| (vec![Val::Id(commit(&c.commit)), Val::text(&c.commit.id), Val::Int(c.commit.time), yes(*f), Val::text(&c.commit.author), Val::text(&c.commit.summary), yes(c.merge)], true)).collect()) }));
         db.add(Listed::new("people", &["person", "name"], move || Ok(past()?.log.iter().map(|c| &c.commit.author).collect::<std::collections::BTreeSet<_>>().into_iter().map(|a| (vec![Val::Id(person(a)), Val::text(a)], true)).collect())));
-        // Files by their present path, also from before they were renamed.
-        let files = move || -> Result<Facts> { let p = past()?; Ok(p.files.iter().filter_map(|(f, v)| Some((s.around.file(f)?, v))).flat_map(|(f, v)| v.iter().map(|i| (vec![Val::Id(commit(&p.log[*i].commit)), Val::Id(f)], true)).collect::<Vec<_>>()).collect()) };
+        // Files by their present path, also from before they were renamed, and
+        // what else was at that path before.
+        let files = move || -> Result<Facts> { let p = past()?; let by_path = p.log.iter().flat_map(|c| c.changes.iter().flat_map(|x| std::iter::once(&x.path).chain(&x.old_path)).filter_map(|x| Some((vec![Val::Id(commit(&c.commit)), Val::Id(s.around.file(x)?)], true)))); let mut out: Facts = p.files.iter().filter_map(|(f, v)| Some((s.around.file(f)?, v))).flat_map(|(f, v)| v.iter().map(|i| (vec![Val::Id(commit(&p.log[*i].commit)), Val::Id(f)], true)).collect::<Vec<_>>()).chain(by_path).collect(); out.sort(); out.dedup(); Ok(out) };
         let functions = move || -> Result<Facts> { let p = past()?; Ok(touched(s, &p)?.into_iter().map(|(c, f)| (vec![Val::Id(commit(&p.log[c].commit)), Val::Id(f)], true)).collect()) };
         // A directory was touched by what changed in it at the time, also if that
         // has moved or gone since.
@@ -140,18 +141,22 @@ pub fn version(s: &Setting, rev: &str, fork: bool) -> Result<String> {
 
 /// Versions of files that are read together.
 const AT_ONCE: usize = 2_000;
-fn named(facts: &FxHashMap<BlobId, Bodies>, b: Option<BlobId>) -> FxHashMap<&str, Vec<u64>> {
-    let mut m: FxHashMap<&str, Vec<u64>> = FxHashMap::default();
-    if let Some(f) = b.and_then(|b| facts.get(&b)) { for (n, h) in f { m.entry(n).or_default().push(*h); } }
+fn named(facts: &FxHashMap<BlobId, Bodies>, b: Option<BlobId>) -> FxHashMap<&str, Vec<Body>> {
+    let mut m: FxHashMap<&str, Vec<Body>> = FxHashMap::default();
+    if let Some(f) = b.and_then(|b| facts.get(&b)) { for (n, code, text) in f { m.entry(n).or_default().push(Body { code: *code, text: *text }); } }
     m
 }
+#[derive(Clone, Copy, PartialEq)]
+struct Body { code: u64, text: u64 }
+/// Whether the code is the same; comments and layout may differ.
+fn alike(a: &[Body], b: &[Body]) -> bool { a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.code == b.code) }
 /// A function that came from another file: at which commit, from where, its
 /// name there, and which it is now.
 type Moved<'a> = (usize, &'a str, &'a str, u32);
 /// What each commit took away: by name, from which files, and the bodies.
-type Gone<'a> = FxHashMap<usize, FxHashMap<&'a str, Vec<(&'a str, Vec<u64>)>>>;
-fn gone_in<'a>(facts: &'a FxHashMap<BlobId, Bodies>, c: &'a CommitChanges) -> FxHashMap<&'a str, Vec<(&'a str, Vec<u64>)>> {
-    let mut m: FxHashMap<&str, Vec<(&str, Vec<u64>)>> = FxHashMap::default();
+type Gone<'a> = FxHashMap<usize, FxHashMap<&'a str, Vec<(&'a str, Vec<Body>)>>>;
+fn gone_in<'a>(facts: &'a FxHashMap<BlobId, Bodies>, c: &'a CommitChanges) -> FxHashMap<&'a str, Vec<(&'a str, Vec<Body>)>> {
+    let mut m: FxHashMap<&str, Vec<(&str, Vec<Body>)>> = FxHashMap::default();
     for x in c.changes.iter().filter(|x| x.old_blob.is_some()) {
         let new = named(facts, x.new_blob);
         for (n, h) in named(facts, x.old_blob) { if !new.contains_key(n) { m.entry(n).or_default().push((&x.path, h)); } }
@@ -165,18 +170,20 @@ fn walk<'a>(facts: &'a FxHashMap<BlobId, Bodies>, log: &'a [CommitChanges], t: &
     for (i, c) in t {
         if names.is_empty() { break; }
         let (old, new) = (of(c.old_blob), of(c.new_blob));
+        // A merge that has it as one of its parents did nothing to it.
+        let others: Vec<_> = c.others.iter().map(|b| of(Some(*b))).collect();
         let mut fresh: Vec<(&str, u32)> = vec![];
-        for (n, h) in &new { if let Some(f) = names.get(n) { match old.get(n) { Some(o) if o == h => {} Some(_) => out.push((*i, *f)), None => { out.push((*i, *f)); fresh.push((n, *f)); } } } }
+        for (n, h) in &new { if let Some(f) = names.get(n) { match old.get(n).or_else(|| others.iter().find_map(|o| o.get(n))) { _ if others.iter().any(|o| o.get(n) == Some(h)) => {} Some(o) if o == h => {} Some(_) => out.push((*i, *f)), None => { out.push((*i, *f)); fresh.push((n, *f)); } } } }
         for (n, f) in fresh {
             // The same body, gone from there: only if no other could be meant.
             let body = &new[n];
-            let mut left = old.iter().filter(|(o, h)| *h == body && !new.contains_key(*o)).map(|x| *x.0);
+            let mut left = old.iter().filter(|(o, h)| alike(h, body) && !new.contains_key(*o)).map(|x| *x.0);
             match (left.next(), left.next()) {
-                (Some(o), None) if new.iter().filter(|(m, h)| *h == body && !old.contains_key(*m)).count() == 1 => { names.remove(n); names.insert(o, f); }
+                (Some(o), None) if new.iter().filter(|(m, h)| alike(h, body) && !old.contains_key(*m)).count() == 1 => { names.remove(n); names.insert(o, f); }
                 (None, _) => {
                     let all = gone.entry(*i).or_insert_with(|| gone_in(facts, &log[*i]));
                     let Some((n, v)) = all.get_key_value(n) else { continue };
-                    let mut from = v.iter().filter(|x| x.0 != c.path && x.1 == *body);
+                    let mut from = v.iter().filter(|x| x.0 != c.path && alike(&x.1, body));
                     if let (Some(x), None) = (from.next(), from.next()) { names.remove(n); moved.push((*i, x.0, n, f)); }
                 }
                 _ => {}
@@ -194,7 +201,7 @@ fn touched(s: &Setting, past: &Past) -> Result<Vec<(usize, u32)>> {
     // all files of a kind can be read at once.
     let mut want: BTreeMap<&str, (&str, Vec<BlobId>)> = BTreeMap::new();
     let seen: Vec<_> = now.into_iter().map(|(path, names)| (path, names, past.touches(path))).collect();
-    for (path, _, t) in &seen { want.entry(path.rsplit_once('.').map_or("", |x| x.1)).or_insert((path, vec![])).1.extend(t.iter().flat_map(|(_, c)| [c.old_blob, c.new_blob]).flatten()); }
+    for (path, _, t) in &seen { want.entry(path.rsplit_once('.').map_or("", |x| x.1)).or_insert((path, vec![])).1.extend(t.iter().flat_map(|(_, c)| [c.old_blob, c.new_blob].into_iter().flatten().chain(c.others.iter().copied()))); }
     for (_, blobs) in want.values_mut() { blobs.sort_unstable(); blobs.dedup(); }
     // Of each version only what is compared below, and some at a time: a long
     // history has gigabytes of facts. What was read stays in the index, so

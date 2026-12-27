@@ -158,6 +158,10 @@ pub struct FileChange {
     pub old_path: Option<String>,
     pub old_blob: Option<BlobId>,
     pub new_blob: Option<BlobId>,
+    /// Of a merge that differs from all that it joins: the file as the parents
+    /// after the first had it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<BlobId>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommitChanges { pub commit: Commit, pub merge: bool, pub changes: Vec<FileChange> }
@@ -181,7 +185,8 @@ pub trait Vcs: Send + Sync {
     /// carries the author and the title of the work it brought in.
     fn history(&self, rev: &str, limit: usize) -> Result<Vec<CommitChanges>>;
     /// Every commit that led to `rev`, on whatever branch it was made, newest
-    /// first, with renames detected. A merge is listed without changes.
+    /// first, with renames detected. A merge has only the files that are in it
+    /// as in none of its parents.
     fn commits(&self, rev: &str, limit: usize) -> Result<Vec<CommitChanges>>;
     /// Commits touching one file, following renames, newest first.
     fn file_history(&self, path: &str, limit: usize) -> Result<Vec<CommitChanges>>;

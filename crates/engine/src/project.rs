@@ -207,11 +207,11 @@ impl Project {
             }
             // `use Kind::*`: all that is in an enum or an inline module.
             // `require` of a module that is one thing: that.
-            if imp.names.iter().any(|n| n.name == "*") { for t in self.import_name(fi, i, "*") { if let Found::Def(..) = t { edges.push(edge(f.id, self.found_id(t), EdgeKind::References, imp.span, ViewId::Syntax, self.trust(fi, imp.in_def, &[t]), f.views.is_empty(), "import".into())); } } }
+            if imp.names.iter().any(|n| n.name == "*") { for t in self.import_name(fi, i, "*") { if let Found::Def(..) = t { edges.push(edge(f.id, self.found_id(t), EdgeKind::References, imp.span, ViewId::Syntax, self.trust_import(fi, i, imp.in_def, t), f.views.is_empty(), "import".into())); } } }
             for (k, n) in imp.names.iter().enumerate().filter(|(_, n)| n.name != "*" && n.name != MACROS) {
                 let site = x.import_site(i, k);
                 for t in self.import_name(fi, i, &n.name) {
-                    if matches!(t, Found::Def(..)) || self.modules_are_values(fi) && site != imp.span { edges.push(edge(f.id, self.found_id(t), EdgeKind::References, site, ViewId::Syntax, self.trust(fi, imp.in_def, &[t]), f.views.is_empty(), "import".into())); }
+                    if matches!(t, Found::Def(..)) || self.modules_are_values(fi) && site != imp.span { edges.push(edge(f.id, self.found_id(t), EdgeKind::References, site, ViewId::Syntax, self.trust_import(fi, i, imp.in_def, t), f.views.is_empty(), "import".into())); }
                 }
             }
         }

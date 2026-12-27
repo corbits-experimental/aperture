@@ -287,7 +287,10 @@ impl Project {
     /// What a variable, here or in another file, holds.
     fn path_value(&self, at: At, p: &str, depth: u8) -> Ty {
         if depth >= self.deep { return Ty::Unknown; }
-        for x in self.path(at, p, depth) {
+        let found = self.path(at, p, depth);
+        // `window`, of which the project may say more than the library does.
+        if found.is_empty() && let Some(t) = self.library(at.file).and_then(|l| l.global(p)) { if let t @ Ty::Def(..) = self.type_called(at, t, vec![], depth) { return t; } }
+        for x in found {
             let Found::Def(f, d) = x else { continue };
             let def = self.def(f, d);
             if def.kind == SymbolKind::EnumMember && let Some(p) = def.parent { return Ty::Def(Kind { file: f, def: p }, vec![]); }

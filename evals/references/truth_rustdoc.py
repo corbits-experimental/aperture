@@ -72,7 +72,7 @@ for crate in crates:
                 if to is None or not name or '/index.html' in href: continue
                 at = a + name.start(); l = bisect.bisect_right(starts, at) - 1
                 before, after = text[max(0, at - 200):at], text[b:b + 200].lstrip()
-                if re.search(r'\b(fn|struct|enum|trait|mod|type|const|static|union)\s+$', before) and (to[0] == me or re.search(r'\bmod\s+$', before)): continue
+                if re.search(r'(\b(fn|struct|enum|trait|mod|type|const|static|union)|\bmacro_rules!)\s+(r#)?$', before) and (to[0] == me or re.search(r'\bmod\s+$', before)): continue
                 member, call = before.rstrip().endswith('.') and not before.rstrip().endswith('..'), bool(re.match(r'(::<[^()]*>)?\(', after))
                 # Variables and parameters are linked too, but are no definitions.
                 if to[0] == me and not member and not name[0][0].isupper():

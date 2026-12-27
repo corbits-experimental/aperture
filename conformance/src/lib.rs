@@ -85,8 +85,12 @@ fn judge(e: &Expected, facts: &Facts) -> (Outcome, BTreeSet<String>) {
     // A name may have several definitions (overloads, merged types): one will do.
     let one = matches!(facet, "use");
     let all = if one { want.is_empty() || !s.answers.is_disjoint(&want) } else { e.answers.iter().filter(|a| !maybe(a)).all(|a| s.answers.contains(a)) };
+    let either = e.answers.contains("either");
+    let open = either || !e.answers.is_empty() && e.answers.iter().all(maybe);
     let o = match (bad, all, s.certain) {
-        (false, true, true) if e.answers.contains("either") => Outcome::Wrong,
+        (false, true, true) if either => Outcome::Wrong,
+        // Then a guess is all that can be said.
+        (false, true, false) if open => Outcome::Right,
         // What may run is never said to be certain.
         (true, _, true) if facet != "runs" => Outcome::Wrong,
         (true, ..) => Outcome::WrongGuess,

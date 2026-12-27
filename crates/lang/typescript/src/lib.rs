@@ -25,7 +25,7 @@ const EXTS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 
 impl LanguageModule for TypeScript {
     fn id(&self) -> &'static str { "typescript" }
-    fn version(&self) -> u32 { 13 }
+    fn version(&self) -> u32 { 14 }
     fn extension(&self, name: &str) -> Option<&'static str> { match name { "typescript" | "ts" => Some("ts"), "tsx" => Some("tsx"), "javascript" | "js" => Some("js"), _ => None } }
     fn matches(&self, path: &str) -> bool {
         path.rsplit_once('.').is_some_and(|(_, e)| EXTS.contains(&e))
@@ -245,11 +245,12 @@ impl Rules for TsRules {
                 if in_function(at, n) { return; }
                 let Some(as_) = exports(left, src) else {
                     // `app.use = function () {}`, `Cart.prototype.add = function () {}`.
-                    let (Some(f), Some(name), Some(of)) = (function_in(right, src), left.child_by_field_name("property").filter(|p| p.kind() == "property_identifier"), left.child_by_field_name("object")) else { return };
+                    let (f, Some(name), Some(of)) = (function_in(right, src), left.child_by_field_name("property").filter(|p| p.kind() == "property_identifier"), left.child_by_field_name("object")) else { return };
                     let of = kit::text(of, src);
-                    let of = of.strip_suffix(".prototype").unwrap_or(of);
-                    if f.kind() == "class" || matches!(of, "window" | "global" | "globalThis" | "self") || !of.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$') { return; }
-                    out.push(Def { kind: SymbolKind::Method, name, name_text: None, owner: Some(of.into()), outer: n, params: f.child_by_field_name("parameters"), body: f.child_by_field_name("body"), exported: false });
+                    // `Cart.prototype.add = add` gives it a part, too.
+                    let (of, f) = match (of.strip_suffix(".prototype"), f) { (Some(p), f) => (p, f), (None, Some(f)) => (of, Some(f)), _ => return };
+                    if f.is_some_and(|f| f.kind() == "class") || matches!(of, "window" | "global" | "globalThis" | "self") || !of.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$') { return; }
+                    out.push(Def { kind: if f.is_some() { SymbolKind::Method } else { SymbolKind::Property }, name, name_text: None, owner: Some(of.into()), outer: n, params: f.and_then(|f| f.child_by_field_name("parameters")), body: f.and_then(|f| f.child_by_field_name("body")), exported: false });
                     return;
                 };
                 let f = function_in(right, src);
@@ -497,7 +498,8 @@ impl Rules for TsRules {
                 if p.kind() == "variable_declarator" && is("name") { return None; }
                 let jsx = matches!(p.kind(), "jsx_opening_element" | "jsx_self_closing_element");
                 if p.kind() == "jsx_closing_element" { return None; }
-                if jsx && kit::text(n, src).starts_with(|c: char| c.is_lowercase()) { return None; }
+                // `<div>`: what the project says of such elements, if it does.
+                if jsx && kit::text(n, src).starts_with(|c: char| c.is_lowercase()) { return Some(Ref { kind: RefKind::Read, qualifier: Some(":JSX/IntrinsicElements".into()) }); }
                 let write = matches!(p.kind(), "assignment_expression" | "augmented_assignment_expression") && is("left");
                 let k = heritage(n).unwrap_or(if callee(n) || jsx { RefKind::Call } else if write { RefKind::Write }
                     else if matches!(p.kind(), "nested_type_identifier" | "type_query") { RefKind::Type } else { RefKind::Read });

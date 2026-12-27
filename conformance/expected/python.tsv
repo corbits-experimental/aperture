@@ -1,4 +1,4 @@
-# 0f22dcca4a86c21f
+# 050dcaaeab972162
 abstract_method	call	abstract_method/main.py:10:0	Square	abstract_method/main.py:6
 abstract_method	call	abstract_method/main.py:10:9	twice	abstract_method/main.py:5
 abstract_method	call	abstract_method/main.py:11:0	Circle	abstract_method/main.py:8
@@ -393,6 +393,32 @@ class_attribute	use	class_attribute/main.py:3:25	self	local=class_attribute/main
 class_attribute	use	class_attribute/main.py:3:30	SIZE	class_attribute/main.py:2
 class_attribute	use	class_attribute/main.py:4:0	Cup	class_attribute/main.py:1
 class_attribute	use	class_attribute/main.py:4:4	SIZE	class_attribute/main.py:2
+class_from_call	call	class_from_call/main.py:10:0	Box	class_from_call/main.py:7
+class_from_call	call	class_from_call/main.py:10:6	tag	class_from_call/main.py:5
+class_from_call	call	class_from_call/main.py:7:10	tagged	class_from_call/main.py:3
+class_from_call	call	class_from_call/main.py:9:0	Box	class_from_call/main.py:7
+class_from_call	call	class_from_call/main.py:9:6	open	class_from_call/main.py:2
+class_from_call	caller	class_from_call/main.py:10:0	Box	top
+class_from_call	caller	class_from_call/main.py:10:6	tag	top
+class_from_call	caller	class_from_call/main.py:7:10	tagged	top
+class_from_call	caller	class_from_call/main.py:9:0	Box	top
+class_from_call	caller	class_from_call/main.py:9:6	open	top
+class_from_call	def	class_from_call/main.py:1:Cup	Cup	class
+class_from_call	def	class_from_call/main.py:2:open	open	function
+class_from_call	def	class_from_call/main.py:3:tagged	tagged	function
+class_from_call	def	class_from_call/main.py:4:Tagged	Tagged	class
+class_from_call	def	class_from_call/main.py:5:tag	tag	function
+class_from_call	def	class_from_call/main.py:7:Box	Box	class
+class_from_call	unused	class_from_call/main.py:1:Cup	Cup	no
+class_from_call	unused	class_from_call/main.py:3:tagged	tagged	no
+class_from_call	unused	class_from_call/main.py:4:Tagged	Tagged	no
+class_from_call	unused	class_from_call/main.py:7:Box	Box	no
+class_from_call	use	class_from_call/main.py:2:13	self	local=class_from_call/main.py:2
+class_from_call	use	class_from_call/main.py:3:11	base	local=class_from_call/main.py:3
+class_from_call	use	class_from_call/main.py:4:17	base	class_from_call/main.py:1 local=class_from_call/main.py:3
+class_from_call	use	class_from_call/main.py:5:16	self	local=class_from_call/main.py:5
+class_from_call	use	class_from_call/main.py:6:11	Tagged	class_from_call/main.py:4
+class_from_call	use	class_from_call/main.py:7:17	Cup	class_from_call/main.py:1
 class_method	call	class_method/main.py:3:30	new	class_method/main.py:5
 class_method	call	class_method/main.py:5:22	Cup	class_method/main.py:1
 class_method	call	class_method/main.py:7:11	open	class_method/main.py:6
@@ -698,7 +724,7 @@ dictionary_value	use	dictionary_value/main.py:6:11	c	local=dictionary_value/main
 dictionary_value	use	dictionary_value/main.py:6:16	cups	local=dictionary_value/main.py:3
 dictionary_value	use	dictionary_value/main.py:6:30	c	local=dictionary_value/main.py:6
 dictionary_value	use	dictionary_value/main.py:6:8	k	local=dictionary_value/main.py:6
-duck_typing	call	duck_typing/main.py:5:13	speaks	duck_typing/main.py:2 duck_typing/main.py:4
+duck_typing	call	duck_typing/main.py:5:13	speaks	duck_typing/main.py:2 duck_typing/main.py:4 either
 duck_typing	call	duck_typing/main.py:6:0	go	duck_typing/main.py:5
 duck_typing	call	duck_typing/main.py:6:3	Dog	duck_typing/main.py:1
 duck_typing	call	duck_typing/main.py:7:0	go	duck_typing/main.py:5
@@ -1373,7 +1399,7 @@ import_module_renamed	use	import_module_renamed/main.py:2:0	b	import_module_rena
 import_side_effect	def	import_side_effect/a.py:1:x	x	variable
 import_side_effect	import	import_side_effect/main.py:1	-	import_side_effect/a.py
 import_side_effect	use	import_side_effect/a.py:1:0	x	maybe=import_side_effect/a.py:1
-import_try	call	import_try/main.py:5:0	greet	import_try/b.py:1
+import_try	call	import_try/main.py:5:0	greet	either import_try/b.py:1
 import_try	caller	import_try/main.py:5:0	greet	top
 import_try	def	import_try/b.py:1:greet	greet	function
 import_try	import	import_try/main.py:2	-	outside

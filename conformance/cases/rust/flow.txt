@@ -97,3 +97,12 @@ fn main() {
     if let Ok(x) = tried() { sink(x); }
     match Kind::One(source()) { Kind::One(x) => sink(x), Kind::Two => sink("x") }
 }
+@ flow_results flow.fields
+=== src/main.rs
+mod io;
+use io::{sink, source};
+fn some() -> Option<String> { Some(source()) }
+fn main() {
+    sink(some().ok_or(()).unwrap());
+    sink(some().ok_or_else(|| 1).unwrap());
+}

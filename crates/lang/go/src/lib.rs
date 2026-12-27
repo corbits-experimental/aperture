@@ -11,7 +11,7 @@ pub struct Go;
 struct GoRules;
 impl LanguageModule for Go {
     fn id(&self) -> &'static str { "go" }
-    fn version(&self) -> u32 { 8 }
+    fn version(&self) -> u32 { 9 }
     fn extension(&self, name: &str) -> Option<&'static str> { (name == "go").then_some("go") }
     fn matches(&self, path: &str) -> bool { path.ends_with(".go") }
     fn config_files(&self) -> &[&'static str] { &["go.mod"] }
@@ -168,6 +168,8 @@ impl Rules for GoRules {
             // `Store{db: x}` names a field, `map[string]int{key: 1}` a value.
             ("identifier", "literal_element") if at.parent(p).is_some_and(|k| k.kind() == "keyed_element" && k.named_child(0) == Some(p)) => {
                 let of = literal_type(at, p, src)?;
+                // `struct{ id int }{id: 1}`, written out right here.
+                if of.starts_with("struct") && of.trim_start_matches("struct").trim_start().starts_with('{') { return Some(Ref { kind: RefKind::Read, qualifier: Some(format!(": {of}")) }); }
                 Some(Ref { kind: RefKind::Read, qualifier: (!of.starts_with("map[") && !of.starts_with('[')).then(|| format!(":{}", of.split(['[', '{']).next().unwrap_or("").replace('.', "/"))) })
             }
             ("field_identifier", "selector_expression") => {

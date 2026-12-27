@@ -78,7 +78,8 @@ for (const name of fs.readdirSync(root).filter(n => fs.statSync(path.join(root, 
     const whole = s => s && s.flags & ts.SymbolFlags.Alias ? ch.getAliasedSymbol(s) : s
     for (const f of prog.getSourceFiles()) {
       if (!mine.includes(path.resolve(f.fileName))) continue
-      const me = rel(f.fileName), mod = ch.getSymbolAtLocation(f), shown = new Set(mod ? ch.getExportsOfModule(mod).map(whole) : [])
+      // What `export =` or `module.exports =` gives is what the module offers.
+      const me = rel(f.fileName), mod = ch.getSymbolAtLocation(f), shown = new Set(mod ? [...ch.getExportsOfModule(mod), mod.exports?.get('export=')].filter(Boolean).map(whole) : [])
       const leads = (n, s) => {
         const r = ts.resolveModuleName(s.text, f.fileName, opts, ts.sys, undefined, undefined, ts.getModeForUsageLocation(f, s, opts)).resolvedModule
         const to = r && path.resolve(fs.realpathSync(r.resolvedFileName))
@@ -116,10 +117,15 @@ for (const name of fs.readdirSync(root).filter(n => fs.statSync(path.join(root, 
         if (named && !ts.isVariableDeclaration(p) && (ts.isClassElement(p) || ts.isTypeElement(p) || ts.isObjectLiteralElement(p) || ts.isEnumMember(p) || ts.isPropertyAccessExpression(p) || ts.isParameter(p))) v.push('member')
         return v
       }
+      const whole_module = n => ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(n.left) && n.left.name.text === 'exports' && (mod?.exports?.get('export=')?.declarations ?? []).some(d => d === n || d === n.left)
+      // In `module.exports = { greet }` it is an alias for what it names.
+      const passed_on = p => { const s = mod?.exports?.get(p.name.escapedText); return !!s && !!(s.flags & ts.SymbolFlags.Alias) && s.declarations.includes(p) }
       const def = (n, name, kind) => say('def', `${me}:${line(f, n.getStart(f))}:${name}`, name, [kind])
       const go = n => {
         ts.forEachChild(n, go)
         if (ts.isConstructorDeclaration(n) && n.body) def(n, 'constructor', 'function')
+        // `module.exports = function () {}` is where the symbol `export=` is declared.
+        if (whole_module(n) && ts.isFunctionLike(n.right) && !n.right.name) def(n.left.name, 'exports', 'function')
         if (ts.isExportAssignment(n) && !n.isExportEquals && (ts.isArrowFunction(n.expression) || ts.isFunctionExpression(n.expression)) || (ts.isFunctionDeclaration(n) || ts.isClassDeclaration(n)) && !n.name) def(n, 'default', n.expression || ts.isFunctionDeclaration(n) ? 'function' : 'class')
         if (ts.isModuleDeclaration(n) && ts.isStringLiteral(n.name)) def(n.name, n.name.getText(f), 'module')
         if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier) leads(n, n.moduleSpecifier)
@@ -159,7 +165,7 @@ for (const name of fs.readdirSync(root).filter(n => fs.statSync(path.join(root, 
           return
         }
         if (ts.isJsxAttribute(p)) { const t = ch.getContextualType(p.parent), s = t && ch.getPropertyOfType(t, n.text); if (s) use(n, s.declarations, false); return }
-        if (ts.isShorthandPropertyAssignment(p)) { const t = ch.getContextualType(p.parent), s = t && ch.getPropertyOfType(ch.getNonNullableType(t), n.text); def(n, n.text, s ? 'maybe=field' : 'field') }
+        if (ts.isShorthandPropertyAssignment(p)) { const t = ch.getContextualType(p.parent), s = t && ch.getPropertyOfType(ch.getNonNullableType(t), n.text); def(n, n.text, s || passed_on(p) ? 'maybe=field' : 'field') }
         let s = whole(ts.isShorthandPropertyAssignment(p) ? ch.getShorthandAssignmentValueSymbol(p) : ch.getSymbolAtLocation(n))
         if (s && s.escapedName !== 'unknown') use(n, s.declarations, call)
         // A member of something of type `any`: nobody knows.

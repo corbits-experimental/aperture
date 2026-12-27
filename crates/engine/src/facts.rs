@@ -248,14 +248,14 @@ impl Engine {
         }
         Ok(out)
     }
-    /// The name of each function in these versions of files, and a hash of its
-    /// code. A long history has very many versions, so no more is kept of them.
+    /// The name of each function in these versions of files, and hashes of its
+    /// code and its text. A long history has very many versions, so no more is kept of them.
     pub(crate) fn bodies(&self, path: &str, blobs: &[BlobId]) -> Result<Vec<Option<Bodies>>> {
         let (Some(l), Some(extractor)) = (self.language(path), self.extractor(path)) else { return Ok(vec![None; blobs.len()]) };
         let keys: Vec<FactKey> = blobs.iter().map(|b| FactKey { blob: *b, extractor }).collect();
         let small: Vec<FactKey> = keys.iter().map(|k| beside(k, BODIES)).collect();
         let mut out: Vec<Option<Bodies>> = self.stores.facts.get_many(&small)?.into_par_iter().map(|b| postcard::from_bytes(&b?).ok()).collect();
-        let of = |f: &FileFacts| -> Bodies { f.defs.iter().enumerate().filter(|(_, d)| d.kind.is_callable()).map(|(i, d)| (f.qualified_name(i), d.ast_hash)).collect() };
+        let of = |f: &FileFacts| -> Bodies { f.defs.iter().enumerate().filter(|(_, d)| d.kind.is_callable()).map(|(i, d)| (f.qualified_name(i), d.ast_hash, d.text_hash)).collect() };
         let need: Vec<usize> = (0..keys.len()).filter(|i| out[*i].is_none()).collect();
         for part in need.chunks(READ) {
             // What is indexed now was read already.
@@ -325,7 +325,7 @@ mod tests {
     fn facts() -> FileFacts {
         let def = |name: &str, signature: &str, parent, owner: Option<&str>| DefFact {
             name: name.into(), kind: if parent == Some(0) { SymbolKind::Method } else { SymbolKind::Class }, name_span: Span { start: 3, end: 9 }, span: Span { start: 0, end: 90 }, parent, owner: owner.map(Into::into),
-            signature: signature.into(), params_hash: 7, exported: true, public: true, ast_hash: 1, shape_hash: 2, fingerprint: vec![], nodes: 3, metrics: vec![],
+            signature: signature.into(), params_hash: 7, exported: true, public: true, ast_hash: 1, text_hash: 1, shape_hash: 2, fingerprint: vec![], nodes: 3, metrics: vec![],
         };
         let reference = |name, qualifier, kind, in_def| RefFact { name, qualifier, span: Span { start: 1, end: 2 }, kind, in_def };
         let named = |name: &str, alias: &str| ImportedName { name: name.into(), alias: alias.into() };

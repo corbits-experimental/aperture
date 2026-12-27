@@ -1,4 +1,1 @@
-anonymous_struct	use	anonymous_struct/a.go:2:25	id	missing
-broken_member	call	broken_member/a.go:8:3	shut	missing
 flow_collections	flow	flow_collections/main.go:18	sink	guess
-method_of_unknown	call	method_of_unknown/a.go:4:37	Close	missing

@@ -1,4 +1,4 @@
-# 2b52fcab14741b46
+# 5e7d9306697833c8
 abstract_method	call	abstract_method/main.ts:1:72	areaOf	abstract_method/main.ts:1
 abstract_method	caller	abstract_method/main.ts:1:72	areaOf	abstract_method/main.ts:1
 abstract_method	def	abstract_method/main.ts:1:Shape	Shape	class
@@ -533,7 +533,7 @@ closure	use	closure/main.ts:2:31	total	closure/main.ts:1
 commonjs_destructured	call	commonjs_destructured/main.js:2:0	greet	commonjs_destructured/a.js:1
 commonjs_destructured	caller	commonjs_destructured/main.js:2:0	greet	top
 commonjs_destructured	def	commonjs_destructured/a.js:1:greet	greet	function
-commonjs_destructured	def	commonjs_destructured/a.js:2:greet	greet	field
+commonjs_destructured	def	commonjs_destructured/a.js:2:greet	greet	maybe=field
 commonjs_destructured	export	commonjs_destructured/a.js:1:greet	greet	yes
 commonjs_destructured	import	commonjs_destructured/main.js:1	./a	commonjs_destructured/a.js
 commonjs_destructured	unused	commonjs_destructured/a.js:1:greet	greet	no
@@ -555,7 +555,7 @@ commonjs_exports	use	commonjs_exports/main.js:2:0	a	commonjs_exports/a.js:1
 commonjs_import_equals	call	commonjs_import_equals/main.ts:2:0	hello	commonjs_import_equals/a.ts:1
 commonjs_import_equals	caller	commonjs_import_equals/main.ts:2:0	hello	top
 commonjs_import_equals	def	commonjs_import_equals/a.ts:1:greet	greet	function
-commonjs_import_equals	export	commonjs_import_equals/a.ts:1:greet	greet	no
+commonjs_import_equals	export	commonjs_import_equals/a.ts:1:greet	greet	yes
 commonjs_import_equals	import	commonjs_import_equals/main.ts:1	./a	commonjs_import_equals/a.ts
 commonjs_import_equals	unused	commonjs_import_equals/a.ts:1:greet	greet	no
 commonjs_import_equals	use	commonjs_import_equals/a.ts:2:9	greet	commonjs_import_equals/a.ts:1
@@ -584,6 +584,7 @@ commonjs_whole	use	commonjs_whole/main.js:1:22	*	maybe=commonjs_whole/a.js:1
 commonjs_whole	use	commonjs_whole/main.js:1:6	hello	maybe=commonjs_whole/a.js:1
 commonjs_whole_anonymous	call	commonjs_whole_anonymous/main.js:2:18	hello	commonjs_whole_anonymous/a.js:1
 commonjs_whole_anonymous	caller	commonjs_whole_anonymous/main.js:2:18	hello	commonjs_whole_anonymous/main.js:2
+commonjs_whole_anonymous	def	commonjs_whole_anonymous/a.js:1:exports	exports	function
 commonjs_whole_anonymous	def	commonjs_whole_anonymous/main.js:2:main	main	function
 commonjs_whole_anonymous	export	commonjs_whole_anonymous/main.js:2:main	main	no
 commonjs_whole_anonymous	import	commonjs_whole_anonymous/main.js:1	./a	commonjs_whole_anonymous/a.js
@@ -2475,6 +2476,51 @@ mixin	use	mixin/main.ts:2:16	C	local=mixin/main.ts:2
 mixin	use	mixin/main.ts:2:26	Base	mixin/main.ts:1
 mixin	use	mixin/main.ts:2:55	C	local=mixin/main.ts:2
 mixin	use	mixin/main.ts:3:25	Base	mixin/main.ts:1
+mixins_chained	call	mixins_chained/main.ts:5:18	one	mixins_chained/main.ts:2
+mixins_chained	call	mixins_chained/main.ts:5:22	two	mixins_chained/main.ts:3
+mixins_chained	call	mixins_chained/main.ts:6:16	Box	mixins_chained/main.ts:5
+mixins_chained	call	mixins_chained/main.ts:7:4	first	mixins_chained/main.ts:2
+mixins_chained	call	mixins_chained/main.ts:8:4	second	mixins_chained/main.ts:3
+mixins_chained	call	mixins_chained/main.ts:9:4	open	mixins_chained/main.ts:4
+mixins_chained	caller	mixins_chained/main.ts:5:18	one	top
+mixins_chained	caller	mixins_chained/main.ts:5:22	two	top
+mixins_chained	caller	mixins_chained/main.ts:6:16	Box	top
+mixins_chained	caller	mixins_chained/main.ts:7:4	first	top
+mixins_chained	caller	mixins_chained/main.ts:8:4	second	top
+mixins_chained	caller	mixins_chained/main.ts:9:4	open	top
+mixins_chained	def	mixins_chained/main.ts:1:New	New	type_alias
+mixins_chained	def	mixins_chained/main.ts:2:first	first	function
+mixins_chained	def	mixins_chained/main.ts:2:one	one	function
+mixins_chained	def	mixins_chained/main.ts:3:second	second	function
+mixins_chained	def	mixins_chained/main.ts:3:two	two	function
+mixins_chained	def	mixins_chained/main.ts:4:Plain	Plain	class
+mixins_chained	def	mixins_chained/main.ts:4:open	open	function
+mixins_chained	def	mixins_chained/main.ts:5:Box	Box	class
+mixins_chained	def	mixins_chained/main.ts:5:shut	shut	function
+mixins_chained	def	mixins_chained/main.ts:6:box	box	variable
+mixins_chained	export	mixins_chained/main.ts:1:New	New	no
+mixins_chained	export	mixins_chained/main.ts:2:one	one	no
+mixins_chained	export	mixins_chained/main.ts:3:two	two	no
+mixins_chained	export	mixins_chained/main.ts:4:Plain	Plain	no
+mixins_chained	export	mixins_chained/main.ts:5:Box	Box	no
+mixins_chained	export	mixins_chained/main.ts:6:box	box	no
+mixins_chained	unused	mixins_chained/main.ts:1:New	New	no
+mixins_chained	unused	mixins_chained/main.ts:6:box	box	no
+mixins_chained	use	mixins_chained/main.ts:1:19	a	local=mixins_chained/main.ts:1
+mixins_chained	use	mixins_chained/main.ts:2:13	T	local=mixins_chained/main.ts:2
+mixins_chained	use	mixins_chained/main.ts:2:23	New	mixins_chained/main.ts:1
+mixins_chained	use	mixins_chained/main.ts:2:28	Base	local=mixins_chained/main.ts:2
+mixins_chained	use	mixins_chained/main.ts:2:34	T	local=mixins_chained/main.ts:2
+mixins_chained	use	mixins_chained/main.ts:2:60	Base	local=mixins_chained/main.ts:2
+mixins_chained	use	mixins_chained/main.ts:3:13	T	local=mixins_chained/main.ts:3
+mixins_chained	use	mixins_chained/main.ts:3:23	New	mixins_chained/main.ts:1
+mixins_chained	use	mixins_chained/main.ts:3:28	Base	local=mixins_chained/main.ts:3
+mixins_chained	use	mixins_chained/main.ts:3:34	T	local=mixins_chained/main.ts:3
+mixins_chained	use	mixins_chained/main.ts:3:54	Base	local=mixins_chained/main.ts:3
+mixins_chained	use	mixins_chained/main.ts:5:26	Plain	mixins_chained/main.ts:4
+mixins_chained	use	mixins_chained/main.ts:7:0	box	mixins_chained/main.ts:6
+mixins_chained	use	mixins_chained/main.ts:8:0	box	mixins_chained/main.ts:6
+mixins_chained	use	mixins_chained/main.ts:9:0	box	mixins_chained/main.ts:6
 namespace_members	call	namespace_members/main.ts:2:6	cut	namespace_members/main.ts:1
 namespace_members	caller	namespace_members/main.ts:2:6	cut	top
 namespace_members	def	namespace_members/main.ts:1:Tools	Tools	module
@@ -2952,6 +2998,20 @@ property_of_function	export	property_of_function/main.ts:1:make	make	yes
 property_of_function	unused	property_of_function/main.ts:1:make	make	no
 property_of_function	use	property_of_function/main.ts:2:0	make	property_of_function/main.ts:1 property_of_function/main.ts:2
 property_of_function	use	property_of_function/main.ts:3:0	make	property_of_function/main.ts:1 property_of_function/main.ts:2
+prototype_given	call	prototype_given/main.js:4:10	open	prototype_given/main.js:3
+prototype_given	call	prototype_given/main.js:4:4	Cup	prototype_given/main.js:1
+prototype_given	caller	prototype_given/main.js:4:10	open	top
+prototype_given	caller	prototype_given/main.js:4:4	Cup	top
+prototype_given	def	prototype_given/main.js:1:Cup	Cup	function
+prototype_given	def	prototype_given/main.js:2:openIt	openIt	function
+prototype_given	def	prototype_given/main.js:3:open	open	field
+prototype_given	export	prototype_given/main.js:1:Cup	Cup	no
+prototype_given	export	prototype_given/main.js:2:openIt	openIt	no
+prototype_given	unused	prototype_given/main.js:1:Cup	Cup	no
+prototype_given	unused	prototype_given/main.js:2:openIt	openIt	no
+prototype_given	use	prototype_given/main.js:3:0	Cup	prototype_given/main.js:1
+prototype_given	use	prototype_given/main.js:3:21	openIt	prototype_given/main.js:2
+prototype_given	use	prototype_given/main.js:3:4	prototype	outside
 public_entry	call	public_entry/b.ts:1:119	Cup	public_entry/b.ts:1
 public_entry	call	public_entry/b.ts:1:141	#seal	public_entry/b.ts:1
 public_entry	call	public_entry/b.ts:1:82	leak	public_entry/b.ts:1

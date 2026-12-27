@@ -11,7 +11,7 @@ pub struct Python;
 struct PyRules;
 impl LanguageModule for Python {
     fn id(&self) -> &'static str { "python" }
-    fn version(&self) -> u32 { 10 }
+    fn version(&self) -> u32 { 11 }
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "python" | "py").then_some("py") }
     fn matches(&self, path: &str) -> bool { path.ends_with(".py") || path.ends_with(".pyi") }
     fn parse(&self, _: &str, src: &str) -> Option<Tree> { kit::parse(&tree_sitter_python::LANGUAGE.into(), src) }
@@ -245,7 +245,8 @@ impl Rules for PyRules {
             let o = kit::text(p.child_by_field_name("object")?, src);
             let q = if o.len() <= 80 && o.chars().all(|c| c.is_alphanumeric() || "_.".contains(c)) { o.to_string() } else { "?".into() };
             let base = at.parent(p).is_some_and(|l| l.kind() == "argument_list" && at.parent(l).is_some_and(|g| g.kind() == "class_definition"));
-            return Some(Ref { kind: if base { RefKind::Extends } else if callee(p) { RefKind::Call } else { RefKind::Read }, qualifier: Some(q) });
+            let write = at.parent(p).is_some_and(|a| a.kind() == "assignment" && a.child_by_field_name("left") == Some(p));
+            return Some(Ref { kind: if base { RefKind::Extends } else if callee(p) { RefKind::Call } else if write { RefKind::Write } else { RefKind::Read }, qualifier: Some(q) });
         }
         if p.kind() == "keyword_argument" && is("name") { return None; }
         if p.kind() == "argument_list" && at.parent(p).is_some_and(|g| g.kind() == "class_definition") { return Some(Ref { kind: RefKind::Extends, qualifier: None }); }

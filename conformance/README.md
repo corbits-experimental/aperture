@@ -68,6 +68,8 @@ An answer is *right*, *guess* (right, but Aperture says it is not sure),
 
 Builds may differ: where the compiler finds a name here in one build and outside
 the project in another, the oracle adds `either`, and an answer that Aperture
-calls certain is then wrong; it must be a guess. An answer `path:file` is a file
+calls certain is then wrong; it must be a guess, and a guess is *right*. The
+same holds for a Python import that is only tried, a method of a parameter whose
+type nothing says, and wherever all that the oracle says is `maybe`. An answer `path:file` is a file
 where a function was asked for, which would otherwise pass for what stands on
 its first line.

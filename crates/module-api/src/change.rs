@@ -155,7 +155,7 @@ impl AnalysisContext<'_> {
 mod tests {
     use super::*;
     fn c(id: &str, ch: &[(&str, Option<&str>)]) -> CommitChanges {
-        CommitChanges { commit: Commit { id: id.into(), author: "a".into(), time: 0, summary: id.into() }, merge: false, changes: ch.iter().map(|(p, o)| FileChange { kind: ChangeKind::Modified, path: p.to_string(), old_path: o.map(String::from), old_blob: None, new_blob: None }).collect() }
+        CommitChanges { commit: Commit { id: id.into(), author: "a".into(), time: 0, summary: id.into() }, merge: false, changes: ch.iter().map(|(p, o)| FileChange { kind: ChangeKind::Modified, path: p.to_string(), old_path: o.map(String::from), old_blob: None, new_blob: None, others: vec![] }).collect() }
     }
     #[test]
     fn churn_follows_renames_and_swaps() {

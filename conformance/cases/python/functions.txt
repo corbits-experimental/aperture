@@ -71,6 +71,18 @@ class Cup: pass
 def open_it(self): pass
 Cup.open = open_it
 Cup().open()
+@ class_from_call members.inherited
+=== main.py
+class Cup:
+    def open(self): pass
+def tagged(base):
+    class Tagged(base):
+        def tag(self): pass
+    return Tagged
+class Box(tagged(Cup)):
+    pass
+Box().open()
+Box().tag()
 @ nested_class defs.kinds
 === main.py
 class Outer:

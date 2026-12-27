@@ -125,7 +125,7 @@ function Box(_: { onClick(): void; children?: unknown }) { return null as any; }
 export const x = <Box onClick={click}>{text()}</Box>;
 === tsconfig.json
 { "compilerOptions": { "jsx": "preserve", "moduleDetection": "auto" } }
-@ jsx_intrinsic syntax.jsx
+@ jsx_intrinsic syntax.jsx alone
 === env.d.ts
 declare namespace JSX { interface IntrinsicElements { div: {} } interface Element {} }
 === main.tsx

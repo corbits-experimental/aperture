@@ -109,6 +109,8 @@ fn single(t: &str, a: &Around, depth: u8) -> String {
         let (inner, r) = bracket(rest);
         return function(inner, r, a, depth);
     }
+    // Its parts are written in the definition around.
+    if matches!(head, "struct" | "interface") && a.dialect == Dialect::Go && rest.starts_with('{') && !bracket(rest).0.trim().is_empty() { return a.def.map_or(UNKNOWN.into(), |d| format!("{{{d}}}")); }
     if head == "chan" && a.dialect == Dialect::Go { return format!("chan<{}>", next(rest.trim_start_matches("<-"))); }
     if head == "map" && a.dialect == Dialect::Go && rest.starts_with('[') { let (k, v) = bracket(rest); return format!("map<{},{}>", next(k), next(v)); }
     // `tuple[A, B]`, but `tuple[A, ...]` is a list.

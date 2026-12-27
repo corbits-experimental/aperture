@@ -1,6 +1,10 @@
 # What the standard library's and React's types hold and give back; see
 # `library` in `crates/module-api/src/lib.rs`.
 Arr : List,Array,ReadonlyArray
+global window,self,globalThis = Window
+global document = Document
+global navigator = Navigator
+global process = NodeJS/Process
 Readonly,Partial,Required,NonNullable,Awaited,Omit,Pick,Exclude,Extract,DeepReadonly,Mutable,NoInfer,WeakRef,Signal = 0
 Promise,PromiseLike .? = 0
 Promise,PromiseLike .then (fn(0)) = Promise<At<$,?>>

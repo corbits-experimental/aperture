@@ -70,11 +70,38 @@ impl Lines<'_> {
     }
 }
 
+/// Lines that end in a dot, where a name is still to be written: `cup.` before
+/// `cup.shut()` reads as `cup.cup.shut()`, which is no error. What goes on in
+/// the next line stands further in than where it began.
+fn unfinished(src: &str, tree: &Tree) -> Vec<usize> {
+    let mut out = vec![];
+    for (dot, _) in src.match_indices('.') {
+        let after = src[dot + 1..].trim_start_matches([' ', '\t', '\r']);
+        if !after.starts_with('\n') || !src[..dot].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | ')' | ']' | '?')) { continue; }
+        let start = src[..dot].rfind('\n').map_or(0, |i| i + 1);
+        let deep = |l: &str| l.len() - l.trim_start().len();
+        let own = deep(&src[start..dot]);
+        let Some(next) = after.lines().find(|l| !l.trim().is_empty()) else { continue };
+        if deep(next) > own || !next.trim_start().starts_with(|c: char| c.is_alphabetic() || matches!(c, '_' | '$')) { continue; }
+        // Nor does it begin here: `a().` in the middle of several.
+        if src[..start].trim_end().ends_with('.') { continue; }
+        let is_dot = tree.root_node().descendant_for_byte_range(dot, dot + 1).is_some_and(|n| !n.is_named() && matches!(n.kind(), "." | "?."));
+        if is_dot { out.push(src[..start].matches('\n').count()); }
+    }
+    out
+}
+
 pub fn mend(p: &mut Parser, src: &str, mut tree: Tree) -> Tree {
-    if !tree.root_node().has_error() || src.len() > LONG { return tree; }
+    if src.len() > LONG { return tree; }
+    let mut without = unfinished(src, &tree);
+    if without.is_empty() && !tree.root_node().has_error() { return tree; }
     let lines = Lines { src, at: std::iter::once(0).chain(src.match_indices('\n').map(|(i, _)| i + 1)).collect() };
-    let (mut without, mut tries, mut from): (Vec<usize>, usize, usize) = (vec![], TRIES, 0);
+    let (mut tries, mut from) = (TRIES, 0);
     let mut bad = errors(&tree);
+    if !without.is_empty() {
+        let t = p.set_included_ranges(&lines.without(&without)).ok().and_then(|_| p.parse(src, None)).map(|t| (errors(&t), t));
+        match t { Some((e, t)) if e.len() <= bad.len() => (tree, bad) = (t, e), _ => without.clear() }
+    }
     while let Some(at) = bad.iter().copied().find(|b| *b >= from) {
         from = at + 1;
         let mut best: Option<(usize, Tree, Vec<usize>)> = None;
