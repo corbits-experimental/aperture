@@ -14,6 +14,8 @@ pub mod fronts;
 
 pub use aperture_engine as engine;
 pub use aperture_model as model;
+pub use aperture_annotations::{self as annotations, Annotations};
+pub use aperture_versions::{self as versions, History};
 pub use aperture_sidecar as sidecar;
 pub use aperture_module_api as module_api;
 pub use aperture_store_api as store_api;
@@ -38,6 +40,10 @@ pub struct Options {
 
 /// An open project. Dereferences to the engine for every query.
 pub struct Aperture { engine: Engine, pub warnings: Vec<String> }
+impl Aperture {
+    pub fn annotations(&self) -> Annotations<'_> { Annotations(&self.engine) }
+    pub fn history(&self) -> History<'_> { History(&self.engine) }
+}
 impl std::ops::Deref for Aperture {
     type Target = Engine;
     fn deref(&self) -> &Engine { &self.engine }
@@ -144,13 +150,15 @@ pub fn modules() -> Modules {
         indexers: vec![],
         limits: limits(),
         open: Some(beside::open),
+        texts: vec![Arc::new(aperture_annotations::Searched)],
+        changes: Some(aperture_versions::changes),
     }
 }
 /// What `[limits]` can set, collected from every crate that declares some.
 pub fn limits() -> Vec<&'static Limit> {
     let mut all: Vec<&Limit> = [
         &[&aperture_model::limits::MEMORY][..],
-        aperture_engine::LIMITS, aperture_module_api::LIMITS, aperture_syntax_kit::LIMITS, aperture_flow::LIMITS, aperture_query_flow::LIMITS, aperture_query::LIMITS,
+        aperture_engine::LIMITS, aperture_versions::LIMITS, aperture_module_api::LIMITS, aperture_syntax_kit::LIMITS, aperture_flow::LIMITS, aperture_query_flow::LIMITS, aperture_query::LIMITS,
         aperture_core::LIMITS, aperture_analysis_structure::LIMITS, aperture_analysis_dependencies::LIMITS, aperture_analysis_complexity::LIMITS,
         aperture_lang_typescript_compiler::LIMITS, aperture_watch::LIMITS,
         #[cfg(feature = "mapped")] aperture_store_mapped::LIMITS,

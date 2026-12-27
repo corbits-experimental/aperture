@@ -3,7 +3,7 @@
 //! the others over a local socket. If the owner exits, another takes over.
 
 use crate::{Answer, Reply, Request, current::Current};
-use aperture_lib::engine::new_annotation_id;
+use aperture_lib::annotations::new_annotation_id;
 use aperture_lib::model::{progress::Step, *};
 use aperture_lib::fronts;
 use std::fs::{File, OpenOptions};

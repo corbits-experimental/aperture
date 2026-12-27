@@ -136,7 +136,8 @@ fn carry(path: &str, old: &FileFacts, new: &FileFacts, v: &IndexedFacts) -> Inde
     IndexedFacts { occurrences, carried: true, ..v.clone() }
 }
 
-pub(crate) fn now() -> i64 {
+/// Nanoseconds since 1970.
+pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as i64)
 }
 
@@ -153,7 +154,7 @@ impl Engine {
     }
     /// Cache key for a path's extractor. The file name's suffix is included
     /// because it selects the grammar and marks generated files.
-    pub(crate) fn extractor(&self, path: &str) -> Option<u64> {
+    pub fn extractor(&self, path: &str) -> Option<u64> {
         let l = self.language(path)?;
         let name = path.rsplit('/').next().unwrap_or(path);
         let suffix = name.find('.').map_or("", |i| &name[i..]);
@@ -410,8 +411,8 @@ impl Engine {
         state.live = Some(Live { project: Arc::new(project) });
         self.invalidate();
         drop(state);
-        // A rebuilt text index has no notes yet; it is complete with them.
-        self.index_annotations()?;
+        // A rebuilt text index has only code yet.
+        for t in &self.modules.texts { self.stores.text.update(&[], &t.documents(self)?)?; }
         self.stores.facts.set_meta(&[("dirty", b"0")])?;
         let state = self.state.read().unwrap();
         let kept = state.saved.views.iter().map(|v| v.1).chain(state.saved.viewed.iter().map(|v| v.1)).collect();

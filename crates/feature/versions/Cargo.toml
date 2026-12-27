@@ -1,0 +1,16 @@
+[package]
+name = "aperture-versions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Part of Aperture (aperture-code). History of symbols, and what changed between two revisions"
+repository.workspace = true
+license-file.workspace = true
+
+[dependencies]
+aperture-engine.workspace = true
+aperture-model.workspace = true
+aperture-module-api.workspace = true
+aperture-store-api.workspace = true
+rustc-hash.workspace = true
+serde.workspace = true

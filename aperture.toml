@@ -29,7 +29,12 @@ may_use = ["model", "ports"]
 [[layer]]
 name = "facade"         # the one place that names concrete modules
 paths = ["crates/lib/**"]
-may_use = ["model", "ports", "core", "modules", "joins", "engine"]
+may_use = ["model", "ports", "core", "modules", "joins", "engine", "features"]
+
+[[layer]]
+name = "features"       # built on the engine, which knows none of them
+paths = ["crates/feature/**"]
+may_use = ["model", "ports", "engine"]
 
 [[layer]]
 name = "joins"          # makes one module out of two; neither knows of it
@@ -39,17 +44,17 @@ may_use = ["model", "ports", "core", "modules"]
 [[layer]]
 name = "service"
 paths = ["crates/service/**"]
-may_use = ["model", "ports", "engine", "facade"]
+may_use = ["model", "ports", "engine", "features", "facade"]
 
 [[layer]]
 name = "mcp"
 paths = ["crates/mcp/**"]
-may_use = ["model", "ports", "engine", "facade", "service"]
+may_use = ["model", "ports", "engine", "features", "facade", "service"]
 
 [[layer]]
 name = "cli"
 paths = ["crates/cli/**"]
-may_use = ["model", "ports", "engine", "facade", "service", "mcp"]
+may_use = ["model", "ports", "engine", "features", "facade", "service", "mcp"]
 
 [[layer]]
 name = "modules"

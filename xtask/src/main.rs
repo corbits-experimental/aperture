@@ -13,10 +13,11 @@ fn layer(name: &str, dir: &str) -> Option<u8> {
         "aperture-render" | "aperture-plugin-host" | "aperture-watch" | "aperture-query" => 3,
         "aperture-engine" => 4,
         _ if JOINS.contains(&name) => 4,
-        "aperture-lib" => 5,
-        "aperture-service" => 6,
-        "aperture-mcp" => 7,
-        "aperture-code" => 8,
+        _ if dir.contains("/crates/feature/") => 5,
+        "aperture-lib" => 6,
+        "aperture-service" => 7,
+        "aperture-mcp" => 8,
+        "aperture-code" => 9,
         "aperture-testkit" | "aperture-conformance" | "xtask" => return None,
         _ if ["store", "vcs", "view", "lang", "analysis"].iter().any(|k| dir.contains(&format!("/crates/{k}/"))) => 3,
         _ => { eprintln!("{name} has no layer; add it to xtask"); exit(1) }
@@ -74,8 +75,9 @@ fn main() {
                 Some(1) if from == 1 => (name != "aperture-syntax-kit" && name != "aperture-module-api").then_some("ports may not depend on each other"),
                 Some(to) if to >= from => Some("dependencies must point to a lower layer"),
                 Some(2) if name == "aperture-engine" => Some("the engine provides facts; abilities are built on them"),
-                Some(3) if from != 5 && !JOINS.contains(&name) => Some("only the facade may name concrete modules"),
-                Some(4) if from != 5 && JOINS.contains(&dep) => Some("only the facade may name concrete modules"),
+                Some(3) if from != 6 && !JOINS.contains(&name) => Some("only the facade may name concrete modules"),
+                Some(4) if from != 6 && JOINS.contains(&dep) => Some("only the facade may name concrete modules"),
+                Some(5) if from != 6 => Some("only the facade may name features"),
                 _ => None,
             };
             if let Some(w) = why {

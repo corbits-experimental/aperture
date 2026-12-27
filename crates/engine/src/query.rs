@@ -234,11 +234,12 @@ impl Engine {
         self.settle_text()?;
         let hits = self.stores.text.search(q, kinds, limit)?;
         let rows: FxHashMap<NodeId, NodeRow> = self.nodes(&NodeQuery { ids: Some(hits.iter().map(|h| h.id).collect()), ..Default::default() })?.into_iter().map(|n| (n.id, n)).collect();
-        let notes = if kinds.is_empty() || kinds.contains(&NodeKind::Annotation) { self.annotations(&Default::default())? } else { vec![] };
+        let others: Vec<NodeId> = hits.iter().map(|h| h.id).filter(|id| !rows.contains_key(id)).collect();
+        let mut found: FxHashMap<NodeId, SymbolRef> = FxHashMap::default();
+        if !others.is_empty() { for t in self.modules.texts.iter().filter(|t| kinds.is_empty() || kinds.contains(&t.kind())) { found.extend(t.found(self, &others)?); } }
         Ok(hits.into_iter().filter_map(|h| {
-            if let Some(n) = rows.get(&h.id) { return Some(SearchHit { score: h.score, node: n.into() }); }
-            let a = notes.iter().find(|a| crate::annotate::doc_id(&a.annotation.id) == h.id)?;
-            Some(SearchHit { score: h.score, node: SymbolRef { id: a.symbol.unwrap_or(h.id), name: a.annotation.kind.clone(), qualified_name: a.annotation.id.clone(), kind: "annotation".into(), path: a.path.clone().unwrap_or_default(), line: a.line.unwrap_or(0), end_line: a.line.unwrap_or(0), signature: String::new(), exported: false, doc: a.annotation.body.clone() } })
+            let node = match rows.get(&h.id) { Some(n) => n.into(), None => found.remove(&h.id)? };
+            Some(SearchHit { score: h.score, node })
         }).collect())
     }
 

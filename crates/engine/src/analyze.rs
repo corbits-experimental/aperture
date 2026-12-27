@@ -107,7 +107,7 @@ impl Engine {
             // One graph for the whole request, also if an edit arrives meanwhile.
             load_graph: &graph, load_kept: &|| Ok(self.kept(&graph()?)), files: &files, config: &self.config, vcs: self.stores.vcs.as_deref(), metrics: self.stores.metrics.as_deref(), params, progress: watch,
             ask_language: &|l, c, p| self.ask_language(l, c, None, p.as_object().unwrap_or(&Map::new()), watch),
-            run: &|id, p| self.analyze_within(id, p.as_object().unwrap_or(&Map::new()), &stack, memo, watch), changes: &|a, b| self.changes(a, b), open: &|files| self.modules.open.ok_or_else(|| Error::invalid("other files cannot be opened here"))?(files, &self.config, self.stores.facts.clone()) })?;
+            run: &|id, p| self.analyze_within(id, p.as_object().unwrap_or(&Map::new()), &stack, memo, watch), changes: &|a, b| self.modules.changes.ok_or_else(|| Error::invalid("versions cannot be compared here"))?(self, a, b), open: &|files| self.modules.open.ok_or_else(|| Error::invalid("other files cannot be opened here"))?(files, &self.config, self.stores.facts.clone()) })?;
         // A part leaves the last word to its report.
         if !outer.is_empty() { r.next = None; }
         Ok(r)

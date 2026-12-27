@@ -1,7 +1,7 @@
 [workspace]
 exclude = ["sidecars"]
 resolver = "3"
-members = ["crates/model","crates/store-api","crates/module-api","crates/core","crates/syntax-kit","crates/sidecar","crates/engine","crates/lib","crates/service","crates/mcp","crates/cli","crates/testkit","crates/render","crates/plugin-host","crates/watch","crates/query","crates/query-flow","crates/store/*","crates/vcs/*","crates/view/*","crates/lang/*","crates/analysis/*","conformance","xtask"]
+members = ["crates/model","crates/store-api","crates/module-api","crates/core","crates/syntax-kit","crates/sidecar","crates/engine","crates/lib","crates/service","crates/mcp","crates/cli","crates/testkit","crates/render","crates/plugin-host","crates/watch","crates/query","crates/query-flow","crates/store/*","crates/vcs/*","crates/view/*","crates/lang/*","crates/analysis/*","crates/feature/*","conformance","xtask"]
 
 [workspace.package]
 version = "0.2.0"
@@ -24,6 +24,8 @@ aperture-mcp = { path = "crates/mcp", version = "0.2.0" }
 aperture-testkit = { path = "crates/testkit" }
 aperture-render = { path = "crates/render", version = "0.2.0" }
 aperture-plugin-host = { path = "crates/plugin-host", version = "0.2.0" }
+aperture-annotations = { path = "crates/feature/annotations", version = "0.2.0" }
+aperture-versions = { path = "crates/feature/versions", version = "0.2.0" }
 aperture-watch = { path = "crates/watch", version = "0.2.0" }
 aperture-query = { path = "crates/query", version = "0.2.0" }
 aperture-query-flow = { path = "crates/query-flow", version = "0.2.0" }

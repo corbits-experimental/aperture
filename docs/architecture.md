@@ -19,10 +19,11 @@ Statements marked **[tested]** were measured from 2026-12-23 to 25 on an Apple M
 ## Layers
 
 ```
-L8  cli          aperture-code
-L7  mcp          aperture-mcp
-L6  service      one request format; one owner per index, shared over a socket
-L5  facade       aperture-lib          composition only: picks modules, wires them
+L9  cli          aperture-code
+L8  mcp          aperture-mcp
+L7  service      one request format; one owner per index, shared over a socket
+L6  facade       aperture-lib          composition only: picks modules, wires them
+L5  features     feature/*             annotations · versions: built on the engine, which knows neither
 L4  joins        query-flow            query-flow joins query with data flow; only the facade uses it
     engine       ingest · resolve · query · analysis scheduler
 L3  modules      store/*   vcs/*   view/*   lang/*   analysis/*   query   render   plugin-host   watch
@@ -35,7 +36,7 @@ L0  model        aperture-model        ids, spans, facts, reports; no I/O
 
 1. A crate depends only on lower layers. In addition, the engine may not depend on modules or core; it sees only L0 and L1.
 2. Modules never depend on each other. What two of them need moves down to core, or one reads the other's output through the engine. The exception is a **join**, a crate that only connects two modules, such as `query-flow` for the query language and data flow.
-3. Only the facade names concrete modules. The development crates `testkit`, `conformance` and `xtask` sit outside the layers.
+3. Only the facade imports concrete modules and features. A feature uses the engine's public API; where the engine needs something from one, such as the text of annotations for search, it declares a port (`TextSource`, `Compare`) and the facade connects the two. The development crates `testkit`, `conformance` and `xtask` sit outside the layers.
 4. No backend type, such as `tree_sitter::Node`, appears in an L0 type or a storage port. The language API is one deliberate exception: it exposes the tree-sitter tree, because a second abstraction would cost time on every node.
 
 `cargo xtask layers` checks crate dependencies, and `aperture analyze layering --check` checks imports against the rules in [aperture.toml](../aperture.toml).
