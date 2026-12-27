@@ -187,91 +187,95 @@ impl Project {
     /// What an expression gives.
     pub(crate) fn value(&self, at: At, e: &str, depth: u8) -> Ty {
         if depth >= self.deep { return Ty::Unknown; }
-        let mut s = e;
-        let mut v = if s.starts_with("(=") {
-            // A function written out, by what it gives back.
-            let n = closing(s);
-            let back = self.value(at, &s[2..n], depth + 1);
-            s = &s[n + 1..];
-            Val::Is(Ty::Fn(vec![], Box::new(back)))
-        } else if s.starts_with('[') {
-            // `[x]` is a list, `[x,y]` are several in a row.
-            let n = closing(s);
-            let all = apart(&s[1..n]);
-            s = &s[n + 1..];
-            Val::Is(match all[..] { [one] => Ty::Lib("List".into(), vec![self.value(at, one, depth + 1)]), _ => Ty::Row(all.into_iter().map(|x| self.value(at, x, depth + 1)).collect()) })
-        } else if let Some(r) = s.strip_prefix('?') { s = r; Val::Is(Ty::Unknown) } else if let Some(r) = s.strip_prefix(':') { s = r; Val::Is(self.spelled(at, &mut s, depth)) } else {
-            let n = word(s);
-            if n == 0 { return Ty::Unknown; }
-            s = &s[n..];
-            if matches!(&e[..n], "this" | "self" | "cls" | "Self") { Val::Is(self.type_called(at, "this", vec![], depth)) } else { Val::Path(&e[..n]) }
-        };
-        let mut args: Vec<Ty> = vec![];
+        let (mut s, mut made) = (e, vec![]);
+        let Some(mut v) = self.begins(at, &mut s, depth) else { return Ty::Unknown };
+        // What is unknown at first a condition may still tell.
         while !s.is_empty() {
-            let sep = if s.starts_with("::") { 2 } else if s.starts_with('.') { 1 } else { 0 };
-            if sep > 0 {
-                let n = word(&s[sep..]);
-                if n == 0 { return Ty::Unknown; }
-                let m = &s[sep..sep + n];
-                let here = e.len() - s.len() + sep + n;
-                s = &s[sep + n..];
-                v = match v {
-                    Val::Path(p) => match if sep == 1 { self.instance(at, p, depth) } else { self.path_value(at, p, depth) } { Ty::Unknown => Val::Path(&e[..here]), t => Val::Member(t, m) },
-                    v => Val::Member(self.settle(at, v, depth), m),
-                };
-            } else if s.starts_with('<') {
-                let mut r = s;
-                args = Ty::several(&mut r, &mut |n, a| if n.starts_with(['{', '\'', '$', '[']) || n == "At" { Ty::Unknown } else { self.type_called(at, n, a, depth + 1) });
-                s = r;
-            } else if s.starts_with('(') {
-                let n = closing(s);
-                let (first, back) = handed(&s[1..n]);
-                let back = back.map(|b| self.value(at, b, depth + 1));
-                let first = first.map(|x| self.value(at, x, depth + 1)).or_else(|| back.as_ref().map(|b| Ty::Fn(vec![], Box::new(b.clone()))));
-                s = &s[n + 1..];
-                v = Val::Is(self.called(at, v, With { made: &std::mem::take(&mut args), first: first.as_ref() }, back, depth));
-            } else if s.starts_with('[') {
-                let n = closing(s);
-                let k = &s[1..n];
-                // `New[string](3)` in Go: what the function is made for.
-                if s[n + 1..].starts_with('(') && let Val::Path(p) = v && self.path(at, p, depth).iter().any(|x| matches!(x, Found::Def(f, d) if self.def(*f, *d).kind.is_callable())) {
-                    if k != "*" { args = Ty::several(&mut &*format!("<{k}>"), &mut |n, a| self.type_called(at, n, a, depth + 1)); }
-                    s = &s[n + 1..];
-                    continue;
-                }
-                let of = self.settle(at, v, depth);
-                s = &s[n + 1..];
-                v = Val::Is(match k.trim_end_matches('*').parse::<usize>() { Ok(i) => self.nth(&of, i, if k.ends_with('*') { "[*]" } else { "[]" }, depth), _ => self.element(&of, if k.is_empty() { "[]" } else { "[*]" }, depth) });
-            } else if let Some(r) = s.strip_prefix('?') {
-                let of = self.settle(at, v, depth);
-                s = r;
-                v = Val::Is(self.settled(&of, depth));
-            } else if let Some(r) = s.strip_prefix('~') {
-                s = r;
-                v = Val::Is(Ty::Lib("Promise".into(), vec![self.settle(at, v, depth)]));
-            } else if let Some(r) = s.strip_prefix('^') {
-                let of = self.settle(at, v, depth);
-                s = r;
-                v = Val::Is(self.entered(of, depth));
-            } else if s.starts_with(['&', '\\']) {
-                let n = s.find(';').unwrap_or(s.len());
-                let of = self.settle(at, v, depth);
-                v = Val::Is(self.narrowed(at, of, &s[1..n], s.starts_with('&'), depth));
-                s = s.get(n + 1..).unwrap_or("");
-            } else if let Some(r) = s.strip_prefix(['@', '%']) {
-                let n = r.find(|c: char| !c.is_ascii_digit()).unwrap_or(r.len());
-                let i = r[..n].parse().unwrap_or(0);
-                let t = if s.starts_with('%') { self.wanted(at, v, i, depth) } else { self.taken(at, v, i, depth) };
-                s = &r[n..];
-                v = Val::Is(t);
-            } else if let Some(r) = s.strip_prefix('#') {
-                let n = r.find(|c: char| !c.is_ascii_digit()).unwrap_or(r.len());
-                s = &r[n..];
-                v = Val::Is(match self.settle(at, v, depth) { Ty::Fn(mut p, _) => { let i = r[..n].parse().unwrap_or(0); if i < p.len() { p.swap_remove(i) } else { Ty::Unknown } } _ => Ty::Unknown });
-            } else { return Ty::Unknown; }
-            if let Val::Is(Ty::Unknown) = v { return Ty::Unknown; }
+            v = match self.goes_on(at, e, &mut s, v, &mut made, depth) { None | Some(Val::Is(Ty::Unknown)) => return Ty::Unknown, Some(v) => v };
         }
         self.settle(at, v, depth)
+    }
+    /// Reads the first part of an expression and leaves the rest.
+    fn begins<'e>(&self, at: At, s: &mut &'e str, depth: u8) -> Option<Val<'e>> {
+        let e = *s;
+        if let Some(r) = e.strip_prefix('?') { *s = r; return Some(Val::Is(Ty::Unknown)); }
+        if let Some(r) = e.strip_prefix(':') { *s = r; return Some(Val::Is(self.spelled(at, s, depth))); }
+        // A function written out, by what it gives back.
+        if e.starts_with("(=") {
+            let n = closing(e);
+            *s = &e[n + 1..];
+            return Some(Val::Is(Ty::Fn(vec![], Box::new(self.value(at, &e[2..n], depth + 1)))));
+        }
+        // `[x]` is a list, `[x,y]` are several in a row.
+        if e.starts_with('[') {
+            let n = closing(e);
+            *s = &e[n + 1..];
+            let mut all: Vec<Ty> = apart(&e[1..n]).into_iter().map(|x| self.value(at, x, depth + 1)).collect();
+            return Some(Val::Is(if all.len() == 1 { Ty::Lib("List".into(), vec![all.remove(0)]) } else { Ty::Row(all) }));
+        }
+        let n = word(e);
+        *s = &e[n..];
+        match &e[..n] { "" => None, "this" | "self" | "cls" | "Self" => Some(Val::Is(self.type_called(at, "this", vec![], depth))), p => Some(Val::Path(p)) }
+    }
+    /// Reads the next part of `e`, which starts at `s`, on what came before;
+    /// `made` are the types that a call is written with. None if nobody can
+    /// tell what that is.
+    fn goes_on<'e>(&self, at: At, e: &'e str, s: &mut &'e str, v: Val<'e>, made: &mut Vec<Ty>, depth: u8) -> Option<Val<'e>> {
+        let from = *s;
+        let r = &from[from.chars().next()?.len_utf8()..];
+        let number = || { let n = r.find(|c: char| !c.is_ascii_digit()).unwrap_or(r.len()); (r[..n].parse().unwrap_or(0), &r[n..]) };
+        Some(Val::Is(match from.as_bytes()[0] {
+            b'.' | b':' => return self.dotted(at, e, s, v, depth),
+            b'<' => {
+                *made = Ty::several(s, &mut |n, a| if n.starts_with(['{', '\'', '$', '[']) || n == "At" { Ty::Unknown } else { self.type_called(at, n, a, depth + 1) });
+                return Some(v);
+            }
+            b'(' => {
+                let n = closing(from);
+                *s = &from[n + 1..];
+                let (first, back) = handed(&from[1..n]);
+                let back = back.map(|b| self.value(at, b, depth + 1));
+                let first = first.map(|x| self.value(at, x, depth + 1)).or_else(|| back.as_ref().map(|b| Ty::Fn(vec![], Box::new(b.clone()))));
+                self.called(at, v, With { made: &std::mem::take(made), first: first.as_ref() }, back, depth)
+            }
+            b'[' => {
+                let n = closing(from);
+                *s = &from[n + 1..];
+                let k = &from[1..n];
+                // `New[string](3)` in Go: what the function is made for.
+                if s.starts_with('(') && let Val::Path(p) = v && self.path(at, p, depth).iter().any(|x| matches!(x, Found::Def(f, d) if self.def(*f, *d).kind.is_callable())) {
+                    if k != "*" { *made = Ty::several(&mut &*format!("<{k}>"), &mut |n, a| self.type_called(at, n, a, depth + 1)); }
+                    return Some(v);
+                }
+                let of = self.settle(at, v, depth);
+                match k.trim_end_matches('*').parse::<usize>() { Ok(i) => self.nth(&of, i, if k.ends_with('*') { "[*]" } else { "[]" }, depth), _ => self.element(&of, if k.is_empty() { "[]" } else { "[*]" }, depth) }
+            }
+            b'?' => { *s = r; self.settled(&self.settle(at, v, depth), depth) }
+            b'~' => { *s = r; Ty::Lib("Promise".into(), vec![self.settle(at, v, depth)]) }
+            b'^' => { *s = r; self.entered(self.settle(at, v, depth), depth) }
+            is @ (b'&' | b'\\') => {
+                let n = from.find(';').unwrap_or(from.len());
+                *s = from.get(n + 1..).unwrap_or("");
+                self.narrowed(at, self.settle(at, v, depth), &from[1..n], is == b'&', depth)
+            }
+            b'@' => { let (i, r) = number(); *s = r; self.taken(at, v, i, depth) }
+            b'%' => { let (i, r) = number(); *s = r; self.wanted(at, v, i, depth) }
+            b'#' => {
+                let (i, r) = number();
+                *s = r;
+                match self.settle(at, v, depth) { Ty::Fn(mut p, _) if i < p.len() => p.swap_remove(i), _ => Ty::Unknown }
+            }
+            _ => return None,
+        }))
+    }
+    /// `.name` or `::name`.
+    fn dotted<'e>(&self, at: At, e: &'e str, s: &mut &'e str, v: Val<'e>, depth: u8) -> Option<Val<'e>> {
+        let (r, dot) = match s.strip_prefix("::") { Some(r) => (r, false), None => (s.strip_prefix('.')?, true) };
+        let n = word(r);
+        if n == 0 { return None; }
+        *s = &r[n..];
+        let Val::Path(p) = v else { return Some(Val::Member(self.settle(at, v, depth), &r[..n])) };
+        Some(match if dot { self.instance(at, p, depth) } else { self.path_value(at, p, depth) } { Ty::Unknown => Val::Path(&e[..e.len() - s.len()]), t => Val::Member(t, &r[..n]) })
     }
     /// In Rust the name of a struct without fields is also the only one of it.
     fn instance(&self, at: At, p: &str, depth: u8) -> Ty {

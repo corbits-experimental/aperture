@@ -3,7 +3,7 @@
 //! in it `+++ path` a file with its new text, `mv a b` and `rm a` what they
 //! say, and `$ …` a Git command.
 use crate::cases::Case;
-use crate::facts::{Facts, Said};
+use crate::facts::{self, Facts, Said};
 use aperture_lib::{Aperture, model::*};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -54,7 +54,9 @@ pub fn lay_out(cases: &[Case], to: &Path) -> Vec<PathBuf> {
 /// `touched`: the commits that changed a function, `asked`: the same by the
 /// query language, `file`: those that changed a file, `blame`: whose lines a
 /// function has.
-pub fn add(ap: &Aperture, g: &CodeGraph, out: &mut Facts) {
+pub fn of(root: &Path) -> Facts {
+    let ap = &facts::open(root);
+    let (g, mut out) = (ap.code_graph().unwrap(), Facts::new());
     let said = |answers: Vec<String>| Said { answers: answers.into_iter().map(|a| a.replace(' ', "_")).collect(), certain: true, call: false };
     for (_, n) in g.symbols().filter(|(_, n)| SymbolKind::parse(n.sub()).is_some_and(|k| k.is_callable())) {
         let (at, id) = (format!("{}:{}", n.path(), n.name()), format!("{}#{}", n.path(), n.qname()));
@@ -77,6 +79,7 @@ pub fn add(ap: &Aperture, g: &CodeGraph, out: &mut Facts) {
         }
     }
     for (_, n) in g.files() { out.insert(("file".into(), n.path().into()), said(ask(ap, &format!("find commits c where c touches \"{}\" show c.message", n.path())))); }
+    out
 }
 fn ask(ap: &Aperture, q: &str) -> Vec<String> {
     let r = ap.analyze("ask", serde_json::json!({ "query": q, "limit": 1000 }).as_object().unwrap()).unwrap_or_else(|e| panic!("{q}: {e}"));

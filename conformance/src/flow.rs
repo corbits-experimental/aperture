@@ -5,27 +5,10 @@ use crate::cases::{self, Case};
 use std::collections::BTreeMap;
 use std::process::Command;
 
-/// The file for a language: as Aperture reads it, or as it is run, when the
-/// sink tells where it was called and whether the mark is in what it got.
-pub fn file(language: &str, run: bool) -> (&'static str, &'static str) {
-    match (language, run) {
-        ("typescript", false) => ("io.ts", "export function source(): string { return \"MARK\"; }\nexport function sink(x: unknown): void {}\n"),
-        ("typescript", true) => ("io.ts", "export function source() { return \"MARK\"; }\nexport const sink = { at: (p: string) => (x: any) => console.log(\"AT\", p, require(\"util\").inspect(x, { depth: null }).includes(\"MARK\")) };\n"),
-        ("python", false) => ("io.py", "def source(): return \"MARK\"\ndef sink(x): pass\n"),
-        ("python", true) => ("io.py", "import os, sys\ndef source(): return \"MARK\"\ndef sink(x):\n    f = sys._getframe(1)\n    print(\"AT\", f\"{os.path.basename(f.f_code.co_filename)}:{f.f_lineno}\", \"MARK\" in repr(x))\n"),
-        ("go", false) => ("io/io.go", "package io\n\nfunc Source() string { return \"MARK\" }\nfunc Sink(x any)      {}\n"),
-        ("go", true) => ("io/io.go", "package io\n\nimport (\n\t\"fmt\"\n\t\"path/filepath\"\n\t\"runtime\"\n\t\"strings\"\n)\n\nfunc Source() string { return \"MARK\" }\nfunc Sink(x any) {\n\t_, f, l, _ := runtime.Caller(1)\n\tfmt.Printf(\"AT %s:%d %v\\n\", filepath.Base(f), l, strings.Contains(fmt.Sprintf(\"%+v\", x), \"MARK\"))\n}\n"),
-        ("rust", false) => ("src/io.rs", "pub fn source() -> String { \"MARK\".to_string() }\npub fn sink<T: std::fmt::Debug>(_x: T) {}\n"),
-        ("rust", true) => ("src/io.rs", "pub fn source() -> String { \"MARK\".to_string() }\n#[track_caller]\npub fn sink<T: std::fmt::Debug>(x: T) { let l = std::panic::Location::caller(); println!(\"AT {}:{} {}\", l.file(), l.line(), format!(\"{x:?}\").contains(\"MARK\")); }\n"),
-        (l, _) => panic!("{l}: no file for cases about data"),
-    }
-}
-pub fn is(c: &Case) -> bool { c.feature.starts_with("flow.") }
-
 /// Runs the cases: at which sinks the mark was seen, and at which it was not.
 pub fn run(language: &str, all: &[Case]) -> Vec<String> {
-    let mine: Vec<Case> = all.iter().filter(|c| is(c)).cloned().map(|mut c| {
-        let (name, text) = file(language, true);
+    let mine: Vec<Case> = all.iter().filter(|c| c.about_data()).cloned().map(|mut c| {
+        let (name, text) = cases::ends(language, true);
         for (p, t) in &mut c.files {
             if p == name { *t = text.into(); }
             // Lines of what is run are not those that were written.

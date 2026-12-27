@@ -27,6 +27,9 @@ impl Args<'_> {
     }
     fn get<T: DeserializeOwned + Default>(&self, k: &'static str) -> Result<T> { Ok(self.opt(k)?.unwrap_or_default()) }
     fn need(&self, k: &'static str) -> Result<String> { self.opt::<String>(k)?.filter(|s| !s.is_empty()).ok_or_else(|| Error::invalid(format!("{} needs `{k}`", self.op))) }
+    fn direction(&self, usual: Direction) -> Result<Direction> {
+        match self.opt::<String>("direction")?.as_deref() { None => Ok(usual), Some("in") => Ok(Direction::In), Some("out") => Ok(Direction::Out), Some(x) => Err(Error::invalid(format!("direction `{x}`; use in or out"))) }
+    }
     /// A misspelled option must not be ignored silently.
     fn done(&self) -> Result<()> {
         let s = self.seen.lock().unwrap();
@@ -159,23 +162,10 @@ impl Service {
 
     fn run(&self, a: &Args, take: usize, watch: &Progress) -> Result<Out> {
         let e = &self.aperture;
-        let dir = |s: Option<String>, d| match s.as_deref() { None => Ok(d), Some("in") => Ok(Direction::In), Some("out") => Ok(Direction::Out), Some(x) => Err(Error::invalid(format!("direction `{x}`; use in or out"))) };
         match a.op {
-            "status" => {
-                a.done()?;
-                let lang: Vec<_> = e.modules().languages.iter().map(|l| l.id()).collect();
-                Ok(Out::One(json!({ "root": e.root(), "index": e.index_dir()?, "snapshot": e.generation(), "views": e.coverage(), "indexers": self.precise_status(), "languages": lang, "formats": e.modules().renderers.iter().map(|r| r.id()).collect::<Vec<_>>(), "history": e.stores().vcs.as_ref().and_then(|v| v.head().ok().flatten()) })))
-            }
+            "status" => self.status(a),
             "refresh" => { a.done()?; Ok(Out::One(js(&*self.stats.lock().unwrap())?)) }
-            // The same door that questions use, so that it reads what they need.
-            "read_history" => {
-                a.done()?;
-                let asks = e.asks_first();
-                e.ask_first(false);
-                let r = if e.has_history() { e.analyze_with("ask", None, json!({ "query": "find functions f sort by f.changes limit 1" }).as_object().unwrap(), watch).map(|_| true) } else { Ok(false) };
-                e.ask_first(asks);
-                Ok(Out::One(json!({ "read": r? })))
-            }
+            "read_history" => self.read_history(a, watch),
             "rebuild" => { a.done()?; Ok(Out::One(js(e.rebuild()?)?)) }
             "outline" => { let p: String = a.get("path")?; a.done()?; full(e.outline(&p)?) }
             "symbols" => {
@@ -184,18 +174,7 @@ impl Service {
                 let (v, n) = e.symbols(&f)?;
                 list(v, n)
             }
-            "symbol" => {
-                let t = a.need("target")?;
-                a.done()?;
-                let n = e.select(&t)?;
-                let g = e.graph_near(n.id, &[Direction::In, Direction::Out], &EdgeKind::USES, 1)?;
-                let i = g.idx(n.id).ok_or_else(|| Error::not_found("symbol in graph"))?;
-                let count = |k: &dyn Fn(EdgeKind) -> bool, inn: bool| if inn { g.inc(i).filter(|e| k(e.0.kind)).count() } else { g.out(i).filter(|e| k(e.0.kind)).count() };
-                let attrs: Value = serde_json::from_str(&n.attrs).unwrap_or(Value::Null);
-                let notes = e.annotations(&AnnotationFilter { target: Some(n.id.to_string()), ..Default::default() })?;
-                let views: Vec<_> = ViewId::ALL.into_iter().filter(|v| n.seen_by(*v)).map(|v| v.as_str()).collect();
-                Ok(Out::One(json!({ "symbol": SymbolRef::from(&n), "views": views, "attributes": attrs, "used": count(&|k| k.is_use(), true), "callers": count(&|k| k == EdgeKind::Calls, true), "callees": count(&|k| k == EdgeKind::Calls, false), "annotations": notes })))
-            }
+            "symbol" => self.symbol(a),
             "read" => { let t = a.need("target")?; let n = a.opt("lines")?.unwrap_or(2000); a.done()?; Ok(Out::One(js(e.read(&t, n)?)?)) }
             "grep" => {
                 let p = a.need("pattern")?;
@@ -218,27 +197,8 @@ impl Service {
                 let n = r.total;
                 Ok(Out::Within(js(r)?, "references", n))
             }
-            "calls" => {
-                let (t, d, n) = (a.need("target")?, dir(a.opt("direction")?, Direction::In)?, a.opt("depth")?.unwrap_or(1));
-                a.done()?;
-                let (tree, cut, open) = e.calls(&t, d, n, take)?;
-                let mut r = Report::new(if d == Direction::In { "Callers" } else { "Callees" }, Shape::Tree { root: tree });
-                if let Shape::Tree { root } = &r.shape && !root.children.is_empty() && !cut { r.notes.push(format!("{}: {}.", if d == Direction::In { "Direct callers" } else { "Called directly" }, root.children.len())); }
-                if cut { r = r.note("Cut at the limit; raise `limit` for more."); }
-                // Who sees no more takes this for all.
-                if open > 0 { r = r.note(format!("{open} of these {}, not shown: `depth` (`-d`), now {n}, is how many steps away they may be.{}", match (d == Direction::In, open) { (true, 1) => "has callers itself", (true, _) => "have callers themselves", (_, 1) => "calls others", _ => "call others" }, if d == Direction::In { format!(" All of them as a list, however many steps away: ask 'find functions f where f calls+ \"{t}\"'") } else { format!(" All of them as a list, however many steps away: ask 'find functions f where \"{t}\" calls+ f'") })); }
-                Ok(Out::One(js(r)?))
-            }
-            "deps" => { let (t, on, d, n, m) = (a.need("target")?, a.opt::<String>("on")?, dir(a.opt("direction")?, Direction::Out)?, a.opt("depth")?.unwrap_or(1), a.opt::<String>("mechanism")?);
-                let tests: bool = a.opt("tests")?.unwrap_or(false);
-                a.done()?;
-                if on.is_some() || e.is_directory(&t) {
-                    if m.is_some() || n != 1 { return Err(Error::invalid("`depth` and `mechanism` are for the imports of one file")); }
-                    let mut p = Map::from_iter([("path".to_string(), Value::from(t)), ("reverse".into(), (d == Direction::In).into()), ("tests".into(), tests.into())]);
-                    if let Some(on) = on { p.insert("on".into(), on.into()); }
-                    return Ok(Out::One(js(e.analyze_with("connection", None, &p, watch)?)?));
-                }
-                full(e.dependencies(&t, d, n, m.as_deref())?) }
+            "calls" => self.calls(a, take),
+            "deps" => self.deps(a, watch),
             "comments" => { let (t, m): (String, Option<String>) = (a.get("target")?, a.opt("marker")?); a.done()?; let (v, n) = e.comments(&t, m.as_deref(), take)?; list(v, n) }
             "annotate" => {
                 let (t, k, b, d, w) = (a.get::<String>("target")?, a.need("kind")?, a.need("body")?, a.opt("data")?, a.opt("author")?.unwrap_or_else(|| "unknown".to_string()));
@@ -258,53 +218,16 @@ impl Service {
                 full(if t.is_empty() { v.history("HEAD", take + 1)? } else { v.file_history(&t, take + 1)? })
             }
             "blame" => { let t = a.need("target")?; a.done()?; Ok(Out::One(js(e.blame(&t)?)?)) }
-            "diff" => {
-                let (f, t) = (a.need("from")?, a.opt::<String>("to")?.filter(|t| t != "WORKTREE"));
-                let (only, kind, path) = (a.get::<String>("only")?, a.opt::<String>("kind")?, a.get::<String>("path")?);
-                a.done()?;
-                let only: Vec<&str> = only.split(',').map(str::trim).filter(|w| !w.is_empty()).collect();
-                if let Some(w) = only.iter().find(|w| !CHANGES.contains(w)) { return Err(Error::invalid(format!("`only` is one or more of {}, with a comma between them, and not `{w}`", CHANGES.join(", ")))); }
-                let within = aperture_lib::module_api::within(&path)?;
-                // As Git has it: what moved out of a directory is gone from
-                // there, and what moved in is new there.
-                let asked = |c: &aperture_lib::module_api::SymbolChange| only.is_empty() || only.contains(&c.change.as_str()) || c.old_path.as_deref().is_some_and(|o| match (within(o), within(&c.path)) { (true, false) => only.contains(&"removed"), (false, true) => only.contains(&"added"), _ => false });
-                let (v, other): (Vec<_>, Vec<_>) = e.semantic_diff(&f, t.as_deref(), kind.as_ref().is_some_and(|k| k != "file"))?.into_iter()
-                    .filter(|c| (within(&c.path) || c.old_path.as_deref().is_some_and(&within)) && kind.as_ref().is_none_or(|k| c.kind == *k))
-                    .partition(asked);
-                if only.iter().any(|w| matches!(*w, "added" | "removed")) {
-                    let left: Vec<String> = ["moved", "renamed"].into_iter().flat_map(|w| [false, true].map(|file| (w, file))).filter_map(|(w, file)| { let k = other.iter().filter(|c| c.change == w && (c.kind == "file") == file).count(); (k > 0).then(|| format!("{k} {w}{}", match (file, k) { (true, 1) => " file", (true, _) => " files", _ => "" })) }).collect();
-                    if !left.is_empty() { a.told.lock().unwrap().push(format!("besides these there are {}: add `moved,renamed` to `only` to see them", left.join(", "))); }
-                }
-                // Once is enough for what is as it was.
-                let same = |mut v: Value| { if let Some(o) = v.as_object_mut() { if o.get("before") == o.get("after") { o.remove("before"); } if o.get("was_exported") == o.get("exported") { o.remove("was_exported"); } } v };
-                full(v.into_iter().map(|c| js(c).map(same)).collect::<Result<Vec<_>>>()?)
-            }
+            "diff" => self.diff(a),
             "backfill" => { let n = a.opt("commits")?.unwrap_or(1000); a.done()?; Ok(Out::One(js(e.backfill(n)?)?)) }
-            "import_view" => {
-                let (v, f): (ViewId, _) = (a.opt("view")?.unwrap_or(ViewId::Scip), a.need("file")?);
-                let prefix: String = a.get("prefix")?;
-                a.done()?;
-                let (n, rejected, st) = e.import_view(v, &std::fs::read(&f).map_err(|x| Error::invalid(format!("{f}: {x}")))?, None, &prefix)?;
-                Ok(Out::One(json!({ "documents": n, "rejected": rejected.len(), "rejections": rejected.iter().take(20).collect::<Vec<_>>(), "index": st })))
-            }
+            "import_view" => self.import_view(a),
             "limits" => {
                 a.done()?;
                 let l = &e.config().limits;
                 full(e.modules().limits.iter().map(|x| json!({ "name": x.name, "value": l.of(x), "default": x.default, "least": x.least, "most": x.most, "about": x.about })).collect::<Vec<_>>())
             }
             "analyses" => { a.done()?; full(e.analyses()) }
-            // The same for reading: all of them, one, or those that answer to
-            // some words.
-            "catalogue" => {
-                let name: String = a.get("name")?;
-                a.done()?;
-                let all = e.analyses();
-                Ok(Out::One(match all.iter().find(|m| m.id == name) { _ if name.is_empty() => aperture_lib::module_api::catalogue::list(&all), Some(m) => aperture_lib::module_api::catalogue::page(m), None => match aperture_lib::module_api::catalogue::commands(&all, &name) {
-                    // Several words are a search. One is a name, and a script must learn that it is wrong.
-                    Some(t) if name.contains(' ') => t + "\n",
-                    _ => return Err(Error::not_found(aperture_lib::module_api::catalogue::unknown(&all, &name)))
-                } }.into()))
-            }
+            "catalogue" => self.catalogue(a),
             "analyze" => {
                 let (n, about, p) = (a.need("analysis")?, a.opt::<String>("subject")?.filter(|s| !s.is_empty()), a.get::<Map<String, Value>>("params")?);
                 a.done()?;
@@ -330,6 +253,102 @@ impl Service {
             }
             o => Err(Error::invalid(format!("unknown operation `{o}`"))),
         }
+    }
+    fn status(&self, a: &Args) -> Result<Out> {
+        let e = &self.aperture;
+        a.done()?;
+        let lang: Vec<_> = e.modules().languages.iter().map(|l| l.id()).collect();
+        Ok(Out::One(json!({ "root": e.root(), "index": e.index_dir()?, "snapshot": e.generation(), "views": e.coverage(), "indexers": self.precise_status(), "languages": lang, "formats": e.modules().renderers.iter().map(|r| r.id()).collect::<Vec<_>>(), "history": e.stores().vcs.as_ref().and_then(|v| v.head().ok().flatten()) })))
+    }
+    /// The same door that questions use, so that it reads what they need.
+    fn read_history(&self, a: &Args, watch: &Progress) -> Result<Out> {
+        let e = &self.aperture;
+        a.done()?;
+        let asks = e.asks_first();
+        e.ask_first(false);
+        let r = if e.has_history() { e.analyze_with("ask", None, json!({ "query": "find functions f sort by f.changes limit 1" }).as_object().unwrap(), watch).map(|_| true) } else { Ok(false) };
+        e.ask_first(asks);
+        Ok(Out::One(json!({ "read": r? })))
+    }
+    fn symbol(&self, a: &Args) -> Result<Out> {
+        let e = &self.aperture;
+        let t = a.need("target")?;
+        a.done()?;
+        let n = e.select(&t)?;
+        let g = e.graph_near(n.id, &[Direction::In, Direction::Out], &EdgeKind::USES, 1)?;
+        let i = g.idx(n.id).ok_or_else(|| Error::not_found("symbol in graph"))?;
+        let count = |k: &dyn Fn(EdgeKind) -> bool, inn: bool| if inn { g.inc(i).filter(|e| k(e.0.kind)).count() } else { g.out(i).filter(|e| k(e.0.kind)).count() };
+        let attrs: Value = serde_json::from_str(&n.attrs).unwrap_or(Value::Null);
+        let notes = e.annotations(&AnnotationFilter { target: Some(n.id.to_string()), ..Default::default() })?;
+        let views: Vec<_> = ViewId::ALL.into_iter().filter(|v| n.seen_by(*v)).map(|v| v.as_str()).collect();
+        Ok(Out::One(json!({ "symbol": SymbolRef::from(&n), "views": views, "attributes": attrs, "used": count(&|k| k.is_use(), true), "callers": count(&|k| k == EdgeKind::Calls, true), "callees": count(&|k| k == EdgeKind::Calls, false), "annotations": notes })))
+    }
+    fn calls(&self, a: &Args, take: usize) -> Result<Out> {
+        let e = &self.aperture;
+        let (t, d, n) = (a.need("target")?, a.direction(Direction::In)?, a.opt("depth")?.unwrap_or(1));
+        a.done()?;
+        let (tree, cut, open) = e.calls(&t, d, n, take)?;
+        let mut r = Report::new(if d == Direction::In { "Callers" } else { "Callees" }, Shape::Tree { root: tree });
+        if let Shape::Tree { root } = &r.shape && !root.children.is_empty() && !cut { r.notes.push(format!("{}: {}.", if d == Direction::In { "Direct callers" } else { "Called directly" }, root.children.len())); }
+        if cut { r = r.note("Cut at the limit; raise `limit` for more."); }
+        // Who sees no more takes this for all.
+        if open > 0 { r = r.note(format!("{open} of these {}, not shown: `depth` (`-d`), now {n}, is how many steps away they may be.{}", match (d == Direction::In, open) { (true, 1) => "has callers itself", (true, _) => "have callers themselves", (_, 1) => "calls others", _ => "call others" }, if d == Direction::In { format!(" All of them as a list, however many steps away: ask 'find functions f where f calls+ \"{t}\"'") } else { format!(" All of them as a list, however many steps away: ask 'find functions f where \"{t}\" calls+ f'") })); }
+        Ok(Out::One(js(r)?))
+    }
+    fn deps(&self, a: &Args, watch: &Progress) -> Result<Out> {
+        let e = &self.aperture;
+        let (t, on, d, n, m) = (a.need("target")?, a.opt::<String>("on")?, a.direction(Direction::Out)?, a.opt("depth")?.unwrap_or(1), a.opt::<String>("mechanism")?);
+        let tests: bool = a.opt("tests")?.unwrap_or(false);
+        a.done()?;
+        if on.is_some() || e.is_directory(&t) {
+            if m.is_some() || n != 1 { return Err(Error::invalid("`depth` and `mechanism` are for the imports of one file")); }
+            let mut p = Map::from_iter([("path".to_string(), Value::from(t)), ("reverse".into(), (d == Direction::In).into()), ("tests".into(), tests.into())]);
+            if let Some(on) = on { p.insert("on".into(), on.into()); }
+            return Ok(Out::One(js(e.analyze_with("connection", None, &p, watch)?)?));
+        }
+        full(e.dependencies(&t, d, n, m.as_deref())?)
+    }
+    fn diff(&self, a: &Args) -> Result<Out> {
+        let e = &self.aperture;
+        let (f, t) = (a.need("from")?, a.opt::<String>("to")?.filter(|t| t != "WORKTREE"));
+        let (only, kind, path) = (a.get::<String>("only")?, a.opt::<String>("kind")?, a.get::<String>("path")?);
+        a.done()?;
+        let only: Vec<&str> = only.split(',').map(str::trim).filter(|w| !w.is_empty()).collect();
+        if let Some(w) = only.iter().find(|w| !CHANGES.contains(w)) { return Err(Error::invalid(format!("`only` is one or more of {}, with a comma between them, and not `{w}`", CHANGES.join(", ")))); }
+        let within = aperture_lib::module_api::within(&path)?;
+        // As Git has it: what moved out of a directory is gone from
+        // there, and what moved in is new there.
+        let asked = |c: &aperture_lib::module_api::SymbolChange| only.is_empty() || only.contains(&c.change.as_str()) || c.old_path.as_deref().is_some_and(|o| match (within(o), within(&c.path)) { (true, false) => only.contains(&"removed"), (false, true) => only.contains(&"added"), _ => false });
+        let (v, other): (Vec<_>, Vec<_>) = e.semantic_diff(&f, t.as_deref(), kind.as_ref().is_some_and(|k| k != "file"))?.into_iter()
+            .filter(|c| (within(&c.path) || c.old_path.as_deref().is_some_and(&within)) && kind.as_ref().is_none_or(|k| c.kind == *k))
+            .partition(asked);
+        if only.iter().any(|w| matches!(*w, "added" | "removed")) {
+            let left: Vec<String> = ["moved", "renamed"].into_iter().flat_map(|w| [false, true].map(|file| (w, file))).filter_map(|(w, file)| { let k = other.iter().filter(|c| c.change == w && (c.kind == "file") == file).count(); (k > 0).then(|| format!("{k} {w}{}", match (file, k) { (true, 1) => " file", (true, _) => " files", _ => "" })) }).collect();
+            if !left.is_empty() { a.told.lock().unwrap().push(format!("besides these there are {}: add `moved,renamed` to `only` to see them", left.join(", "))); }
+        }
+        // Once is enough for what is as it was.
+        let same = |mut v: Value| { if let Some(o) = v.as_object_mut() { if o.get("before") == o.get("after") { o.remove("before"); } if o.get("was_exported") == o.get("exported") { o.remove("was_exported"); } } v };
+        full(v.into_iter().map(|c| js(c).map(same)).collect::<Result<Vec<_>>>()?)
+    }
+    fn import_view(&self, a: &Args) -> Result<Out> {
+        let e = &self.aperture;
+        let (v, f): (ViewId, _) = (a.opt("view")?.unwrap_or(ViewId::Scip), a.need("file")?);
+        let prefix: String = a.get("prefix")?;
+        a.done()?;
+        let (n, rejected, st) = e.import_view(v, &std::fs::read(&f).map_err(|x| Error::invalid(format!("{f}: {x}")))?, None, &prefix)?;
+        Ok(Out::One(json!({ "documents": n, "rejected": rejected.len(), "rejections": rejected.iter().take(20).collect::<Vec<_>>(), "index": st })))
+    }
+    /// What there is to ask, for reading: all of it, one, or what answers to
+    /// some words.
+    fn catalogue(&self, a: &Args) -> Result<Out> {
+        use aperture_lib::module_api::catalogue::*;
+        let name: String = a.get("name")?;
+        a.done()?;
+        let all = self.aperture.analyses();
+        if name.is_empty() { return Ok(Out::One(list(&all).into())); }
+        if let Some(m) = all.iter().find(|m| m.id == name) { return Ok(Out::One(page(m).into())); }
+        // Several words are a search. One is a name, and a script must learn that it is wrong.
+        match commands(&all, &name) { Some(t) if name.contains(' ') => Ok(Out::One((t + "\n").into())), _ => Err(Error::not_found(unknown(&all, &name))) }
     }
 }
 

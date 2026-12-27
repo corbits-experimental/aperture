@@ -23,6 +23,16 @@ pub struct Def<'t> {
     pub body: Option<Node<'t>>,
     pub exported: bool,
 }
+impl<'t> Def<'t> {
+    /// One without an owner, parameters or a body.
+    pub fn new(kind: SymbolKind, name: Node<'t>, outer: Node<'t>, exported: bool) -> Self { Def { kind, name, name_text: None, owner: None, outer, params: None, body: None, exported } }
+    /// With the parameters and the body of this function or class.
+    pub fn of(self, function: Option<Node<'t>>) -> Self {
+        let field = |f| function.and_then(|n| n.child_by_field_name(f));
+        Def { params: field("parameters"), body: field("body"), ..self }
+    }
+    pub fn owned_by(self, owner: Option<String>) -> Self { Def { owner, ..self } }
+}
 /// A name bound locally and the bytes in which it hides outer names.
 pub struct Local { pub name: String, pub scope: Span }
 

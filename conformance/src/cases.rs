@@ -10,7 +10,11 @@ use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
 pub struct Case { pub language: String, pub name: String, pub feature: String, pub tags: Vec<String>, pub files: Vec<(String, String)> }
-impl Case { pub fn alone(&self) -> bool { self.tags.iter().any(|t| t == "alone") } }
+impl Case {
+    pub fn alone(&self) -> bool { self.tags.iter().any(|t| t == "alone") }
+    /// Whether it asks where data goes: such a case gets the file of `ends`.
+    pub fn about_data(&self) -> bool { self.feature.starts_with("flow.") }
+}
 
 /// Begins a broken line in what `read` gives.
 const BROKEN: char = '\u{1}';
@@ -39,9 +43,25 @@ pub fn read(language: &str) -> Vec<Case> {
             }
         }
     }
-    for c in &mut out { if crate::flow::is(c) { let (p, t) = crate::flow::file(language, false); c.files.push((p.into(), t.into())); } }
+    for c in &mut out { if c.about_data() { let (p, t) = ends(language, false); c.files.push((p.into(), t.into())); } }
     for c in &mut out { for (_, t) in &mut c.files { let n = t.trim_end().len(); t.truncate(n); t.push('\n'); } }
     out
+}
+
+/// The file with `source` and `sink` for a language: as Aperture reads it, or as it is run, when the
+/// sink tells where it was called and whether the mark is in what it got.
+pub fn ends(language: &str, run: bool) -> (&'static str, &'static str) {
+    match (language, run) {
+        ("typescript", false) => ("io.ts", "export function source(): string { return \"MARK\"; }\nexport function sink(x: unknown): void {}\n"),
+        ("typescript", true) => ("io.ts", "export function source() { return \"MARK\"; }\nexport const sink = { at: (p: string) => (x: any) => console.log(\"AT\", p, require(\"util\").inspect(x, { depth: null }).includes(\"MARK\")) };\n"),
+        ("python", false) => ("io.py", "def source(): return \"MARK\"\ndef sink(x): pass\n"),
+        ("python", true) => ("io.py", "import os, sys\ndef source(): return \"MARK\"\ndef sink(x):\n    f = sys._getframe(1)\n    print(\"AT\", f\"{os.path.basename(f.f_code.co_filename)}:{f.f_lineno}\", \"MARK\" in repr(x))\n"),
+        ("go", false) => ("io/io.go", "package io\n\nfunc Source() string { return \"MARK\" }\nfunc Sink(x any)      {}\n"),
+        ("go", true) => ("io/io.go", "package io\n\nimport (\n\t\"fmt\"\n\t\"path/filepath\"\n\t\"runtime\"\n\t\"strings\"\n)\n\nfunc Source() string { return \"MARK\" }\nfunc Sink(x any) {\n\t_, f, l, _ := runtime.Caller(1)\n\tfmt.Printf(\"AT %s:%d %v\\n\", filepath.Base(f), l, strings.Contains(fmt.Sprintf(\"%+v\", x), \"MARK\"))\n}\n"),
+        ("rust", false) => ("src/io.rs", "pub fn source() -> String { \"MARK\".to_string() }\npub fn sink<T: std::fmt::Debug>(_x: T) {}\n"),
+        ("rust", true) => ("src/io.rs", "pub fn source() -> String { \"MARK\".to_string() }\n#[track_caller]\npub fn sink<T: std::fmt::Debug>(x: T) { let l = std::panic::Location::caller(); println!(\"AT {}:{} {}\", l.file(), l.line(), format!(\"{x:?}\").contains(\"MARK\")); }\n"),
+        (l, _) => panic!("{l}: no file for cases about data"),
+    }
 }
 
 /// What a project of this language needs around the cases.

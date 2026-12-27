@@ -160,40 +160,46 @@ impl Rules for GoRules {
     fn is_use<'t>(&self, at: Path<'_, 't>, n: Node<'t>) -> bool { n.kind() == "type_identifier" && embedded(at, n) }
     fn reference<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref> {
         let p = at.parent(n)?;
-        let called = |x: Node| at.parent(x).is_some_and(|g| g.kind() == "call_expression" && g.child_by_field_name("function").is_some_and(|f| f.id() == x.id()));
-        // Also `New[string](3)`. In `all[i](3)` it is an element that is called.
-        let made_for = |x: Node| at.parent(x).is_some_and(|g| called(g) && match g.kind() {
-            "type_instantiation_expression" => g.named_child(0) == Some(x),
-            "index_expression" => g.child_by_field_name("operand") == Some(x) && g.child_by_field_name("index").is_some_and(|i| type_argument(i, src)),
-            _ => false,
-        });
-        let callee = |x: Node| called(x) || made_for(x);
-        // The grammar takes `New[string](3)` for a conversion, too.
-        let converts = |x: Node| at.parent(x).is_some_and(|g| g.kind() == "generic_type" && g.child_by_field_name("type") == Some(x) && at.parent(g).is_some_and(|c| c.kind() == "type_conversion_expression" && c.child_by_field_name("type") == Some(g)));
         match (n.kind(), p.kind()) {
             // `size := size()`: the first one is new.
             ("identifier", "expression_list") if at.parent(p).is_some_and(|d| matches!(d.kind(), "short_var_declaration" | "range_clause" | "receive_statement") && d.child_by_field_name("left") == Some(p) && children_have(d, ":=")) => None,
             ("package_identifier", _) | (_, "package_clause") => None,
-            // `Store{db: x}` names a field, `map[string]int{key: 1}` a value.
-            ("identifier", "literal_element") if at.parent(p).is_some_and(|k| k.kind() == "keyed_element" && k.named_child(0) == Some(p)) => {
-                let of = literal_type(at, p, src)?;
-                // `struct{ id int }{id: 1}`, written out right here.
-                if of.starts_with("struct") && of.trim_start_matches("struct").trim_start().starts_with('{') { return Some(Ref { kind: RefKind::Read, qualifier: Some(format!(": {of}")) }); }
-                Some(Ref { kind: RefKind::Read, qualifier: (!of.starts_with("map[") && !of.starts_with('[')).then(|| format!(":{}", of.split(['[', '{']).next().unwrap_or("").replace('.', "/"))) })
-            }
+            ("identifier", "literal_element") if at.parent(p).is_some_and(|k| k.kind() == "keyed_element" && k.named_child(0) == Some(p)) => key(at, p, src),
             ("field_identifier", "selector_expression") => {
                 let o = kit::text(p.child_by_field_name("operand")?, src);
                 let q = if o.len() <= 80 && o.chars().all(|c| c.is_alphanumeric() || "_.".contains(c)) { o.to_string() } else { "?".into() };
-                Some(Ref { kind: if callee(p) { RefKind::Call } else { RefKind::Read }, qualifier: Some(q) })
+                Some(Ref { kind: if is_called(at, p, src) { RefKind::Call } else { RefKind::Read }, qualifier: Some(q) })
             }
             ("field_identifier", _) => None,
-            ("type_identifier", "qualified_type") if converts(p) => Some(Ref { kind: RefKind::Call, qualifier: p.child_by_field_name("package").map(|x| kit::text(x, src).to_string()) }),
-            ("type_identifier", _) if converts(n) => Some(Ref { kind: RefKind::Call, qualifier: None }),
+            ("type_identifier", "qualified_type") if converts(at, p) => Some(Ref { kind: RefKind::Call, qualifier: p.child_by_field_name("package").map(|x| kit::text(x, src).to_string()) }),
+            ("type_identifier", _) if converts(at, n) => Some(Ref { kind: RefKind::Call, qualifier: None }),
             ("type_identifier", "qualified_type") => Some(Ref { kind: if embedded(at, n) { RefKind::Extends } else { RefKind::Type }, qualifier: p.child_by_field_name("package").map(|x| kit::text(x, src).to_string()) }),
             ("type_identifier", _) => Some(Ref { kind: if embedded(at, n) { RefKind::Extends } else { RefKind::Type }, qualifier: None }),
-            _ => Some(Ref { kind: if callee(n) { RefKind::Call } else { RefKind::Read }, qualifier: None }),
+            _ => Some(Ref { kind: if is_called(at, n, src) { RefKind::Call } else { RefKind::Read }, qualifier: None }),
         }
     }
+}
+/// Whether this is what a call calls. Also `New[string](3)`; in `all[i](3)` it
+/// is an element that is called.
+fn is_called<'t>(at: Path<'_, 't>, n: Node<'t>, src: &str) -> bool {
+    let called = |x: Node<'t>| at.parent(x).is_some_and(|g| g.kind() == "call_expression" && g.child_by_field_name("function").is_some_and(|f| f.id() == x.id()));
+    called(n) || at.parent(n).is_some_and(|g| called(g) && match g.kind() {
+        "type_instantiation_expression" => g.named_child(0) == Some(n),
+        "index_expression" => g.child_by_field_name("operand") == Some(n) && g.child_by_field_name("index").is_some_and(|i| type_argument(i, src)),
+        _ => false,
+    })
+}
+/// The grammar takes `New[string](3)` for a conversion, too.
+fn converts<'t>(at: Path<'_, 't>, n: Node<'t>) -> bool {
+    at.parent(n).is_some_and(|g| g.kind() == "generic_type" && g.child_by_field_name("type") == Some(n) && at.parent(g).is_some_and(|c| c.kind() == "type_conversion_expression" && c.child_by_field_name("type") == Some(g)))
+}
+/// The key `p` in what is written out: `Store{db: x}` has a field there,
+/// `map[string]int{key: 1}` a value.
+fn key<'t>(at: Path<'_, 't>, p: Node<'t>, src: &str) -> Option<Ref> {
+    let of = literal_type(at, p, src)?;
+    // `struct{ id int }{id: 1}`, written out right here.
+    if of.starts_with("struct") && of.trim_start_matches("struct").trim_start().starts_with('{') { return Some(Ref { kind: RefKind::Read, qualifier: Some(format!(": {of}")) }); }
+    Some(Ref { kind: RefKind::Read, qualifier: (!of.starts_with("map[") && !of.starts_with('[')).then(|| format!(":{}", of.split(['[', '{']).next().unwrap_or("").replace('.', "/"))) })
 }
 /// Whether what stands in `[ ]` before a call is a type, which the grammar
 /// does not tell: `string`, `db.Row` or `Row`, but not `i` or `len(x) - 1`.

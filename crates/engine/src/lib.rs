@@ -3,6 +3,7 @@
 mod annotate;
 pub use annotate::new_annotation_id;
 mod analyze;
+mod call_tree;
 mod facts;
 mod history;
 mod project;
