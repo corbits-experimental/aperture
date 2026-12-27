@@ -3,6 +3,7 @@
 
 mod types;
 pub use types::{Dialect, Pat, Types};
+mod mend;
 pub mod pattern;
 
 use aperture_model::*;
@@ -25,6 +26,8 @@ pub struct Def<'t> {
 /// A name bound locally and the bytes in which it hides outer names.
 pub struct Local { pub name: String, pub scope: Span }
 
+/// `qualifier` is what stands before the name, `?` if the walk is to find out, or
+/// `: T` for a part of the type `T`.
 pub struct Ref { pub kind: RefKind, pub qualifier: Option<String> }
 
 /// The nodes from the root to the one being visited. Tree-sitter finds a parent
@@ -53,6 +56,11 @@ pub trait Rules {
     fn lifts<'t>(&self, _at: Path<'_, 't>, _n: Node<'t>, _src: &str, _out: &mut Vec<Local>) {}
     /// Called for identifier-like leaves that are not definition names.
     fn reference<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref>;
+    /// For a name in an import that is not itself imported: what leads there,
+    /// as `a` in `use a::b::c` leads to `b`.
+    fn on_the_way<'t>(&self, _at: Path<'_, 't>, _n: Node<'t>, _src: &str) -> Option<Ref> { None }
+    /// A name without what only the grammar needs: `r#type`.
+    fn plain<'a>(&self, name: &'a str) -> &'a str { name }
     /// A call that runs a function of another name than it says: the name and
     /// what stands before it.
     fn runs<'t>(&self, _at: Path<'_, 't>, _n: Node<'t>, _src: &str) -> Option<(&'static str, String)> { None }
@@ -80,7 +88,10 @@ pub trait Rules {
 pub fn parse(lang: &tree_sitter::Language, src: &str) -> Option<Tree> {
     let mut p = Parser::new();
     p.set_language(lang).ok()?;
-    match without_markers(src) { Some(s) => p.parse(s, None), None => p.parse(src, None) }
+    let clean = without_markers(src);
+    let src = clean.as_deref().unwrap_or(src);
+    let t = p.parse(src, None)?;
+    Some(mend::mend(&mut p, src, t))
 }
 /// Lines that Git writes into a file with a merge conflict.
 pub fn is_conflict_marker(line: &str) -> bool { ["<<<<<<< ", "||||||| ", ">>>>>>> "].iter().any(|m| line.starts_with(m)) || line.trim_end_matches('\r') == "=======" }
@@ -145,6 +156,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
     let mut path: Vec<Node> = Vec::new();
     let mut attrs: Vec<Option<u32>> = vec![None];
     let mut import_leaves: Vec<Span> = Vec::new();
+    let mut ways: Vec<(Span, Ref, u32)> = Vec::new();
     let mut raw_comments: Vec<Node> = Vec::new();
     let mut docstrings: Vec<(Span, Option<u32>)> = Vec::new();
     let mut leads: FxHashMap<u32, u32> = FxHashMap::default();
@@ -152,6 +164,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
     let mut open: Vec<(u32, u32)> = Vec::new(); // (def index, end byte)
     let (mut ds, mut ls, mut spelled) = (Vec::new(), Vec::new(), Vec::new());
 
+    f.parse_errors = aperture_module_api::left_out(tree).len() as u32;
     f.offers = rules.offers(tree.root_node(), src);
     if let Some(d) = rules.docstring(tree.root_node()) {
         docstrings.push((span(d), None));
@@ -191,7 +204,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
                 let i = f.defs.len() as u32;
                 let outer = span(d.outer);
                 let public = rules.public(&d, within.map(|w| &f.defs[w as usize]), src);
-                let name = d.name_text.unwrap_or_else(|| text(d.name, src).to_string());
+                let name = d.name_text.unwrap_or_else(|| rules.plain(text(d.name, src)).to_string());
                 if name.is_empty() { continue; }
                 // An impl block has no name of its own; it mentions a type.
                 if d.kind != SymbolKind::Impl { def_names.insert(d.name.start_byte()); }
@@ -230,10 +243,15 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
                 }
                 // Interpolated strings contain code: still look inside them.
                 descend &= n.child_count() > 0;
-                if identifier && f.imports.last().is_some_and(|i| i.span.contains(&span(n))) { import_leaves.push(span(n)); }
+                if identifier && f.imports.last().is_some_and(|i| i.span.contains(&span(n))) {
+                    import_leaves.push(span(n));
+                    if let Some(r) = rules.on_the_way(at, n, src) { ways.push((span(n), r, open.last().map_or(NONE, |o| o.0))); }
+                }
                 if identifier && (!is_name || rules.is_use(at, n))
                     && let Some(mut r) = rules.reference(at, n, src) {
-                        if r.qualifier.as_deref() == Some("?") && let Some(q) = reader.object(at, n, src, &locals) { r.qualifier = Some(q); }
+                        // `: Row` as it is written there.
+                        if let Some(t) = r.qualifier.as_deref().and_then(|q| q.strip_prefix(": ")) { r.qualifier = Some(reader.typed(t).map_or("?".into(), |t| format!(":{t}"))); }
+                        else if r.qualifier.as_deref() == Some("?") && let Some(q) = reader.object(at, n, src, &locals) { r.qualifier = Some(q); }
                         // `K::width()` asks the bound of `K`.
                         if let Some(q) = r.qualifier.as_deref().and_then(|q| reader.generic(q)) { r.qualifier = Some(q); }
                         let other = if r.kind == RefKind::Call { rules.runs(at, n, src) } else { None };
@@ -251,6 +269,10 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
         }
     }
 
+    let known = raw_refs.len();
+    raw_refs.extend(reader.take_parts().into_iter().map(|(s, of, d)| (s, Ref { kind: RefKind::Read, qualifier: Some(of) }, None, d)));
+    if raw_refs.len() > known { raw_refs.sort_by_key(|r| r.0.start); }
+
     // Pair each imported name with the identifier that spells it.
     let mut taken: rustc_hash::FxHashSet<u32> = Default::default();
     for (i, m) in f.imports.iter().enumerate() {
@@ -258,7 +280,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
         for (k, n) in m.names.iter().enumerate().filter(|(_, n)| n.name != "*") {
             // The last one: in `a::b::b` the name follows its path.
             // In `use a::{b::X, X as Y}` each spelling is used once.
-            let same = import_leaves[from..].iter().take_while(|l| l.start < m.span.end).filter(|l| l.text(src) == n.name && !taken.contains(&l.start));
+            let same = import_leaves[from..].iter().take_while(|l| l.start < m.span.end).filter(|l| rules.plain(l.text(src)) == n.name && !taken.contains(&l.start));
             if let Some(l) = same.last() { taken.insert(l.start); f.import_sites.push((i as u32, k as u32, *l)); }
         }
     }
@@ -279,7 +301,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
     for (s, r, name, in_def) in raw_refs {
         let k = import_spans.partition_point(|i| i.start <= s.start);
         if import_spans[..k].iter().rev().take(4).any(|i| i.contains(&s)) { continue; }
-        let t = s.text(src);
+        let t = rules.plain(s.text(src));
         // A local variable hides an outer name, unless this is a member (`x.name`).
         let head = r.qualifier.as_deref().map(first_segment).unwrap_or(t);
         // Nor does it hide the module in `project::load()`; a type does.
@@ -300,6 +322,12 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
         f.refs.push(RefFact { name, qualifier, span: s, kind: r.kind, in_def });
     }
 
+    for (s, r, in_def) in ways {
+        if taken.contains(&s.start) { continue; }
+        let qualifier = r.qualifier.map_or(NONE, |q| intern(&q, &mut f.names));
+        let name = intern(rules.plain(s.text(src)), &mut f.names);
+        f.refs.push(RefFact { name, qualifier, span: s, kind: r.kind, in_def });
+    }
     f.holds = reader.done();
     fingerprints(&mut f, &toks);
     comments(rules, src, &mut f, &raw_comments, docstrings, &toks, &leads);

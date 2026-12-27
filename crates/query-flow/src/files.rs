@@ -247,7 +247,7 @@ fn flow(view: &dyn FactsView, path: &str, src: &str) -> Option<FileFlow> {
     if packed(src, view.limits()) { return None; }
     let words = view.vocabulary(path)?;
     let tree = view.parse(path, src)?;
-    let reparse = |code: &str| view.opaque(path)?.1.iter().find_map(|(a, b)| { let s = format!("{a}{code}{b}"); let t = view.parse(path, &s).filter(|t| !t.root_node().has_error())?; Some((s, t, a.len())) });
+    let reparse = |code: &str| view.opaque(path)?.1.iter().find_map(|(a, b)| { let s = format!("{a}{code}{b}"); let t = view.parse(path, &s).filter(aperture_module_api::is_whole)?; Some((s, t, a.len())) });
     Some(analyze(src, &tree, words, &reparse, view.limits()))
 }
 fn meet(s: &Setting, file: u32, src: Arc<str>, flow: Arc<FileFlow>, groups: &FxHashMap<u32, u32>, kin: &Dispatch, models: &Models) -> Option<File> {

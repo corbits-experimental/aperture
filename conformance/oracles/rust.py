@@ -122,7 +122,7 @@ for p in [os.path.relpath(os.path.join(d, f), root) for d, _, fs in os.walk(root
 
 by = collections.defaultdict(list)
 for c, *x in sorted(set(defs)): by[c].append(x)
-codes = {'E0609', 'E0610', 'E0560', 'E0026', 'E0599', 'E0425', 'E0412', 'E0433', 'E0432', 'E0405', 'E0404', 'E0574', 'E0531', 'E0532', 'E0423', 'E0576', 'E0615', 'E0616', 'E0422', 'E0220', 'E0407', None}
+codes = {'E0609', 'E0610', 'E0560', 'E0559', 'E0026', 'E0599', 'E0425', 'E0412', 'E0433', 'E0432', 'E0405', 'E0404', 'E0574', 'E0531', 'E0532', 'E0423', 'E0576', 'E0615', 'E0616', 'E0422', 'E0220', 'E0407', None}
 for k in range(max(map(len, by.values()), default=0)):
     changed = {}
     for c, v in by.items():
@@ -200,6 +200,11 @@ for (c, f, p, n), a in list(out.items()):
         for d in (os.path.dirname(q), os.path.splitext(q)[0]):
             for x in (f'{d}/{n}.rs', f'{d}/{n}/mod.rs'):
                 if os.path.exists(os.path.join(root, x)): where[c, n].add(x + ':1')
+# A module is where it is declared and the file that this leads to, and one of
+# several if builds differ.
+for (c, f, p, n), a in list(out.items()):
+    if f != 'use' or not a & where[c, n]: continue
+    a |= {'maybe=' + x for x in where[c, n] - a if x.endswith(':1') and x[:-2] not in {y.rsplit(':', 1)[0] for y in a} or '#[cfg(' in text(x.rsplit(':', 1)[0])[max(int(x.rsplit(':', 1)[1]) - 2, 0)]}
 for p in [os.path.relpath(os.path.join(d, f), root) for d, _, fs in os.walk(root) for f in fs if f.endswith('.rs')]:
     c = p.split('/')[0]
     for i, l in enumerate(text(p)):

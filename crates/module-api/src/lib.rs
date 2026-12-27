@@ -8,6 +8,15 @@ use std::sync::Arc;
 
 pub use tree_sitter;
 
+/// Parts of a text that its tree leaves out, since the rest is only understood
+/// without them: `LanguageModule::parse` may do so where code is broken.
+pub fn left_out(tree: &tree_sitter::Tree) -> Vec<std::ops::Range<usize>> {
+    let mut from = 0;
+    tree.included_ranges().iter().filter_map(|r| { let gap = from..r.start_byte; from = r.end_byte; (!gap.is_empty()).then_some(gap) }).collect()
+}
+/// Whether a tree tells all of its text, without an error.
+pub fn is_whole(tree: &tree_sitter::Tree) -> bool { !tree.root_node().has_error() && left_out(tree).is_empty() }
+
 mod change;
 pub mod catalogue;
 mod compose;
@@ -43,9 +52,12 @@ pub enum ImportTarget {
 /// configuration (tsconfig, Cargo.toml, go.mod) is read once.
 pub trait ImportResolver: Send + Sync {
     fn resolve(&self, from: &str, import: &ImportFact, project: &dyn ProjectView) -> Vec<ImportTarget>;
-    /// Rewrite a specifier written inside `depth` nested inline modules as if
-    /// it stood at the top of its file.
-    fn from_top(&self, specifier: &str, _depth: u32) -> String { specifier.into() }
+    /// Rewrite a specifier written `inside` modules that are written in place,
+    /// outermost first, as if it stood at the top of its file.
+    fn from_top(&self, specifier: &str, _inside: &[&str]) -> String { specifier.into() }
+    /// May a type and a function, or a macro, have one name and nothing to do
+    /// with each other?
+    fn separate_names(&self) -> bool { false }
     /// Whether an import depends on where a name is defined rather than on the
     /// module that passes it on. True where that module is not run for it.
     fn sees_through(&self) -> bool { false }
@@ -56,10 +68,29 @@ pub trait ImportResolver: Send + Sync {
     /// Does code in `inner` see what `outer` keeps to itself, when it takes
     /// all that `outer` has?
     fn within(&self, _outer: &str, _inner: &str) -> bool { true }
+    /// Which of several ancestors a member is taken from.
+    fn order(&self) -> Ancestors { Ancestors::Deep }
+    /// Whether a call of `x.name()` is one of the part `name`, whatever that
+    /// holds. Where parts are not declared, only the function in it counts.
+    fn parts_are_called(&self) -> bool { true }
+    /// Whether all other files see what this one defines without importing it.
+    /// Asked only of files that import and export nothing.
+    fn for_all(&self, _path: &str) -> bool { false }
     /// Files that share a namespace with `path` without importing each other.
     fn same_scope(&self, _path: &str, _project: &dyn ProjectView) -> Vec<String> {
         vec![]
     }
+}
+
+/// The order in which the ancestors of a type are asked for a member.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ancestors {
+    /// All above the first one, then the next.
+    Deep,
+    /// By C3 linearization: none before those that extend it.
+    Linear,
+    /// The nearest, by the number of steps.
+    Near,
 }
 
 /// Shared by whatever walks syntax trees while the index is made.
@@ -105,6 +136,9 @@ pub trait LanguageModule: Send + Sync {
     /// Arc,Box = 0                         # these stand for what is in them
     /// useRef() = Ref<0>                   # a function
     /// * .clone = Self                     # any type
+    /// Record .[*] .* = 1                  # `.*` is any part that has no rule
+    /// FC .() (0)                          # it can be called, and takes that
+    /// [*] -> __getitem__                  # the method that `x[i]` runs
     /// Lists : Vec,List                    # a name for several
     /// - .get .push                        # names that say nothing of a type
     /// ```

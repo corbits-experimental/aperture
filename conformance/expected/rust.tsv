@@ -1,4 +1,4 @@
-# 0084f3469ef69563
+# ffe12ef3555bd7ac
 alias_type	call	alias_type/src/lib.rs:5:35	open	alias_type/src/lib.rs:2
 alias_type	call	alias_type/src/lib.rs:5:50	Ok	outside
 alias_type	call	alias_type/src/lib.rs:5:64	open	alias_type/src/lib.rs:2
@@ -384,6 +384,7 @@ enum_variants	use	enum_variants/src/lib.rs:3:42	Shape	enum_variants/src/lib.rs:1
 enum_variants	use	enum_variants/src/lib.rs:3:49	Line	enum_variants/src/lib.rs:1
 enum_variants	use	enum_variants/src/lib.rs:3:58	Shape	enum_variants/src/lib.rs:1
 enum_variants	use	enum_variants/src/lib.rs:3:65	Box	enum_variants/src/lib.rs:1
+enum_variants	use	enum_variants/src/lib.rs:3:71	side	enum_variants/src/lib.rs:1
 external_standard	call	external_standard/src/lib.rs:3:48	swap	outside
 external_standard	call	external_standard/src/lib.rs:3:70	swap	external_standard/src/lib.rs:2
 external_standard	def	external_standard/src/lib.rs:2:swap	swap	function
@@ -418,6 +419,16 @@ field_function	use	field_function/src/lib.rs:2:10	c	local=field_function/src/lib
 field_function	use	field_function/src/lib.rs:2:13	Cup	field_function/src/lib.rs:1
 field_function	use	field_function/src/lib.rs:2:21	c	local=field_function/src/lib.rs:2
 field_function	use	field_function/src/lib.rs:2:23	hook	field_function/src/lib.rs:1
+field_in_macro	def	field_in_macro/src/lib.rs:1:Cup	Cup	class
+field_in_macro	def	field_in_macro/src/lib.rs:1:size	size	field
+field_in_macro	def	field_in_macro/src/lib.rs:2:go	go	function
+field_in_macro	export	field_in_macro/src/lib.rs:1:Cup	Cup	yes
+field_in_macro	export	field_in_macro/src/lib.rs:2:go	go	yes
+field_in_macro	use	field_in_macro/src/lib.rs:1:27	u8	outside
+field_in_macro	use	field_in_macro/src/lib.rs:2:10	c	local=field_in_macro/src/lib.rs:2
+field_in_macro	use	field_in_macro/src/lib.rs:2:13	Cup	field_in_macro/src/lib.rs:1
+field_in_macro	use	field_in_macro/src/lib.rs:2:21	String	outside
+field_in_macro	use	field_in_macro/src/lib.rs:2:46	size	field_in_macro/src/lib.rs:1
 field_like_a_function	def	field_like_a_function/src/lib.rs:1:shut	shut	function
 field_like_a_function	def	field_like_a_function/src/lib.rs:2:Door	Door	class
 field_like_a_function	def	field_like_a_function/src/lib.rs:2:shut	shut	field
@@ -451,6 +462,13 @@ field_read_write	use	field_read_write/src/lib.rs:1:23	u32	outside
 field_read_write	use	field_read_write/src/lib.rs:2:41	size	field_read_write/src/lib.rs:1
 field_read_write	use	field_read_write/src/lib.rs:2:5	Cup	field_read_write/src/lib.rs:1
 field_read_write	use	field_read_write/src/lib.rs:2:53	size	field_read_write/src/lib.rs:1
+function_and_macro_one_name	call	function_and_macro_one_name/src/lib.rs:3:14	greet	function_and_macro_one_name/src/lib.rs:1
+function_and_macro_one_name	call	function_and_macro_one_name/src/lib.rs:3:24	greet	function_and_macro_one_name/src/lib.rs:2
+function_and_macro_one_name	def	function_and_macro_one_name/src/lib.rs:1:greet	greet	macro
+function_and_macro_one_name	def	function_and_macro_one_name/src/lib.rs:2:greet	greet	function
+function_and_macro_one_name	def	function_and_macro_one_name/src/lib.rs:3:go	go	function
+function_and_macro_one_name	export	function_and_macro_one_name/src/lib.rs:2:greet	greet	yes
+function_and_macro_one_name	export	function_and_macro_one_name/src/lib.rs:3:go	go	yes
 function_passed	call	function_passed/src/lib.rs:2:31	into_iter	outside
 function_passed	call	function_passed/src/lib.rs:2:43	map	outside
 function_passed	call	function_passed/src/lib.rs:2:52	count	outside
@@ -600,7 +618,7 @@ glob_not_private_import_of_file	use	glob_not_private_import_of_file/src/imp.rs:2
 glob_not_private_import_of_file	use	glob_not_private_import_of_file/src/imp.rs:2:14	Option	glob_not_private_import_of_file/src/err.rs:1
 glob_not_private_import_of_file	use	glob_not_private_import_of_file/src/imp.rs:2:24	o	local=glob_not_private_import_of_file/src/imp.rs:2
 glob_not_private_import_of_file	use	glob_not_private_import_of_file/src/lib.rs:3:0	*	maybe=glob_not_private_import_of_file/src/imp.rs:1 maybe=glob_not_private_import_of_file/src/lib.rs:2
-glob_not_private_import_of_file	use	glob_not_private_import_of_file/src/lib.rs:3:4	imp	glob_not_private_import_of_file/src/lib.rs:2
+glob_not_private_import_of_file	use	glob_not_private_import_of_file/src/lib.rs:3:4	imp	glob_not_private_import_of_file/src/lib.rs:2 maybe=glob_not_private_import_of_file/src/imp.rs:1
 glob_not_private_import_of_file	use	glob_not_private_import_of_file/src/lib.rs:4:10	x	local=glob_not_private_import_of_file/src/lib.rs:4
 glob_not_private_import_of_file	use	glob_not_private_import_of_file/src/lib.rs:4:13	Option	outside
 glob_not_private_import_of_file	use	glob_not_private_import_of_file/src/lib.rs:4:20	u32	outside
@@ -813,20 +831,21 @@ inline_module_implements	use	inline_module_implements/src/lib.rs:4:27	u32	outsid
 inline_module_implements	use	inline_module_implements/src/lib.rs:4:33	c	local=inline_module_implements/src/lib.rs:4
 inline_module_in_function	def	inline_module_in_function/src/lib.rs:1:A	A	class
 inline_module_in_function	def	inline_module_in_function/src/lib.rs:1:kind	kind	module
-inline_module_in_function	def	inline_module_in_function/src/lib.rs:2:A	A	class
 inline_module_in_function	def	inline_module_in_function/src/lib.rs:2:go	go	function
-inline_module_in_function	def	inline_module_in_function/src/lib.rs:2:kind	kind	module
+inline_module_in_function	def	inline_module_in_function/src/lib.rs:3:A	A	class
+inline_module_in_function	def	inline_module_in_function/src/lib.rs:3:kind	kind	module
 inline_module_in_function	export	inline_module_in_function/src/lib.rs:1:A	A	yes
 inline_module_in_function	export	inline_module_in_function/src/lib.rs:1:kind	kind	yes
 inline_module_in_function	export	inline_module_in_function/src/lib.rs:2:go	go	yes
-inline_module_in_function	import	inline_module_in_function/src/lib.rs:2	-	maybe=inline_module_in_function/src/lib.rs
+inline_module_in_function	import	inline_module_in_function/src/lib.rs:4	-	maybe=inline_module_in_function/src/lib.rs
 inline_module_in_function	use	inline_module_in_function/src/lib.rs:2:15	kind	inline_module_in_function/src/lib.rs:1
 inline_module_in_function	use	inline_module_in_function/src/lib.rs:2:21	A	inline_module_in_function/src/lib.rs:1
-inline_module_in_function	use	inline_module_in_function/src/lib.rs:2:62	A	inline_module_in_function/src/lib.rs:2
-inline_module_in_function	use	inline_module_in_function/src/lib.rs:2:69	_	local=inline_module_in_function/src/lib.rs:2
-inline_module_in_function	use	inline_module_in_function/src/lib.rs:2:73	A	inline_module_in_function/src/lib.rs:2
-inline_module_in_function	use	inline_module_in_function/src/lib.rs:2:83	kind	inline_module_in_function/src/lib.rs:1
-inline_module_in_function	use	inline_module_in_function/src/lib.rs:2:89	A	inline_module_in_function/src/lib.rs:1
+inline_module_in_function	use	inline_module_in_function/src/lib.rs:4:14	A	inline_module_in_function/src/lib.rs:3
+inline_module_in_function	use	inline_module_in_function/src/lib.rs:4:8	kind	maybe=inline_module_in_function/src/lib.rs:1 maybe=inline_module_in_function/src/lib.rs:3
+inline_module_in_function	use	inline_module_in_function/src/lib.rs:5:12	A	inline_module_in_function/src/lib.rs:3
+inline_module_in_function	use	inline_module_in_function/src/lib.rs:5:8	_	local=inline_module_in_function/src/lib.rs:5
+inline_module_in_function	use	inline_module_in_function/src/lib.rs:6:11	kind	inline_module_in_function/src/lib.rs:1
+inline_module_in_function	use	inline_module_in_function/src/lib.rs:6:17	A	inline_module_in_function/src/lib.rs:1
 inline_module_named_like_outside	call	inline_module_named_like_outside/src/lib.rs:4:22	from_secs	outside
 inline_module_named_like_outside	def	inline_module_named_like_outside/src/lib.rs:1:Duration	Duration	class
 inline_module_named_like_outside	def	inline_module_named_like_outside/src/lib.rs:2:time	time	module
@@ -869,7 +888,7 @@ inline_module_two_ways	export	inline_module_two_ways/src/lib.rs:4:imp	imp	no
 inline_module_two_ways	export	inline_module_two_ways/src/lib.rs:4:run	run	yes
 inline_module_two_ways	export	inline_module_two_ways/src/lib.rs:6:go	go	yes
 inline_module_two_ways	import	inline_module_two_ways/src/lib.rs:5	-	maybe=inline_module_two_ways/src/lib.rs
-inline_module_two_ways	use	inline_module_two_ways/src/lib.rs:5:4	imp	inline_module_two_ways/src/lib.rs:4
+inline_module_two_ways	use	inline_module_two_ways/src/lib.rs:5:4	imp	inline_module_two_ways/src/lib.rs:4 maybe=inline_module_two_ways/src/lib.rs:2
 inline_module_two_ways	use	inline_module_two_ways/src/lib.rs:5:9	run	inline_module_two_ways/src/lib.rs:2 inline_module_two_ways/src/lib.rs:4
 integration_test	call	integration_test/tests/it.rs:2:32	greet	integration_test/src/lib.rs:1
 integration_test	def	integration_test/src/lib.rs:1:greet	greet	function
@@ -1309,7 +1328,7 @@ reexport_glob_chain	export	reexport_glob_chain/src/lib.rs:4:go	go	yes
 reexport_glob_chain	import	reexport_glob_chain/src/lib.rs:1	a	reexport_glob_chain/src/a.rs
 reexport_glob_chain	import	reexport_glob_chain/src/lib.rs:2	-	maybe=reexport_glob_chain/src/a.rs maybe=reexport_glob_chain/src/lib.rs
 reexport_glob_chain	import	reexport_glob_chain/src/lib.rs:3	-	maybe=reexport_glob_chain/src/lib.rs
-reexport_glob_chain	use	reexport_glob_chain/src/lib.rs:2:23	a	reexport_glob_chain/src/lib.rs:1
+reexport_glob_chain	use	reexport_glob_chain/src/lib.rs:2:23	a	maybe=reexport_glob_chain/src/a.rs:1 reexport_glob_chain/src/lib.rs:1
 reexport_glob_chain	use	reexport_glob_chain/src/lib.rs:2:8	*	maybe=reexport_glob_chain/src/a.rs:1 maybe=reexport_glob_chain/src/lib.rs:1
 reexport_glob_chain	use	reexport_glob_chain/src/lib.rs:3:23	b	reexport_glob_chain/src/lib.rs:2
 reexport_glob_chain	use	reexport_glob_chain/src/lib.rs:3:8	*	maybe=reexport_glob_chain/src/lib.rs:2
@@ -1856,7 +1875,7 @@ use_glob	export	use_glob/src/lib.rs:3:go	go	yes
 use_glob	import	use_glob/src/lib.rs:1	a	use_glob/src/a.rs
 use_glob	import	use_glob/src/lib.rs:2	-	maybe=use_glob/src/a.rs maybe=use_glob/src/lib.rs
 use_glob	use	use_glob/src/lib.rs:2:0	*	maybe=use_glob/src/a.rs:1 maybe=use_glob/src/lib.rs:1
-use_glob	use	use_glob/src/lib.rs:2:4	a	use_glob/src/lib.rs:1
+use_glob	use	use_glob/src/lib.rs:2:4	a	maybe=use_glob/src/a.rs:1 use_glob/src/lib.rs:1
 use_glob_own_wins	call	use_glob_own_wins/src/lib.rs:4:14	greet	use_glob_own_wins/src/lib.rs:3
 use_glob_own_wins	def	use_glob_own_wins/src/a.rs:1:greet	greet	function
 use_glob_own_wins	def	use_glob_own_wins/src/lib.rs:1:a	a	module
@@ -1868,7 +1887,7 @@ use_glob_own_wins	export	use_glob_own_wins/src/lib.rs:4:go	go	yes
 use_glob_own_wins	import	use_glob_own_wins/src/lib.rs:1	a	use_glob_own_wins/src/a.rs
 use_glob_own_wins	import	use_glob_own_wins/src/lib.rs:2	-	maybe=use_glob_own_wins/src/a.rs maybe=use_glob_own_wins/src/lib.rs
 use_glob_own_wins	use	use_glob_own_wins/src/lib.rs:2:0	*	maybe=use_glob_own_wins/src/a.rs:1 maybe=use_glob_own_wins/src/lib.rs:1
-use_glob_own_wins	use	use_glob_own_wins/src/lib.rs:2:4	a	use_glob_own_wins/src/lib.rs:1
+use_glob_own_wins	use	use_glob_own_wins/src/lib.rs:2:4	a	maybe=use_glob_own_wins/src/a.rs:1 use_glob_own_wins/src/lib.rs:1
 use_group	call	use_group/src/lib.rs:3:14	one	use_group/src/a.rs:1
 use_group	call	use_group/src/lib.rs:3:21	two	use_group/src/a.rs:2
 use_group	call	use_group/src/lib.rs:3:31	two	use_group/src/a.rs:2

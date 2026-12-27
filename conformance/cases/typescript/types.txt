@@ -189,3 +189,41 @@ interface Base { opens(): void }
 interface Box extends Base {}
 export class Crate implements Box { opens() {} }
 export function use(b: Base) { b.opens(); }
+@ awaited_return_type types.promise
+=== main.ts
+class Cup { open() {} }
+async function make() { const cup = new Cup(); return { cup }; }
+type Made = Awaited<ReturnType<typeof make>>;
+export function use(m: Made) { m.cup.open(); }
+@ tuple_index types.collections
+=== main.ts
+class Cup { open() {} }
+export function use(b: [Cup, number]) { b[0].open(); }
+@ narrowing_switch types.narrowing
+=== main.ts
+interface A { kind: "a"; open(): void }
+interface B { kind: "b"; open(): void }
+export function use(x: A | B) {
+  switch (x.kind) {
+    case "a": x.open(); break;
+    case "b": x.open(); break;
+  }
+}
+@ narrowing_early_return types.narrowing
+=== main.ts
+class Cup { open() {} }
+class Box { open() {} }
+export function use(x: Cup | Box) {
+  if (!(x instanceof Cup)) return;
+  x.open();
+}
+@ narrowing_else types.narrowing
+=== main.ts
+class Cup { open() {} shut() {} }
+class Box { open() {} seal() {} }
+export function use(x: Cup | Box) { if (x instanceof Cup) { x.open(); } else { x.open(); } }
+@ inferred_from_argument types.generic
+=== main.ts
+class Cup { open() {} }
+function same<T>(x: T): T { return x; }
+same(new Cup()).open();

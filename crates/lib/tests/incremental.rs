@@ -37,11 +37,48 @@ fn ts(r: &mut Rng) -> String {
     }
     for _ in 0..r.below(5) {
         let (i, j) = (r.below(4), r.below(4));
-        s += &match r.below(9) {
+        s += &match r.below(15) {
+            9 => format!("export interface Shape{i} {{ kind: \"k{j}\"; m{j}(): void }}\nexport type Either{i} = Shape{i} | Shape{j};\n"),
+            10 => format!("export function f{i}(x: Either{j}) {{ if (x.kind === \"k{i}\") x.m{i}(); else x.m{j}(); if (!(x instanceof Klass{i})) return; x.m{i}(); }}\n"),
+            11 => format!("async function f{i}() {{ const part = new Klass{j}(); return {{ part }}; }}\nexport const w{i} = (x: Awaited<ReturnType<typeof f{j}>>) => x.part.m{i}();\n"),
+            12 => format!("const both = [new Klass{i}(), 1] as [Klass{i}, number];\nboth[0].m{j}();\nall{i}(); amb{j}.m{i}();\n"),
+            13 => format!("import {{ f{i}, amb{j} }} from 'mod{j}'\nf{i}(); amb{j}.m{i}();\n"),
+            14 => format!("const m{i} = {{ m{j}() {{}} }} satisfies Shape{j};\nm{i}.m{j}(); export {{ m{i} }};\n"),
             // What a variable holds decides what a call on it is.
             6 => format!("const v = new Klass{i}()\nv.m{j}()\n"), 7 => format!("export class Holder{i} {{ k: Klass{j} = f{i}(); run() {{ this.k.m{j}() }} }}\n"), 8 => format!("export function f{i}(k: Holder{j}): Klass{i} {{ k.k.m{i}(); return new Klass{j}() }}\nf{i}().m{j}()\n"),
             0 => format!("// note {j}\nexport function f{i}(a) {{ return f{j}(g()) }}\n"), 1 => format!("export class Klass{i} extends Klass{j} {{ m{i}() {{ this.m{j}(); super.m{i}() }} }}\n"), 2 => format!("export default function f{i}() {{ new Klass{j}().m{j}() }}\n"),
             3 => format!("const f{i} = 1\n"), 4 => format!("let z = f{i} + f{j}\n"), _ => format!("function f{i}(b, c) {{ function f{j}() {{}} f{j}() }}\n"),
+        };
+    }
+    s
+}
+/// What is there for all files, and modules that are only declared.
+fn dts(r: &mut Rng) -> String {
+    let mut s = String::new();
+    for _ in 0..1 + r.below(3) {
+        let (i, j) = (r.below(4), r.below(4));
+        s += &match r.below(5) {
+            0 => format!("declare function all{i}(): void;\n"), 1 => format!("interface Amb{i} {{ m{j}(): void }}\ndeclare const amb{i}: Amb{j};\n"),
+            2 => format!("declare module \"mod{i}\" {{ export function f{j}(): void; }}\n"), 3 => format!("declare global {{ function all{i}(): void; interface Amb{j} {{ m{i}(): void }} }}\n"), _ => "export {};\n".into(),
+        };
+    }
+    s
+}
+fn py(r: &mut Rng) -> String {
+    let mut s = String::new();
+    for _ in 0..r.below(3) {
+        let (i, m) = (r.below(4), r.below(4));
+        s += &match r.below(6) {
+            0 => format!("from pk.p{m} import f{i}\n"), 1 => format!("import pk.p{m}\npk.p{m}.f{i}()\n"), 2 => format!("from pk.p{m} import *\n"), 3 => format!("from pk import p{m}\np{m}.f{i}()\n"),
+            4 => format!("import importlib\nlate = importlib.import_module(\"pk.p{m}\")\nlate.f{i}()\n"), _ => format!("__all__ = [\"f{i}\", \"C{m}\"]\n"),
+        };
+    }
+    for _ in 0..r.below(5) {
+        let (i, j) = (r.below(4), r.below(4));
+        s += &match r.below(7) {
+            0 => format!("def f{i}(): return f{j}()\n"), 1 => format!("class C{i}(C{j}):\n    def m{i}(self): self.m{j}()\n"), 2 => format!("class C{i}(C{j}, C0):\n    def __init__(self):\n        self.part = C{j}()\n        self.run = f{i}\n    def go(self):\n        self.part.m{i}()\n        self.run()\n"),
+            3 => format!("def f{i}(x: C{j} | C{i}):\n    if isinstance(x, C{j}): x.m{j}()\n    else: x.m{i}()\n"), 4 => format!("def f{i}() -> tuple[C{j}, int]: return C{j}(), 1\nf{i}()[0].m{j}()\n"),
+            5 => format!("with C{i}() as c{j}: c{j}.m{i}()\n"), _ => format!("p{i} = C{j}()\np{i}.m{i}()\n"),
         };
     }
     s
@@ -55,9 +92,9 @@ fn rs(r: &mut Rng) -> String {
     }
     s
 }
-fn go(r: &mut Rng) -> String {
-    let mut s = String::from("package p\n");
-    if r.below(2) == 0 { s += "import \"x.y/z/q\"\nfunc u() { q.F1() }\n"; }
+fn go(r: &mut Rng, package: &str) -> String {
+    let mut s = format!("package {package}\n");
+    if r.below(2) == 0 { s += "import \"x.y/z/q\"\nfunc u() { q.F1(); q1.F2() }\n"; }
     for _ in 0..r.below(4) { let (i, j) = (r.below(4), r.below(4)); s += &match r.below(4) { 3 => format!("func New{i}() *T{j} {{ t := New{j}(); t.M(); return &T{j}{{}} }}\n"), 0 => format!("func F{i}() {{ F{j}() }}\n"), 1 => format!("type T{i} struct{{}}\nfunc (t T{j}) M() {{}}\n"), _ => format!("func g{i}(t T{j}) {{ t.M() }}\n") }; }
     s
 }
@@ -97,7 +134,7 @@ fn run(seed: u64, mode: Mode) {
         let mut log = vec![];
         for _ in 0..1 + r.below(3) {
             let k = r.below(6);
-            let (p, body) = match r.below(5) { 0 | 1 => (format!("m{k}.ts"), ts(&mut r)), 2 => (format!("src/r{}.rs", k % 4), rs(&mut r)), 3 => (format!("q/f{k}.go"), go(&mut r)), _ => (format!("f{k}.go"), go(&mut r)) };
+            let (p, body) = match r.below(9) { 5 => (format!("g{}.d.ts", k % 2), dts(&mut r)), 6 => (format!("pk/p{}.py", k % 4), py(&mut r)), 7 => (if k < 3 { "pk/__init__.py".into() } else { format!("p{k}.py") }, py(&mut r)), 0 | 1 | 8 => (format!("m{k}.ts"), ts(&mut r)), 2 => (format!("src/r{}.rs", k % 4), rs(&mut r)), 3 => (format!("q/f{k}.go"), { let name = ["q", "q1"][k % 2]; go(&mut r, name) }), _ => (format!("f{k}.go"), go(&mut r, "p")) };
             let f = root.join(&p);
             // Mostly change a single name in place, as people do.
             if f.exists() && r.below(3) > 0 {
@@ -176,7 +213,7 @@ fn views_match_a_rebuild() {
         let d = tempfile::tempdir().unwrap();
         let root = &d.path().canonicalize().unwrap();
         write(root, &[("go.mod", "module x.y/z\n"), ("src/lib.rs", "mod r0;\nmod r1;\nmod r2;\nmod r3;\n")]);
-        for k in 0..5 { let (a, b, c) = (ts(&mut r), rs(&mut r), go(&mut r)); write(root, &[(&format!("m{k}.ts"), &a), (&format!("src/r{k}.rs"), &b), (&format!("q/f{k}.go"), &c)]); }
+        for k in 0..5 { let (a, b, c) = (ts(&mut r), rs(&mut r), go(&mut r, "p")); write(root, &[(&format!("m{k}.ts"), &a), (&format!("src/r{k}.rs"), &b), (&format!("q/f{k}.go"), &c)]); }
         let mut m = aperture_lib::modules();
         m.views = vec![std::sync::Arc::new(Fake)];
         let a = aperture_lib::Aperture::with(root, Default::default(), m, aperture_lib::memory_stores(root)).unwrap();
@@ -187,7 +224,7 @@ fn views_match_a_rebuild() {
             let mut log = vec![];
             for _ in 0..r.below(3) {
                 let k = r.below(5);
-                let (p, body) = match r.below(3) { 0 => (format!("m{k}.ts"), ts(&mut r)), 1 => (format!("src/r{k}.rs"), rs(&mut r)), _ => (format!("q/f{k}.go"), go(&mut r)) };
+                let (p, body) = match r.below(3) { 0 => (format!("m{k}.ts"), ts(&mut r)), 1 => (format!("src/r{k}.rs"), rs(&mut r)), _ => (format!("q/f{k}.go"), go(&mut r, "p")) };
                 let old = std::fs::read_to_string(root.join(&p)).unwrap_or_default();
                 match r.below(6) {
                     0 => { let _ = std::fs::remove_file(root.join(&p)); log.push(format!("delete {p}")); }
@@ -376,4 +413,16 @@ fn superseded_facts_are_dropped() {
     a.rebuild().unwrap();
     assert!(f.get_many(&[old]).unwrap()[0].is_none());
     assert_eq!(a.rebuild().unwrap().parsed, 0, "what this one read is still there");
+}
+
+/// A line that is left out so that the others are understood is still an error.
+#[test]
+fn a_broken_first_line_is_told() {
+    let d = tempfile::tempdir().unwrap();
+    write(d.path(), &[("a.ts", "function half(a: {\nexport function whole() { return 1 }\n")]);
+    let a = open(d.path());
+    let all = a.stores().graph.nodes(&NodeQuery::default()).unwrap();
+    assert!(all.iter().any(|n| n.name == "whole"), "{all:#?}");
+    let f = all.iter().find(|n| n.path == "a.ts" && n.kind == NodeKind::File).unwrap();
+    assert!(f.attrs.contains("parse_errors"), "{}", f.attrs);
 }

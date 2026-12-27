@@ -102,6 +102,16 @@ pub struct RefFact {
 }
 pub const NONE: u32 = u32::MAX;
 
+/// In place of an imported name: the macros of a module, all known by their
+/// names alone. In place of a qualifier: what is named is a macro.
+pub const MACROS: &str = "!";
+/// A `HoldFact` of a file by this name holds what the file calls its package,
+/// where that can differ from the name of the folder. No name can be equal.
+pub const PACKAGE: &str = "package";
+/// What a file defines for all others although it is a module, as in TypeScript's
+/// `declare global`: a `HoldFact` of the file by this and the name.
+pub const FOR_ALL: &str = "global ";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ImportMechanism { Static, TypeOnly, Dynamic, ReExport, Require, Mod, Use, Include }

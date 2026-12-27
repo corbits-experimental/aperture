@@ -1,4 +1,4 @@
-# 59d46eb03c65c4d2
+# 526e62cb5a232472
 abstract_method	call	abstract_method/main.py:10:0	Square	abstract_method/main.py:6
 abstract_method	call	abstract_method/main.py:10:9	twice	abstract_method/main.py:5
 abstract_method	call	abstract_method/main.py:11:0	Circle	abstract_method/main.py:8
@@ -40,7 +40,7 @@ alias_type	use	alias_type/main.py:5:10	Mug	alias_type/main.py:1 alias_type/main.
 alias_type	use	alias_type/main.py:5:16	m	local=alias_type/main.py:5
 alias_type	use	alias_type/main.py:5:7	m	local=alias_type/main.py:5
 all_kinds	def	all_kinds/main.py:10:k	k	function
-all_kinds	def	all_kinds/main.py:11:L	L	variable
+all_kinds	def	all_kinds/main.py:11:L	L	type_alias
 all_kinds	def	all_kinds/main.py:1:A	A	variable
 all_kinds	def	all_kinds/main.py:2:b	b	variable
 all_kinds	def	all_kinds/main.py:3:c	c	variable
@@ -60,6 +60,7 @@ all_kinds	use	all_kinds/main.py:3:0	c	maybe=all_kinds/main.py:3
 all_kinds	use	all_kinds/main.py:3:3	d	maybe=all_kinds/main.py:3
 all_kinds	use	all_kinds/main.py:7:4	h	outside
 all_kinds	use	all_kinds/main.py:8:10	self	local=all_kinds/main.py:8
+all_kinds	use	all_kinds/main.py:8:22	j	maybe=all_kinds/main.py:8
 all_kinds	use	all_kinds/main.py:9:5	property	outside
 attribute_from_parameter	call	attribute_from_parameter/main.py:5:28	run	attribute_from_parameter/main.py:2
 attribute_from_parameter	call	attribute_from_parameter/main.py:6:0	Cup	attribute_from_parameter/main.py:3
@@ -76,10 +77,41 @@ attribute_from_parameter	use	attribute_from_parameter/main.py:4:17	self	local=at
 attribute_from_parameter	use	attribute_from_parameter/main.py:4:23	tool	local=attribute_from_parameter/main.py:4
 attribute_from_parameter	use	attribute_from_parameter/main.py:4:29	Tool	attribute_from_parameter/main.py:1
 attribute_from_parameter	use	attribute_from_parameter/main.py:4:36	self	local=attribute_from_parameter/main.py:4
+attribute_from_parameter	use	attribute_from_parameter/main.py:4:41	tool	maybe=attribute_from_parameter/main.py:4
 attribute_from_parameter	use	attribute_from_parameter/main.py:4:48	tool	local=attribute_from_parameter/main.py:4
 attribute_from_parameter	use	attribute_from_parameter/main.py:5:11	self	local=attribute_from_parameter/main.py:5
 attribute_from_parameter	use	attribute_from_parameter/main.py:5:18	self	local=attribute_from_parameter/main.py:5
 attribute_from_parameter	use	attribute_from_parameter/main.py:5:23	tool	attribute_from_parameter/main.py:4
+attribute_holds_function	call	attribute_holds_function/main.py:4:23	make	attribute_holds_function/main.py:1 maybe=attribute_holds_function/main.py:3
+attribute_holds_function	call	attribute_holds_function/main.py:5:0	Cup	attribute_holds_function/main.py:2
+attribute_holds_function	call	attribute_holds_function/main.py:5:6	go	attribute_holds_function/main.py:4
+attribute_holds_function	def	attribute_holds_function/main.py:1:greet	greet	function
+attribute_holds_function	def	attribute_holds_function/main.py:2:Cup	Cup	class
+attribute_holds_function	def	attribute_holds_function/main.py:3:__init__	__init__	function
+attribute_holds_function	def	attribute_holds_function/main.py:3:make	make	field
+attribute_holds_function	def	attribute_holds_function/main.py:4:go	go	function
+attribute_holds_function	use	attribute_holds_function/main.py:3:17	self	local=attribute_holds_function/main.py:3
+attribute_holds_function	use	attribute_holds_function/main.py:3:24	self	local=attribute_holds_function/main.py:3
+attribute_holds_function	use	attribute_holds_function/main.py:3:29	make	maybe=attribute_holds_function/main.py:3
+attribute_holds_function	use	attribute_holds_function/main.py:3:36	greet	attribute_holds_function/main.py:1
+attribute_holds_function	use	attribute_holds_function/main.py:4:11	self	local=attribute_holds_function/main.py:4
+attribute_holds_function	use	attribute_holds_function/main.py:4:18	self	local=attribute_holds_function/main.py:4
+attribute_holds_method	call	attribute_holds_method/main.py:4:23	run	attribute_holds_method/main.py:3 maybe=attribute_holds_method/main.py:2
+attribute_holds_method	call	attribute_holds_method/main.py:5:0	Cup	attribute_holds_method/main.py:1
+attribute_holds_method	call	attribute_holds_method/main.py:5:6	go	attribute_holds_method/main.py:4
+attribute_holds_method	def	attribute_holds_method/main.py:1:Cup	Cup	class
+attribute_holds_method	def	attribute_holds_method/main.py:2:__init__	__init__	function
+attribute_holds_method	def	attribute_holds_method/main.py:2:run	run	field
+attribute_holds_method	def	attribute_holds_method/main.py:3:open	open	function
+attribute_holds_method	def	attribute_holds_method/main.py:4:go	go	function
+attribute_holds_method	use	attribute_holds_method/main.py:2:17	self	local=attribute_holds_method/main.py:2
+attribute_holds_method	use	attribute_holds_method/main.py:2:24	self	local=attribute_holds_method/main.py:2
+attribute_holds_method	use	attribute_holds_method/main.py:2:29	run	maybe=attribute_holds_method/main.py:2
+attribute_holds_method	use	attribute_holds_method/main.py:2:35	self	local=attribute_holds_method/main.py:2
+attribute_holds_method	use	attribute_holds_method/main.py:2:40	open	attribute_holds_method/main.py:3
+attribute_holds_method	use	attribute_holds_method/main.py:3:13	self	local=attribute_holds_method/main.py:3
+attribute_holds_method	use	attribute_holds_method/main.py:4:11	self	local=attribute_holds_method/main.py:4
+attribute_holds_method	use	attribute_holds_method/main.py:4:18	self	local=attribute_holds_method/main.py:4
 attribute_like_a_function	call	attribute_like_a_function/main.py:4:0	Door	attribute_like_a_function/main.py:2
 attribute_like_a_function	def	attribute_like_a_function/main.py:1:shut	shut	function
 attribute_like_a_function	def	attribute_like_a_function/main.py:2:Door	Door	class
@@ -87,6 +119,7 @@ attribute_like_a_function	def	attribute_like_a_function/main.py:3:__init__	__ini
 attribute_like_a_function	def	attribute_like_a_function/main.py:3:shut	shut	field
 attribute_like_a_function	use	attribute_like_a_function/main.py:3:17	self	local=attribute_like_a_function/main.py:3
 attribute_like_a_function	use	attribute_like_a_function/main.py:3:24	self	local=attribute_like_a_function/main.py:3
+attribute_like_a_function	use	attribute_like_a_function/main.py:3:29	shut	maybe=attribute_like_a_function/main.py:3
 attribute_like_a_function	use	attribute_like_a_function/main.py:4:7	shut	attribute_like_a_function/main.py:3
 attribute_method	call	attribute_method/main.py:4:36	Tool	attribute_method/main.py:1
 attribute_method	call	attribute_method/main.py:5:28	run	attribute_method/main.py:2
@@ -101,6 +134,7 @@ attribute_method	def	attribute_method/main.py:5:go	go	function
 attribute_method	use	attribute_method/main.py:2:12	self	local=attribute_method/main.py:2
 attribute_method	use	attribute_method/main.py:4:17	self	local=attribute_method/main.py:4
 attribute_method	use	attribute_method/main.py:4:24	self	local=attribute_method/main.py:4
+attribute_method	use	attribute_method/main.py:4:29	tool	maybe=attribute_method/main.py:4
 attribute_method	use	attribute_method/main.py:5:11	self	local=attribute_method/main.py:5
 attribute_method	use	attribute_method/main.py:5:18	self	local=attribute_method/main.py:5
 attribute_method	use	attribute_method/main.py:5:23	tool	attribute_method/main.py:4
@@ -113,8 +147,10 @@ attribute_read_write	def	attribute_read_write/main.py:3:grow	grow	function
 attribute_read_write	def	attribute_read_write/main.py:4:c	c	variable
 attribute_read_write	use	attribute_read_write/main.py:2:17	self	local=attribute_read_write/main.py:2
 attribute_read_write	use	attribute_read_write/main.py:2:24	self	local=attribute_read_write/main.py:2
+attribute_read_write	use	attribute_read_write/main.py:2:29	size	maybe=attribute_read_write/main.py:2
 attribute_read_write	use	attribute_read_write/main.py:3:13	self	local=attribute_read_write/main.py:3
 attribute_read_write	use	attribute_read_write/main.py:3:20	self	local=attribute_read_write/main.py:3
+attribute_read_write	use	attribute_read_write/main.py:3:25	size	maybe=attribute_read_write/main.py:2
 attribute_read_write	use	attribute_read_write/main.py:3:32	self	local=attribute_read_write/main.py:3
 attribute_read_write	use	attribute_read_write/main.py:3:37	size	attribute_read_write/main.py:2
 attribute_read_write	use	attribute_read_write/main.py:4:0	c	maybe=attribute_read_write/main.py:4
@@ -344,6 +380,18 @@ diamond	use	diamond/main.py:4:12	Base	diamond/main.py:1
 diamond	use	diamond/main.py:5:13	self	local=diamond/main.py:5
 diamond	use	diamond/main.py:6:10	Left	diamond/main.py:3
 diamond	use	diamond/main.py:6:16	Right	diamond/main.py:4
+dict_index_number	call	dict_index_number/main.py:3:32	open	dict_index_number/main.py:2
+dict_index_number	call	dict_index_number/main.py:4:0	go	dict_index_number/main.py:3
+dict_index_number	call	dict_index_number/main.py:4:7	Cup	dict_index_number/main.py:1
+dict_index_number	def	dict_index_number/main.py:1:Cup	Cup	class
+dict_index_number	def	dict_index_number/main.py:2:open	open	function
+dict_index_number	def	dict_index_number/main.py:3:go	go	function
+dict_index_number	use	dict_index_number/main.py:2:13	self	local=dict_index_number/main.py:2
+dict_index_number	use	dict_index_number/main.py:3:10	dict	outside
+dict_index_number	use	dict_index_number/main.py:3:15	int	outside
+dict_index_number	use	dict_index_number/main.py:3:20	Cup	dict_index_number/main.py:1
+dict_index_number	use	dict_index_number/main.py:3:27	d	local=dict_index_number/main.py:3
+dict_index_number	use	dict_index_number/main.py:3:7	d	local=dict_index_number/main.py:3
 dictionary_functions	def	dictionary_functions/main.py:1:one	one	function
 dictionary_functions	def	dictionary_functions/main.py:2:table	table	variable
 dictionary_functions	use	dictionary_functions/main.py:2:0	table	maybe=dictionary_functions/main.py:2
@@ -473,6 +521,7 @@ generic_class	use	generic_class/main.py:6:17	self	local=generic_class/main.py:6
 generic_class	use	generic_class/main.py:6:23	item	local=generic_class/main.py:6
 generic_class	use	generic_class/main.py:6:29	T	generic_class/main.py:2
 generic_class	use	generic_class/main.py:6:33	self	local=generic_class/main.py:6
+generic_class	use	generic_class/main.py:6:38	item	maybe=generic_class/main.py:6
 generic_class	use	generic_class/main.py:6:45	item	local=generic_class/main.py:6
 generic_class	use	generic_class/main.py:7:12	self	local=generic_class/main.py:7
 generic_class	use	generic_class/main.py:7:21	T	generic_class/main.py:2
@@ -533,6 +582,7 @@ import_dynamic	call	import_dynamic/main.py:3:2	greet	import_dynamic/a.py:1
 import_dynamic	def	import_dynamic/a.py:1:greet	greet	function
 import_dynamic	def	import_dynamic/main.py:2:a	a	variable
 import_dynamic	import	import_dynamic/main.py:1	-	outside
+import_dynamic	import	import_dynamic/main.py:2	-	import_dynamic/a.py
 import_dynamic	use	import_dynamic/main.py:2:0	a	maybe=import_dynamic/a.py:1 maybe=import_dynamic/main.py:2
 import_dynamic	use	import_dynamic/main.py:2:4	importlib	outside
 import_dynamic	use	import_dynamic/main.py:3:0	a	import_dynamic/a.py:1 import_dynamic/main.py:2
@@ -749,6 +799,11 @@ module_like_standard	use	module_like_standard/json.py:1:10	x	local=module_like_s
 module_like_standard	use	module_like_standard/json.py:1:21	x	local=module_like_standard/json.py:1
 module_like_standard	use	module_like_standard/main.py:2:38	dumps	module_like_standard/json.py:1
 module_like_standard	use	module_like_standard/main.py:3:0	json	outside
+module_named_in_docstring	call	module_named_in_docstring/main.py:2:4	greet	module_named_in_docstring/kit/run.py:1
+module_named_in_docstring	def	module_named_in_docstring/kit/run.py:1:greet	greet	function
+module_named_in_docstring	import	module_named_in_docstring/main.py:1	-	module_named_in_docstring/kit/__init__.py module_named_in_docstring/kit/run.py
+module_named_in_docstring	use	module_named_in_docstring/main.py:1:42	run	maybe=module_named_in_docstring/kit/run.py:1
+module_named_in_docstring	use	module_named_in_docstring/main.py:2:0	run	module_named_in_docstring/kit/run.py:1
 monkeypatched	call	monkeypatched/main.py:4:0	Cup	monkeypatched/main.py:1
 monkeypatched	call	monkeypatched/main.py:4:6	open	monkeypatched/main.py:2
 monkeypatched	def	monkeypatched/main.py:1:Cup	Cup	class
@@ -1074,6 +1129,7 @@ slots	def	slots/main.py:3:size	size	field
 slots	use	slots/main.py:2:4	__slots__	outside
 slots	use	slots/main.py:3:17	self	local=slots/main.py:3
 slots	use	slots/main.py:3:24	self	local=slots/main.py:3
+slots	use	slots/main.py:3:29	size	maybe=slots/main.py:3
 slots	use	slots/main.py:4:6	size	slots/main.py:3
 star_import	call	star_import/main.py:2:0	greet	star_import/a.py:1
 star_import	def	star_import/a.py:1:greet	greet	function
@@ -1133,3 +1189,16 @@ walrus	def	walrus/main.py:1:n	n	function
 walrus	def	walrus/main.py:2:go	go	function
 walrus	use	walrus/main.py:3:28	n	local=walrus/main.py:3
 walrus	use	walrus/main.py:3:8	n	local=walrus/main.py:3
+with_generator	call	with_generator/main.py:6:10	Cup	with_generator/main.py:2
+with_generator	call	with_generator/main.py:7:19	open	with_generator/main.py:3
+with_generator	call	with_generator/main.py:7:5	cup	with_generator/main.py:5
+with_generator	def	with_generator/main.py:2:Cup	Cup	class
+with_generator	def	with_generator/main.py:3:open	open	function
+with_generator	def	with_generator/main.py:5:cup	cup	function
+with_generator	def	with_generator/main.py:7:c	c	variable
+with_generator	import	with_generator/main.py:1	-	outside
+with_generator	use	with_generator/main.py:1:23	contextmanager	outside
+with_generator	use	with_generator/main.py:3:13	self	local=with_generator/main.py:3
+with_generator	use	with_generator/main.py:4:1	contextmanager	outside
+with_generator	use	with_generator/main.py:7:14	c	maybe=with_generator/main.py:7
+with_generator	use	with_generator/main.py:7:17	c	with_generator/main.py:7

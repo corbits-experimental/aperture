@@ -11,7 +11,7 @@ pub struct Go;
 struct GoRules;
 impl LanguageModule for Go {
     fn id(&self) -> &'static str { "go" }
-    fn version(&self) -> u32 { 7 }
+    fn version(&self) -> u32 { 8 }
     fn extension(&self, name: &str) -> Option<&'static str> { (name == "go").then_some("go") }
     fn matches(&self, path: &str) -> bool { path.ends_with(".go") }
     fn config_files(&self) -> &[&'static str] { &["go.mod"] }
@@ -68,6 +68,7 @@ static VOCAB: Vocabulary = Vocabulary {
     implicit: &["String", "Error", "Unwrap", "Is", "As", "ServeHTTP", "MarshalJSON", "UnmarshalJSON", "MarshalText", "UnmarshalText", "MarshalYAML", "UnmarshalYAML", "Read", "Write", "Close", "Seek", "ReadFrom", "WriteTo", "ReadAt", "WriteAt", "Len", "Less", "Swap", "Push", "Pop", "Scan", "Value", "Format", "GoString", "RoundTrip", "Lock", "Unlock", "Deadline", "Done", "Err"],
     inert: &[],
 };
+fn children_have(n: Node, kind: &str) -> bool { (0..n.child_count()).filter_map(|i| n.child(i)).any(|c| c.kind() == kind) }
 fn upper(n: Node, src: &str) -> bool { kit::text(n, src).starts_with(char::is_uppercase) }
 
 impl Rules for GoRules {
@@ -75,7 +76,7 @@ impl Rules for GoRules {
     fn types(&self) -> kit::Types {
         kit::Types {
             dialect: kit::Dialect::Go,
-            holds: &[("short_var_declaration", "left", "", "right"), ("var_spec", "name", "type", "value"), ("const_spec", "name", "type", "value"), ("parameter_declaration", "name", "type", ""), ("field_declaration", "name", "type", ""), ("assignment_statement", "left", "", "right")],
+            holds: &[("short_var_declaration", "left", "", "right"), ("var_spec", "name", "type", "value"), ("const_spec", "name", "type", "value"), ("parameter_declaration", "name", "type", ""), ("field_declaration", "name", "type", ""), ("assignment_statement", "left", "", "right"), ("receive_statement", "left", "", "right")],
             each: &[("range_clause", "left", "right")],
             makes: &[("composite_literal", "type"), ("type_assertion_expression", "type"), ("type_conversion_expression", "type")], members: &[("selector_expression", "operand", "field")], calls: &[("call_expression", "function", "arguments")],
             elements: &[("index_expression", "operand")], choices: &[("slice_expression", "operand")], aliases: &[("type_spec", "type"), ("type_alias", "type")], generics: &["type_parameter_list"], literals: &["func_literal"],
@@ -106,7 +107,7 @@ impl Rules for GoRules {
                 push(kind, x, None, decl(n), None, t.filter(|_| kind != SymbolKind::TypeAlias))
             },
             "type_alias" => if let Some(x) = f("name") { push(SymbolKind::TypeAlias, x, None, decl(n), None, None) },
-            "field_declaration" if parent == Some(SymbolKind::Struct) => {
+            "field_declaration" if parent == Some(SymbolKind::Struct) || matches!(parent, Some(SymbolKind::Variable | SymbolKind::Constant)) && ancestor(at, n, VOCAB.functions).is_none() => {
                 for x in children(n).filter(|c| c.kind() == "field_identifier") { push(SymbolKind::Field, x, None, n, None, None) }
                 // An embedded type is a field of the same name.
                 if let Some(x) = f("type").filter(|_| f("name").is_none()).and_then(type_name) { push(SymbolKind::Field, x, None, n, None, None) }
@@ -126,6 +127,7 @@ impl Rules for GoRules {
         let mut last = s.rsplit('/').next().unwrap_or(&s);
         if last.starts_with('v') && last[1..].parse::<u32>().is_ok() { last = s.rsplit('/').nth(1).unwrap_or(last); }
         let alias = n.child_by_field_name("name").map(|x| kit::text(x, src).to_string()).unwrap_or_else(|| last.trim_start_matches("go-").to_string());
+        // What the package calls itself can differ: see `PACKAGE`.
         let names = match alias.as_str() { "_" => vec![], "." => vec![ImportedName { name: "*".into(), alias: String::new() }], _ => vec![ImportedName { name: "*".into(), alias }] };
         out.push(ImportFact { specifier: s, mechanism: ImportMechanism::Static, names, span: span(n), in_def: None, exported: false, public: false, hidden: false });
     }
@@ -138,7 +140,7 @@ impl Rules for GoRules {
                 v.extend(children(n).filter(|c| c.kind() == "identifier"));
                 ancestor(at, n, VOCAB.functions).map(span)
             }
-            "short_var_declaration" | "range_clause" => { if let Some(l) = n.child_by_field_name("left") { leaves(l, &["identifier"], &mut v); } block().map(after) }
+            "short_var_declaration" | "range_clause" | "receive_statement" => { if let Some(l) = n.child_by_field_name("left") { leaves(l, &["identifier"], &mut v); } block().map(after) }
             "var_spec" | "const_spec" if ancestor(at, n, VOCAB.functions).is_some() => { v.extend(children(n).filter(|c| c.kind() == "identifier")); block().map(after) }
             "type_case" | "default_case" => { if let Some(l) = at.parent(n).filter(|p| p.kind() == "type_switch_statement").and_then(|p| p.child_by_field_name("alias")) { leaves(l, &["identifier"], &mut v); } Some(span(n)) }
             "type_parameter_declaration" => { v.extend(children(n).filter(|c| c.kind() == "identifier")); at.parent(n).and_then(|p| at.parent(p)).map(span) }
@@ -160,6 +162,8 @@ impl Rules for GoRules {
         // The grammar takes `New[string](3)` for a conversion, too.
         let converts = |x: Node| at.parent(x).is_some_and(|g| g.kind() == "generic_type" && g.child_by_field_name("type") == Some(x) && at.parent(g).is_some_and(|c| c.kind() == "type_conversion_expression" && c.child_by_field_name("type") == Some(g)));
         match (n.kind(), p.kind()) {
+            // `size := size()`: the first one is new.
+            ("identifier", "expression_list") if at.parent(p).is_some_and(|d| matches!(d.kind(), "short_var_declaration" | "range_clause" | "receive_statement") && d.child_by_field_name("left") == Some(p) && children_have(d, ":=")) => None,
             ("package_identifier", _) | (_, "package_clause") => None,
             // `Store{db: x}` names a field, `map[string]int{key: 1}` a value.
             ("identifier", "literal_element") if at.parent(p).is_some_and(|k| k.kind() == "keyed_element" && k.named_child(0) == Some(p)) => {
@@ -247,6 +251,7 @@ fn package_files(p: &dyn ProjectView, dir: &str) -> Vec<String> {
     all[from..].iter().take_while(|x| x.starts_with(&pre)).filter(|x| x.ends_with(".go") && !x[pre.len()..].contains('/')).cloned().collect()
 }
 impl ImportResolver for GoResolver {
+    fn order(&self) -> Ancestors { Ancestors::Near }
     fn resolve(&self, from: &str, i: &ImportFact, p: &dyn ProjectView) -> Vec<ImportTarget> {
         let package = |d: &str| -> Vec<_> { package_files(p, d).into_iter().filter(|f| !f.ends_with("_test.go")).map(ImportTarget::File).collect() };
         // A vendored copy wins over anything else, nearest first.

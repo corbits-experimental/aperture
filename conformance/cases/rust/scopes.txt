@@ -26,7 +26,12 @@ pub fn go() { run(); }
 @ inline_module_in_function modules.block
 === src/lib.rs
 pub mod kind { pub struct A; }
-pub fn go() -> kind::A { mod kind { pub struct A; } use kind::A; let _ = A; crate::kind::A }
+pub fn go() -> kind::A {
+    mod kind { pub struct A; }
+    use kind::A;
+    let _ = A;
+    crate::kind::A
+}
 @ inline_module_implements modules.external
 === src/lib.rs
 mod imp { pub use std::cell::Cell; impl super::Cup { pub fn get(&self) {} } }

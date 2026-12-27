@@ -143,3 +143,9 @@ export function greet() {}
 
   greet
     ();
+@ global_block names.global
+=== a.ts
+declare global { function shout(): void }
+export {};
+=== main.ts
+shout();

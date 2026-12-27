@@ -1,8 +1,6 @@
 comment_changed	asked	comment_changed/a.ts:one	one	missing
 comment_changed	touched	comment_changed/a.ts:one	one	missing
-file_deleted_and_back	asked	file_deleted_and_back/a.ts:one	one	wrong
 file_renamed_and_replaced	file	file_renamed_and_replaced/a.ts	-	missing
-function_deleted_and_back	asked	function_deleted_and_back/a.ts:one	one	wrong
 merge_resolved	asked	merge_resolved/a.ts:one	one	missing
 merge_resolved	touched	merge_resolved/a.ts:one	one	missing
 spacing_changed	asked	spacing_changed/a.ts:one	one	missing

@@ -132,3 +132,18 @@ class Query:
     def where(self) -> Self: return self
     def run(self) -> None: pass
 Query().where().run()
+@ with_generator types.iteration
+=== main.py
+from contextlib import contextmanager
+class Cup:
+    def open(self): pass
+@contextmanager
+def cup():
+    yield Cup()
+with cup() as c: c.open()
+@ dict_index_number types.collections
+=== main.py
+class Cup:
+    def open(self): pass
+def go(d: dict[int, Cup]): d[0].open()
+go({0: Cup()})

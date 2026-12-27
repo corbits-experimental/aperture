@@ -180,3 +180,14 @@ go 1.24
 === lib/deep/a.go
 package deep
 func Greet() {}
+@ package_name_two_files modules.package_name
+=== kit/a.go
+package tools
+func Greet() {}
+=== kit/b.go
+package tools
+func Leave() {}
+=== a.go
+package a
+import "pool/CASE/kit"
+func use() { tools.Greet(); tools.Leave() }

@@ -2,6 +2,9 @@
 # `crates/module-api/src/lib.rs`.
 List .[] .[*] = 0
 map .[] .[*] = 1
+map,chan,Seq,Seq2 .keys = List<0>
+chan .[] = 0
+Seq2 .[] = 1
 Pointer .Load .Swap = 0
 # Names that so many things have that they tell nothing.
 - .Add .After .As .Before .Bytes .Cleanup .Close .CompareAndSwap .Deadline .Del .Do .Done .Elem .Equal .Err .Error .Errorf .Fatal

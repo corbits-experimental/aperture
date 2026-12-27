@@ -24,10 +24,12 @@ Map,ReadonlyMap .keys = List<0>
 Map,ReadonlyMap .entries = List<(0,1)>
 Map,ReadonlyMap .forEach (fn(1,0))
 Set,ReadonlySet .values = List<0>
-Record .[*] = 1
+Record .[*] .* = 1
 Record .values = List<1>
 Record .entries = List<(?,1)>
 Arr .all = List<At<0,?>>
+FC,FunctionComponent,VFC .() (0)
+forwardRef() = FC<1>
 Arr .race = 0
 useRef() = MutableRefObject<0>
 createRef() = RefObject<0>

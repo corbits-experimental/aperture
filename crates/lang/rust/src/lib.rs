@@ -13,7 +13,7 @@ struct RustRules;
 
 impl LanguageModule for Rust {
     fn id(&self) -> &'static str { "rust" }
-    fn version(&self) -> u32 { 10 }
+    fn version(&self) -> u32 { 11 }
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "rust" | "rs").then_some("rs") }
     /// `mod tests` beside the code it tests.
     fn is_test(&self, n: &aperture_model::Node<'_>) -> bool { n.qname().split('.').rev().skip(1).any(|p| matches!(p, "tests" | "test")) || n.sub() == "module" && matches!(n.name(), "tests" | "test") }
@@ -65,6 +65,40 @@ static VOCAB: Vocabulary = Vocabulary {
     inert: &[],
 };
 
+fn unraw(name: &str) -> &str { name.strip_prefix("r#").unwrap_or(name) }
+/// The attributes before a definition, last one first.
+fn attributes<'t>(n: Node<'t>) -> impl Iterator<Item = Node<'t>> {
+    std::iter::successors(n.prev_named_sibling(), |x| x.prev_named_sibling()).take_while(|x| x.kind() == "attribute_item" || x.kind().ends_with("comment")).filter(|x| x.kind() == "attribute_item")
+}
+/// Is this a new name that `let`, `if let` or `for` makes? What it hides is
+/// still there until then, but not meant.
+fn binds<'t>(at: Path<'_, 't>, n: Node<'t>, src: &str) -> bool {
+    if kit::text(n, src).starts_with(char::is_uppercase) { return false; }
+    let mut x = n;
+    while let Some(p) = at.parent(x) {
+        match p.kind() {
+            "let_declaration" | "let_condition" | "for_expression" => return p.child_by_field_name("pattern") == Some(x),
+            "field_pattern" => {}
+            k if k.ends_with("_pattern") && p.child_by_field_name("type") != Some(x) => {}
+            _ => return false,
+        }
+        x = p;
+    }
+    false
+}
+/// What stands before `.name` among tokens, `a.b`, or `?`.
+fn before_dot(n: Node, src: &str) -> String {
+    let mut v = vec![];
+    let mut x = n.prev_sibling();
+    while let Some(dot) = x.filter(|s| kit::text(*s, src) == ".") {
+        let Some(name) = dot.prev_sibling().filter(|s| matches!(s.kind(), "identifier" | "self")) else { return "?".into() };
+        v.push(kit::text(name, src));
+        x = name.prev_sibling();
+    }
+    if v.is_empty() || x.is_some_and(|s| matches!(kit::text(s, src), "::" | "?")) { return "?".into(); }
+    v.reverse();
+    v.join(".")
+}
 fn is_pub(n: Node) -> bool { children(n).any(|c| c.kind() == "visibility_modifier") }
 /// `pub`, and not only `pub(crate)` or the like.
 fn wide(n: Node) -> bool { children(n).any(|c| c.kind() == "visibility_modifier" && c.child_count() == 1) }
@@ -107,8 +141,9 @@ impl Rules for RustRules {
                 ("tuple_pattern", Row), ("tuple_struct_pattern", Of("type")), ("struct_pattern", Of("type"))],
             hands_on: &["Some", "Ok", "Arc::new", "Rc::new", "Box::new", "Mutex::new", "RwLock::new", "RefCell::new", "Cell::new", "Arc::clone", "Rc::clone", "Cow::Borrowed", "Cow::Owned", "std::mem::take", "mem::take"],
             makes: &[("struct_expression", "name"), ("type_cast_expression", "type")], members: &[("field_expression", "value", "field"), ("scoped_identifier", "path", "name")], calls: &[("call_expression", "function", "arguments")],
-            elements: &[("index_expression", "0")], lists: &["array_expression"], settles: &["await_expression", "try_expression"],
-            choices: &[("if_expression", "consequence"), ("block", ""), ("unsafe_block", ""), ("else_clause", "")], aliases: &[("type_item", "type"), ("associated_type", ""), ("impl_item", "type")],
+            elements: &[("index_expression", "0")], operators: &[("+", "add"), ("-", "sub"), ("*", "mul"), ("/", "div"), ("%", "rem"), ("&", "bitand"), ("|", "bitor"), ("^", "bitxor"), ("<<", "shl"), (">>", "shr")],
+            values: &[("string_literal", "str"), ("raw_string_literal", "str"), ("char_literal", "char"), ("boolean_literal", "bool"), ("integer_literal", ""), ("float_literal", "")], lists: &["array_expression"], settles: &["await_expression", "try_expression"],
+            choices: &[("binary_expression", ""), ("match_expression", "body"), ("match_block", "*"), ("match_arm", "value"), ("if_expression", "consequence"), ("block", ""), ("unsafe_block", ""), ("else_clause", "")], aliases: &[("type_item", "type"), ("associated_type", ""), ("impl_item", "type")],
             rows: &["ordered_field_declaration_list"], generics: &["type_parameters", "where_clause"], literals: &["closure_expression"],
             functions: &["function_item", "closure_expression", "function_signature_item"], result: "return_type", returns: "return_expression", same: &["parenthesized_expression", "reference_expression", "unary_expression", "mut_pattern"],
             gives: &["default"], this: &["self"], ..Default::default()
@@ -141,7 +176,7 @@ impl Rules for RustRules {
         match d.kind {
             SymbolKind::EnumMember | SymbolKind::Impl => true,
             // It then belongs to the crate, wherever it is written.
-            SymbolKind::Macro => { let mut a = d.outer.prev_named_sibling(); while let Some(x) = a.filter(|x| x.kind() == "attribute_item" || x.kind().ends_with("comment")) { if kit::text(x, src).contains("macro_export") { return true; } a = x.prev_named_sibling(); } false }
+            SymbolKind::Macro => { attributes(d.outer).any(|a| kit::text(a, src).contains("macro_export")) }
             // What a trait has is as public as the trait.
             _ => wide(d.outer) || within.is_some_and(|w| w.kind == SymbolKind::Trait || w.kind == SymbolKind::Impl && implements(d.outer) || w.kind == SymbolKind::EnumMember),
         }
@@ -149,13 +184,16 @@ impl Rules for RustRules {
     fn imports(&self, n: Node, src: &str, out: &mut Vec<ImportFact>) {
         match n.kind() {
             "mod_item" if n.child_by_field_name("body").is_none() => if let Some(name) = n.child_by_field_name("name") {
-                let t = kit::text(name, src).to_string();
+                let t = unraw(kit::text(name, src)).to_string();
                 // `#[path = "x.rs"] mod y;`
                 let path = n.prev_named_sibling().filter(|p| p.kind() == "attribute_item").and_then(|p| {
                     let a = kit::text(p, src);
                     a.contains("path").then(|| a.split('"').nth(1).map(String::from)).flatten()
                 });
-                out.push(ImportFact { specifier: path.unwrap_or_else(|| t.clone()), mechanism: ImportMechanism::Mod, names: vec![ImportedName { name: "*".into(), alias: t }], span: span(n), in_def: None, exported: true, public: wide(n), hidden: !is_pub(n) });
+                let mut names = vec![ImportedName { name: "*".into(), alias: t.clone() }];
+                // Its macros are known from here on, by their names alone.
+                if attributes(n).any(|a| kit::text(a, src).contains("macro_use")) { names.push(ImportedName { name: MACROS.into(), alias: MACROS.into() }); }
+                out.push(ImportFact { specifier: path.unwrap_or(t), mechanism: ImportMechanism::Mod, names, span: span(n), in_def: None, exported: true, public: wide(n), hidden: !is_pub(n) });
             },
             "use_declaration" => {
                 let mut leaves = Vec::new();
@@ -226,12 +264,26 @@ impl Rules for RustRules {
             }
             RefKind::Type
         };
-        let path = |x: Node| x.child_by_field_name("path").map(|q| squash(kit::text(q, src)).split('<').next().unwrap_or("").trim_end_matches(':').to_string()).filter(|q| !q.is_empty());
+        let path = |x: Node| x.child_by_field_name("path").map(|q| {
+            let q = squash(kit::text(q, src)).replace("r#", "");
+            // `<Cup as Show>::show`: what the trait has.
+            let q = q.strip_prefix('<').map_or(q.as_str(), |r| { let r = r.trim_end_matches('>'); r.split_once(" as ").map_or(r, |x| x.1) });
+            q.split('<').next().unwrap_or("").trim_end_matches(':').to_string()
+        }).filter(|q| !q.is_empty());
+        // A field of what is written out or taken apart here.
+        let field = |f: Node<'t>| {
+            let mut around = at.parent(f)?;
+            if around.kind() == "field_initializer_list" { around = at.parent(around)?; }
+            let of = around.child_by_field_name("name").or_else(|| around.child_by_field_name("type"))?;
+            Some(Ref { kind: RefKind::Read, qualifier: Some(format!(": {}", kit::text(of, src).replace("::<", "<"))) })
+        };
         match n.kind() {
+            "shorthand_field_identifier" => field(p),
+            "field_identifier" if matches!(p.kind(), "field_initializer" | "field_pattern") => field(p),
             "field_identifier" => {
                 if p.kind() != "field_expression" { return None; }
                 let v = kit::text(p.child_by_field_name("value")?, src);
-                let q = if v.len() <= 80 && v.chars().all(|c| c.is_alphanumeric() || "_.".contains(c)) { v.to_string() } else { "?".into() };
+                let q = if v.len() <= 80 && !v.starts_with(|c: char| c.is_ascii_digit()) && v.chars().all(|c| c.is_alphanumeric() || "_.".contains(c)) { v.to_string() } else { "?".into() };
                 Some(Ref { kind: if callee(p) { RefKind::Call } else { RefKind::Read }, qualifier: Some(q) })
             }
             "type_identifier" => {
@@ -244,21 +296,41 @@ impl Rules for RustRules {
                         Some(Ref { kind: if callee(p) { RefKind::Call } else { RefKind::Read }, qualifier: path(p) })
                     } else { Some(Ref { kind: RefKind::Read, qualifier: None }) }
                 }
-                "macro_invocation" => Some(Ref { kind: RefKind::Call, qualifier: None }),
-                "attribute" | "meta_item" | "lifetime" => None,
+                "macro_invocation" => Some(Ref { kind: RefKind::Call, qualifier: Some(MACROS.into()) }),
+                "attribute" | "meta_item" | "lifetime" | "label" => None,
                 // Inside macro arguments the grammar sees only tokens.
                 "token_tree" => {
                     let next = n.next_sibling().map(|s| s.kind() == "token_tree" && kit::text(s, src).starts_with('('));
                     let prev = n.prev_sibling().map(|s| kit::text(s, src));
-                    if prev == Some(".") { return (next == Some(true)).then(|| Ref { kind: RefKind::Call, qualifier: Some("?".into()) }); }
+                    let after = n.next_sibling().map_or("", |s| kit::text(s, src));
+                    if prev == Some(".") { return (after != "::").then(|| Ref { kind: if next == Some(true) { RefKind::Call } else { RefKind::Read }, qualifier: Some(before_dot(n, src)) }); }
+                    if prev != Some("::") && after == "!" { return Some(Ref { kind: RefKind::Call, qualifier: Some(MACROS.into()) }); }
                     let mut q = None;
                     if prev == Some("::") { q = n.prev_sibling().and_then(|s| s.prev_sibling()).map(|s| kit::text(s, src).to_string()); }
                     Some(Ref { kind: if next == Some(true) { RefKind::Call } else { RefKind::Read }, qualifier: q })
                 }
-                _ => Some(Ref { kind: if callee(n) { RefKind::Call } else { RefKind::Read }, qualifier: None }),
+                _ => (!binds(at, n, src)).then(|| Ref { kind: if callee(n) { RefKind::Call } else { RefKind::Read }, qualifier: None }),
             },
             _ => None,
         }
+    }
+    fn plain<'a>(&self, name: &'a str) -> &'a str { unraw(name) }
+    fn on_the_way<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref> {
+        let mut prefix = String::new();
+        let mut x = n;
+        while let Some(p) = at.parent(x) {
+            let before = match p.kind() {
+                "scoped_identifier" if p.child_by_field_name("name") == Some(x) => p.child_by_field_name("path"),
+                "scoped_use_list" if p.child_by_field_name("list") == Some(x) => p.child_by_field_name("path"),
+                "use_as_clause" if p.child_by_field_name("alias") == Some(x) => return None,
+                "scoped_identifier" | "scoped_use_list" | "use_as_clause" | "use_list" | "use_wildcard" => None,
+                "use_declaration" => return Some(Ref { kind: RefKind::Read, qualifier: (!prefix.is_empty()).then(|| prefix.replace("r#", "")) }),
+                _ => return None,
+            };
+            if let Some(b) = before { prefix = if prefix.is_empty() { kit::text(b, src).into() } else { format!("{}::{prefix}", kit::text(b, src)) }; }
+            x = p;
+        }
+        None
     }
     /// `let b: B = a.into()` runs `B::from`, and so does an `into` whose value
     /// a function gives back that says it gives a `B`.
@@ -326,7 +398,7 @@ fn inline_arguments(s: &str) -> Vec<(usize, &str)> {
 }
 
 fn use_tree(n: Node, prefix: String, src: &str, out: &mut Vec<(String, String, String)>) {
-    let t = |n: Node| kit::text(n, src).to_string();
+    let t = |n: Node| kit::text(n, src).replace("r#", "");
     let join = |a: &str, b: &str| if a.is_empty() { b.to_string() } else if b.is_empty() { a.to_string() } else { format!("{a}::{b}") };
     match n.kind() {
         "scoped_use_list" => {
@@ -470,13 +542,15 @@ impl ImportResolver for RustResolver {
         }
         true
     }
-    fn from_top(&self, specifier: &str, depth: u32) -> String {
+    fn separate_names(&self) -> bool { true }
+    fn from_top(&self, specifier: &str, inside: &[&str]) -> String {
+        if specifier.starts_with(BESIDE) { return specifier.into(); }
         let segs: Vec<&str> = specifier.split("::").collect();
         let up = segs.iter().take_while(|s| **s == "super").count();
-        if up == 0 { return specifier.into(); }
-        let cut = up.min(depth as usize);
-        let rest = segs[cut..].join("::");
-        if cut == up { if rest.is_empty() { "self".into() } else { format!("self::{rest}") } } else { rest }
+        if up == 0 && segs[0] != "self" { return specifier.into(); }
+        if up > inside.len() { return segs[inside.len()..].join("::"); }
+        let rest = &segs[up.max((segs[0] == "self") as usize)..];
+        std::iter::once("self").chain(inside[..inside.len() - up].iter().copied()).chain(rest.iter().copied()).collect::<Vec<_>>().join("::")
     }
     fn resolve(&self, from: &str, i: &ImportFact, p: &dyn ProjectView) -> Vec<ImportTarget> {
         if i.mechanism == ImportMechanism::Mod {

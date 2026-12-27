@@ -176,6 +176,16 @@ def declared(path, line, col, name):
                 if x.arg == n.value.id and isinstance(x.annotation, ast.Name): c = getattr(mods[path], x.annotation.id, None)
             v = getattr(c, name, None) if isinstance(c, type) else None
             if v is not None and home(v): yield home(v)
+def given(k, name):
+    """Where a class, or one above it, first gives `self.name` a value."""
+    for c in k.__mro__:
+        f = getattr(sys.modules.get(c.__module__), '__file__', None)
+        if not mine(f): continue
+        for n in ast.walk(trees[rel(f)]):
+            if not isinstance(n, ast.ClassDef) or n.name != c.__name__: continue
+            l = [x.lineno for x in ast.walk(n) if isinstance(x, ast.Attribute) and isinstance(x.ctx, ast.Store) and x.attr == name and isinstance(x.value, ast.Name) and x.value.id == 'self']
+            if l: return [f'{rel(f)}:{min(l)}']
+    return []
 for (how, path, line, col, name, call), vs in seen.items():
     a = set()
     own = is_local(path, line, col, name) if how == 'name' else None
@@ -212,6 +222,11 @@ for (how, path, line, col, name, call), vs in seen.items():
             a.update(either(mods[path], name))
         elif how == 'attr': a.update(declared(path, line, col, name))
         if h: a.add(h)
+    # So is an attribute that holds a function.
+    if how == 'attr' and call:
+        for v, *base in vs:
+            k = base[0] if isinstance(base[0], type) else type(base[0])
+            if not isinstance(base[0], types.ModuleType): a.update('maybe=' + x for x in given(k, name) if x not in a)
     if a: put('call' if call else 'use', f'{path}:{line}:{col}', name, *a)
 
 for path, t in trees.items():
@@ -219,6 +234,7 @@ for path, t in trees.items():
         for c in ast.iter_child_nodes(n):
             if isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 put('def', f'{path}:{c.lineno}:{c.name}', c.name, 'class' if isinstance(c, ast.ClassDef) else 'function'); go(c, 'class' if isinstance(c, ast.ClassDef) else 'function'); continue
+            if isinstance(c, ast.TypeAlias): put('def', f'{path}:{c.lineno}:{c.name.id}', c.name.id, 'type_alias'); continue
             if isinstance(c, ast.Name) and isinstance(c.ctx, ast.Store) and inside != 'function': put('def', f'{path}:{first_of(t, c, inside)}:{c.id}', c.id, 'field' if inside == 'class' else 'variable')
             if isinstance(c, ast.Attribute) and isinstance(c.ctx, ast.Store) and isinstance(c.value, ast.Name) and c.value.id == 'self': attrs.setdefault((id_of(t, c), c.attr), c.lineno)
             if isinstance(c, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)): continue
@@ -263,8 +279,13 @@ for path, t in trees.items():
         return min([x.lineno for x in ast.walk(t) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store) and x.id == c.id and (k is None and x.col_offset == c.col_offset or k and id_of(t, x) == k)] + [c.lineno])
     go(t, 'module')
     for (k, a), l in attrs.items(): put('def', f'{path}:{l}:{a}', a, 'field')
+    # What gives such a part a value names it, too.
+    for n in ast.walk(t):
+        if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Name) and n.value.id == 'self' and (id_of(t, n), n.attr) in attrs:
+            put('use', f'{path}:{n.end_lineno}:{n.end_col_offset - len(n.attr.encode())}', n.attr, f"maybe={path}:{attrs[id_of(t, n), n.attr]}")
     m = mods.get(path); pack = m.__package__ if m else ''
     for n in ast.walk(t):
+        if isinstance(n, ast.Call) and ast.unparse(n.func) == 'importlib.import_module' and isinstance(n.args[0], ast.Constant): f = getattr(sys.modules.get(n.args[0].value), '__file__', None); put('import', f'{path}:{n.lineno}', '-', rel(f) if mine(f) else 'outside')
         if isinstance(n, ast.Import):
             for a in n.names: f = getattr(sys.modules.get(a.name), '__file__', None); put('import', f'{path}:{n.lineno}', '-', rel(f) if mine(f) else 'outside')
         if isinstance(n, ast.ImportFrom):

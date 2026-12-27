@@ -202,3 +202,14 @@ def greet(): pass
 === test_a.py
 from CASE.a import greet
 def test_greet(): greet()
+@ module_named_in_docstring modules.package_init
+=== kit/__init__.py
+"""All of the kit.
+
+run is what does the work.
+"""
+=== kit/run.py
+def greet(): pass
+=== main.py
+from CASE.kit import run
+run.greet()

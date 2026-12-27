@@ -248,3 +248,17 @@ class Dog(Runner):
     def runs(self): pass
 def go(r: Runner): r.runs()
 go(Dog())
+@ attribute_holds_function members.field
+=== main.py
+def greet(): pass
+class Cup:
+    def __init__(self): self.make = greet
+    def go(self): self.make()
+Cup().go()
+@ attribute_holds_method members.field
+=== main.py
+class Cup:
+    def __init__(self): self.run = self.open
+    def open(self): pass
+    def go(self): self.run()
+Cup().go()

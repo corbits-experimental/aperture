@@ -46,6 +46,18 @@ struct ImportLine { specifier: Text, start: u32, end: u32, in_def: u32, names: u
 /// How many numbers a record is.
 const fn wide<T>() -> usize { size_of::<T>() / 4 }
 
+/// Is this `impl<T: Clone> Show for T`, so that anything has it?
+pub(crate) fn blanket(signature: &str, name: &str) -> bool {
+    signature.strip_prefix("impl<").and_then(|s| s.split_once('>')).is_some_and(|s| s.0.split(',').any(|p| p.split(':').next().unwrap_or("").trim() == name))
+}
+/// `<K, V>` of a type or a function, and what follows; in Python also
+/// `[T]` of `class Box(Generic[T])`.
+pub(crate) fn made_for<'a>(signature: &'a str, name: &str) -> Option<&'a str> {
+    let s = &signature[signature.find(name).filter(|_| !name.is_empty())? + name.len()..];
+    if s.starts_with(['<', '[']) { return Some(s); }
+    if !s.starts_with('(') || !signature.starts_with("class ") { return None; }
+    ["Generic[", "Protocol["].iter().find_map(|w| s.find(w).map(|i| &s[i + w.len() - 1..]))
+}
 /// A definition, as [`DefFact`] has it. Of the signatures only those are here
 /// that tell linking something: what a type is made for, as in `Store<T>`, and
 /// default exports.
@@ -101,10 +113,13 @@ impl Outline {
     fn write(f: &FileFacts) -> Vec<u32> {
         let (mut text, mut known) = (String::new(), FxHashMap::<&str, Text>::default());
         let mut put = |s| *known.entry(s).or_insert_with(|| { let at = text.len() as u32; text.push_str(s); Text { at, len: s.len() as u32 } });
-        let telling = |d: &DefFact| d.signature.starts_with("export default") || d.signature.split_once(d.name.as_str()).is_some_and(|x| x.1.starts_with(['<', '[']));
+        let telling = |d: &DefFact| d.kind == SymbolKind::Impl && blanket(&d.signature, &d.name) || d.signature.starts_with("export default") || made_for(&d.signature, &d.name).is_some();
+        // What `__all__` leaves out is not for those who take all there is.
+        let listed = |n: &str| f.offers.as_ref().map(|all| all.iter().any(|a| a == n));
+        let offered = |d: &DefFact| if d.parent.is_none() { listed(&d.name).unwrap_or(d.exported) } else { d.exported };
         let defs: Vec<Line> = f.defs.iter().map(|d| Line {
             name: put(&d.name), signature: put(if telling(d) { &d.signature } else { "" }), owner: d.owner.as_deref().map_or(NO_TEXT, &mut put),
-            name_start: d.name_span.start, name_end: d.name_span.end, parent: d.parent.unwrap_or(NONE), params_hash: d.params_hash, kind: d.kind as u32 | (!d.exported as u32) << 16,
+            name_start: d.name_span.start, name_end: d.name_span.end, parent: d.parent.unwrap_or(NONE), params_hash: d.params_hash, kind: d.kind as u32 | (!offered(d) as u32) << 16,
         }).collect();
         let mut by_name: Vec<u32> = (0..f.defs.len() as u32).collect();
         by_name.sort_by(|a, b| f.defs[*a as usize].name.cmp(&f.defs[*b as usize].name).then(a.cmp(b)));
@@ -115,7 +130,7 @@ impl Outline {
         let imports: Vec<ImportLine> = f.imports.iter().map(|i| {
             let at = names.len() as u32;
             names.extend(i.names.iter().map(|n| [put(&n.name), put(&n.alias)]));
-            ImportLine { specifier: put(&i.specifier), start: i.span.start, end: i.span.end, in_def: i.in_def.unwrap_or(NONE), names: at, count: i.names.len() as u32, mechanism: i.mechanism as u16, exported: i.exported as u16 | (i.public as u16) << 1 | (i.hidden as u16) << 2 }
+            ImportLine { specifier: put(&i.specifier), start: i.span.start, end: i.span.end, in_def: i.in_def.unwrap_or(NONE), names: at, count: i.names.len() as u32, mechanism: i.mechanism as u16, exported: i.exported as u16 | (i.public as u16) << 1 | ((i.hidden || i.names.iter().all(|n| listed(&n.alias) == Some(false)) && i.names.iter().all(|n| !n.alias.is_empty()) && !i.names.is_empty()) as u16) << 2 }
         }).collect();
         let mut says: Vec<u32> = f.names.iter().flat_map(|n| std::iter::once(said(n)).chain(words(n).filter(|w| w.len() < n.len()).map(said))).collect();
         says.sort_unstable();

@@ -341,6 +341,7 @@ impl<'a> Build<'a> {
 
         // From here on nodes are numbered through the file.
         if root.has_error() { self.missing(root); }
+        for r in aperture_module_api::left_out(tree) { self.not_read(Span { start: r.start as u32, end: r.end as u32 }); }
         let mut nodes: Vec<Node> = vec![];
         let mut next: Vec<Next> = vec![];
         let (mut firsts, mut rank) = (vec![], vec![]);
@@ -405,15 +406,18 @@ impl<'a> Build<'a> {
         FileFlow { bounds: self.bounds, rank, ruled, holds, functions: self.functions, nodes, next, arguments: self.arguments, calls: self.calls, touches: self.touches, gaps: self.gaps, outside: self.outside, sets, values: self.v, spans }
     }
     /// Words the parser had to make up, wherever they stand.
+    fn not_read(&mut self, span: Span) {
+        let function = self.functions.iter().enumerate().filter(|(_, f)| f.span.contains(&span)).min_by_key(|(_, f)| f.span.end - f.span.start).map_or(0, |f| f.0 as u32);
+        let g = Gap { why: Why::Syntax, span, function };
+        if !self.gaps.contains(&g) { self.gaps.push(g); }
+    }
     fn missing(&mut self, root: Syn) {
         let mut c = root.walk();
         loop {
             let n = c.node();
             if n.is_missing() {
                 let span = self.span(n);
-                let function = self.functions.iter().enumerate().filter(|(_, f)| f.span.contains(&span)).min_by_key(|(_, f)| f.span.end - f.span.start).map_or(0, |f| f.0 as u32);
-                let g = Gap { why: Why::Syntax, span, function };
-                if !self.gaps.contains(&g) { self.gaps.push(g); }
+                self.not_read(span);
             }
             if n.has_error() && c.goto_first_child() { continue; }
             while !c.goto_next_sibling() { if !c.goto_parent() { return; } }

@@ -35,10 +35,15 @@ def block(p, n):
         i -= 1; l = v[i]
         if l.strip() and len(l) - len(l.lstrip()) < deep and re.match(r'\s*(pub(\([^)]*\))? )?(unsafe )?(impl|trait|mod|fn)\b', l): return ' '.join(x.strip() for x in v[i:i + 4])
     return ''
+def declares(x, g):
+    """Rust: `mod a;` stands for the file that it leads to."""
+    if x[0] == '-' or g[1] != '1' or not 0 < int(x[1]) <= len(text(x[0])): return False
+    m = re.match(r'\s*(?:pub(?:\([^)]*\))? )?mod (\w+);', text(x[0])[int(x[1]) - 1])
+    return bool(m) and (g[0].endswith(f'/{m[1]}.rs') or g[0].endswith(f'/{m[1]}/mod.rs'))
 def right(to, got):
     """rustdoc names the method of the trait where the index names the one of
     the type at hand, which is the one that runs."""
-    if to & got: return True
+    if to & got or any(declares(x, g) for x in to for g in got): return True
     ours = [re.match(r'(?:unsafe )?impl\b.*?([A-Za-z_]\w*)(?:<[^{]*?>)? for ', block(*g)) for g in got if g[0].endswith('.rs')]
     return any(m and re.match(r'(pub(\([^)]*\))? )?(unsafe )?trait ' + m[1] + r'\b', block(*x)) for m in ours for x in to if x[0] != '-')
 def foreign(to, got):

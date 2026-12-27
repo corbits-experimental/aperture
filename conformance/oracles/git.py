@@ -26,7 +26,7 @@ for p in git('ls-files').split():
     moved = subjects(git('log', '--follow', '-M', '--diff-filter=R', '--format=@@S: %s', '--', p))
     for name, a, b in functions(p):
         # `-L` ends where the function was last added: what added or took away one of that name before may be told, too.
-        before = subjects(git('log', '--format=@@S: %s', '--pickaxe-regex', '-S', r'(function|def|fn|func)\s.*\b' + name + r'\(', '--', p))
+        before = subjects(git('log', '--format=@@S: %s', '--pickaxe-regex', '-S', r'(function|def|fn|func) (.*[^A-Za-z0-9_])?' + name + r'\(', '--', p))
         s = say(subjects(git('log', '-M', '--format=@@S: %s', f'-L{a},{b}:{p}')), moved | before)
         for f in ('touched', 'asked'): print(c, f, f'{p}:{name}', name, s, sep='\t')
         who = collections.Counter(l[7:] for l in git('blame', '--line-porcelain', f'-L{a},{b}', '--', p).split('\n') if l.startswith('author '))

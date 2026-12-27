@@ -39,6 +39,28 @@ fn closing(s: &str) -> usize {
     for (i, c) in s.char_indices() { match c { '(' | '<' | '[' | '{' => open += 1, ')' | '>' | ']' | '}' => { open -= 1; if open == 0 { return i; } } _ => {} } }
     s.len().saturating_sub(1)
 }
+/// Split at commas where no bracket is open.
+fn apart(s: &str) -> Vec<&str> {
+    let (mut out, mut from, mut open) = (vec![], 0, 0);
+    for (i, c) in s.char_indices() {
+        match c { '(' | '<' | '[' | '{' => open += 1, ')' | '>' | ']' | '}' => open -= 1, ',' if open == 0 => { out.push(&s[from..i]); from = i + 1; } _ => {} }
+    }
+    out.push(&s[from..]);
+    out
+}
+/// What a call is handed, `(+x=y)`: its first argument, and what a function
+/// among them gives back.
+fn handed(s: &str) -> (Option<&str>, Option<&str>) {
+    let mut open = 0;
+    let at = s.char_indices().find(|(_, c)| { match c { '(' | '<' | '[' | '{' => open += 1, ')' | '>' | ']' | '}' => open -= 1, _ => {} } *c == '=' && open == 0 }).map_or(s.len(), |x| x.0);
+    (s[..at].strip_prefix('+'), s.get(at + 1..))
+}
+/// What a call is made with: types that are written with it, and its first
+/// argument.
+#[derive(Clone, Copy)]
+struct With<'a> { made: &'a [Ty], first: Option<&'a Ty> }
+const NOTHING: With = With { made: &[], first: None };
+
 impl Ty {
     pub fn known(&self) -> bool { !matches!(self, Ty::Unknown) }
     /// Reads one type and leaves the rest; `name` finds what a name means.
@@ -84,15 +106,40 @@ impl Project {
     /// The names that a type is written with, `<K, V>`, and what they are here.
     fn made(&self, k: Kind, args: &[Ty]) -> Vec<(String, Ty)> {
         if args.is_empty() { return vec![]; }
+        self.made_for(k).into_iter().zip(args.iter().cloned()).collect()
+    }
+    /// The names in `<K, V>`.
+    fn made_for(&self, k: Kind) -> Vec<String> {
         let d = self.def(k.file, k.def);
-        let Some(s) = d.signature.find(d.name).map(|i| &d.signature[i + d.name.len()..]).filter(|s| s.starts_with(['<', '['])) else { return vec![] };
+        let Some(s) = crate::facts::made_for(d.signature, d.name) else { return vec![] };
         let (mut open, mut from, mut names) = (0, 1, vec![]);
         for (i, c) in s.char_indices() {
             match c { '<' | '[' | '(' => open += 1, '>' | ']' | ')' => open -= 1, _ => {} }
             if c == ',' && open == 1 || open == 0 { names.push(s[from..i].trim()); from = i + 1; }
             if open == 0 { break; }
         }
-        names.into_iter().filter(|n| !n.starts_with('\'')).map(|n| n[..n.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(n.len())].to_string()).zip(args.iter().cloned()).collect()
+        names.into_iter().filter(|n| !n.starts_with('\'')).map(|n| n[..n.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(n.len())].to_string()).collect()
+    }
+    /// What the names stand for that a function is made with, by what it is
+    /// given: `T` in `same<T>(x: T)`.
+    fn bound(&self, f: u32, d: u32, first: Option<&Ty>) -> Vec<(String, Ty)> {
+        let mut out = vec![];
+        if let (Some(t), Some(h)) = (first, self.held(f, d, "@0").and_then(|h| h.strip_prefix(':')).filter(|h| h.contains('$'))) {
+            self.fit(&Ty::read(&mut &*h, &mut |n, a| Ty::Lib(n.into(), a)), t, &mut out);
+        }
+        out
+    }
+    fn fit(&self, p: &Ty, t: &Ty, out: &mut Vec<(String, Ty)>) {
+        let mut all = |a: &[Ty], b: &[Ty]| for (a, b) in a.iter().zip(b) { self.fit(a, b, out) };
+        match (p, t) {
+            (Ty::Any(v), t) => for p in v { if out.is_empty() { self.fit(p, t, out); } },
+            (Ty::Lib(n, _), t) if n.starts_with('$') => if t.known() { out.push((n[1..].into(), t.clone())) },
+            (Ty::Lib(n, a), Ty::Lib(m, b)) if n.rsplit('/').next() == Some(m) => all(a, b),
+            (Ty::Lib(n, a), Ty::Def(k, b)) if n.rsplit('/').next() == Some(self.def(k.file, k.def).name) => all(a, b),
+            (Ty::Row(a), Ty::Row(b)) => all(a, b),
+            (Ty::Fn(_, a), Ty::Fn(_, b)) => self.fit(a, b, out),
+            _ => {}
+        }
     }
     /// A type as it is spelled at some place.
     fn spelled(&self, at: At, s: &mut &str, depth: u8) -> Ty {
@@ -102,7 +149,7 @@ impl Project {
                 let path = v.replace('/', ".");
                 return match self.value(at, &path, depth + 1) {
                     // A function by its name.
-                    Ty::Unknown => match self.given(&self.path(at, &path, depth), &[], &[], depth + 1) { Ty::Unknown => Ty::Unknown, r => Ty::Fn(vec![], Box::new(r)) },
+                    Ty::Unknown => match self.given(&self.path(at, &path, depth), &[], NOTHING, depth + 1) { Ty::Unknown => Ty::Unknown, r => Ty::Fn(vec![], Box::new(r)) },
                     t => t,
                 };
             }
@@ -141,7 +188,19 @@ impl Project {
     pub(crate) fn value(&self, at: At, e: &str, depth: u8) -> Ty {
         if depth >= self.deep { return Ty::Unknown; }
         let mut s = e;
-        let mut v = if let Some(r) = s.strip_prefix(':') { s = r; Val::Is(self.spelled(at, &mut s, depth)) } else {
+        let mut v = if s.starts_with("(=") {
+            // A function written out, by what it gives back.
+            let n = closing(s);
+            let back = self.value(at, &s[2..n], depth + 1);
+            s = &s[n + 1..];
+            Val::Is(Ty::Fn(vec![], Box::new(back)))
+        } else if s.starts_with('[') {
+            // `[x]` is a list, `[x,y]` are several in a row.
+            let n = closing(s);
+            let all = apart(&s[1..n]);
+            s = &s[n + 1..];
+            Val::Is(match all[..] { [one] => Ty::Lib("List".into(), vec![self.value(at, one, depth + 1)]), _ => Ty::Row(all.into_iter().map(|x| self.value(at, x, depth + 1)).collect()) })
+        } else if let Some(r) = s.strip_prefix('?') { s = r; Val::Is(Ty::Unknown) } else if let Some(r) = s.strip_prefix(':') { s = r; Val::Is(self.spelled(at, &mut s, depth)) } else {
             let n = word(s);
             if n == 0 { return Ty::Unknown; }
             s = &s[n..];
@@ -157,7 +216,7 @@ impl Project {
                 let here = e.len() - s.len() + sep + n;
                 s = &s[sep + n..];
                 v = match v {
-                    Val::Path(p) => match self.path_value(at, p, depth) { Ty::Unknown => Val::Path(&e[..here]), t => Val::Member(t, m) },
+                    Val::Path(p) => match if sep == 1 { self.instance(at, p, depth) } else { self.path_value(at, p, depth) } { Ty::Unknown => Val::Path(&e[..here]), t => Val::Member(t, m) },
                     v => Val::Member(self.settle(at, v, depth), m),
                 };
             } else if s.starts_with('<') {
@@ -166,9 +225,11 @@ impl Project {
                 s = r;
             } else if s.starts_with('(') {
                 let n = closing(s);
-                let back = s[1..n].strip_prefix('=').map(|b| self.value(at, b, depth + 1));
+                let (first, back) = handed(&s[1..n]);
+                let back = back.map(|b| self.value(at, b, depth + 1));
+                let first = first.map(|x| self.value(at, x, depth + 1)).or_else(|| back.as_ref().map(|b| Ty::Fn(vec![], Box::new(b.clone()))));
                 s = &s[n + 1..];
-                v = Val::Is(self.called(at, v, &std::mem::take(&mut args), back, depth));
+                v = Val::Is(self.called(at, v, With { made: &std::mem::take(&mut args), first: first.as_ref() }, back, depth));
             } else if s.starts_with('[') {
                 let n = closing(s);
                 let k = &s[1..n];
@@ -180,14 +241,27 @@ impl Project {
                 }
                 let of = self.settle(at, v, depth);
                 s = &s[n + 1..];
-                v = Val::Is(match k.parse::<usize>() { Ok(i) => self.nth(&of, i, depth), _ => self.element(&of, if k.is_empty() { "[]" } else { "[*]" }, depth) });
+                v = Val::Is(match k.trim_end_matches('*').parse::<usize>() { Ok(i) => self.nth(&of, i, if k.ends_with('*') { "[*]" } else { "[]" }, depth), _ => self.element(&of, if k.is_empty() { "[]" } else { "[*]" }, depth) });
             } else if let Some(r) = s.strip_prefix('?') {
                 let of = self.settle(at, v, depth);
                 s = r;
                 v = Val::Is(self.settled(&of, depth));
-            } else if let Some(r) = s.strip_prefix('@') {
+            } else if let Some(r) = s.strip_prefix('~') {
+                s = r;
+                v = Val::Is(Ty::Lib("Promise".into(), vec![self.settle(at, v, depth)]));
+            } else if let Some(r) = s.strip_prefix('^') {
+                let of = self.settle(at, v, depth);
+                s = r;
+                v = Val::Is(self.entered(of, depth));
+            } else if s.starts_with(['&', '\\']) {
+                let n = s.find(';').unwrap_or(s.len());
+                let of = self.settle(at, v, depth);
+                v = Val::Is(self.narrowed(at, of, &s[1..n], s.starts_with('&'), depth));
+                s = s.get(n + 1..).unwrap_or("");
+            } else if let Some(r) = s.strip_prefix(['@', '%']) {
                 let n = r.find(|c: char| !c.is_ascii_digit()).unwrap_or(r.len());
-                let t = self.taken(at, v, r[..n].parse().unwrap_or(0), depth);
+                let i = r[..n].parse().unwrap_or(0);
+                let t = if s.starts_with('%') { self.wanted(at, v, i, depth) } else { self.taken(at, v, i, depth) };
                 s = &r[n..];
                 v = Val::Is(t);
             } else if let Some(r) = s.strip_prefix('#') {
@@ -199,7 +273,14 @@ impl Project {
         }
         self.settle(at, v, depth)
     }
-    fn settle(&self, at: At, v: Val, depth: u8) -> Ty { match v { Val::Is(t) => t, Val::Path(p) => self.path_value(at, p, depth), Val::Member(t, m) => self.part(&t, m, depth + 1) } }
+    /// In Rust the name of a struct without fields is also the only one of it.
+    fn instance(&self, at: At, p: &str, depth: u8) -> Ty {
+        match self.path_value(at, p, depth) {
+            Ty::Unknown if self.facts(at.file).is_some_and(|x| x.lang() == "rust") => self.path(at, p, depth).into_iter().find_map(|x| match x { Found::Def(file, def) if self.def(file, def).kind == SymbolKind::Struct => Some(Ty::Def(Kind { file, def }, vec![])), _ => None }).unwrap_or(Ty::Unknown),
+            t => t,
+        }
+    }
+    fn settle(&self, at: At, v: Val, depth: u8) -> Ty { match v { Val::Is(t) => t, Val::Path(p) => self.instance(at, p, depth), Val::Member(t, m) => self.part(&t, m, depth + 1) } }
     fn path(&self, at: At, p: &str, depth: u8) -> Vec<Found> {
         match p.rfind(['.', ':']) { Some(i) => self.by_path(at.file, at.def, p[..i].trim_end_matches(':'), &p[i + 1..], depth + 1).unwrap_or_default(), None => self.scope(at.file, p, at.def) }
     }
@@ -217,7 +298,8 @@ impl Project {
         Ty::Unknown
     }
     /// What several definitions of a function give back, if it is one thing.
-    fn given(&self, v: &[Found], made: &[(String, Ty)], args: &[Ty], depth: u8) -> Ty {
+    fn given(&self, v: &[Found], made: &[(String, Ty)], with: With, depth: u8) -> Ty {
+        let args = with.made;
         let mut out = Ty::Unknown;
         if depth >= self.deep { return out; }
         for x in v {
@@ -225,14 +307,24 @@ impl Project {
             let def = self.def(f, d);
             let parent = |t: SymbolKind| def.parent.map(|p| Ty::Def(Kind { file: f, def: p }, if t == SymbolKind::Constructor { args.to_vec() } else { vec![] }));
             let one = match def.kind {
-                k if k.is_type() => Ty::Def(Kind { file: f, def: d }, args.to_vec()),
+                k if k.is_type() => {
+                    let of = Kind { file: f, def: d };
+                    // `new Holder(new Box())` says what it is made for.
+                    let names = if args.is_empty() && with.first.is_some() { self.made_for(of) } else { vec![] };
+                    let by = if names.is_empty() { vec![] } else { ["constructor", "__init__"].iter().flat_map(|n| self.inherited(of, n, Want::Call, 1, false)).next().map_or(vec![], |(f, d)| self.bound(f, d, with.first)) };
+                    Ty::Def(of, if by.is_empty() { args.to_vec() } else { names.iter().map(|n| by.iter().find(|b| b.0 == *n).map_or(Ty::Unknown, |b| b.1.clone())).collect() })
+                }
                 k @ (SymbolKind::Constructor | SymbolKind::EnumMember) => parent(k).unwrap_or(Ty::Unknown),
                 _ => match self.held(f, d, "") {
                     // `New[Row]()` says what the function is made for.
                     Some(h) if !args.is_empty() => { let mut all = self.made(Kind { file: f, def: d }, args); all.extend_from_slice(made); self.value(At { file: f, def: d, made: &all }, h, depth + 1) }
+                    Some(h) if h.contains('$') && with.first.is_some() => { let mut all = self.bound(f, d, with.first); all.extend_from_slice(made); self.value(At { file: f, def: d, made: &all }, h, depth + 1) }
                     Some(h) => self.value(At { file: f, def: d, made }, h, depth + 1),
-                    // Something that holds a function.
-                    None => match self.held(f, def.parent.unwrap_or(NONE), def.name).map(|h| self.value(At { file: f, def: def.parent.unwrap_or(NONE), made }, h, depth + 1)) { Some(Ty::Fn(_, r)) => *r, _ => Ty::Unknown },
+                    // A type under another name, or something that holds a function.
+                    None => match if def.kind.is_callable() { None } else { self.renamed(&[*x], depth) } {
+                        Some(k) => Ty::Def(k, vec![]),
+                        None => match self.held(f, def.parent.unwrap_or(NONE), def.name).map(|h| self.value(At { file: f, def: def.parent.unwrap_or(NONE), made }, h, depth + 1)) { Some(Ty::Fn(_, r)) => *r, _ => Ty::Unknown },
+                    },
                 },
             };
             if !one.known() || out.known() && out != one { return Ty::Unknown; }
@@ -240,33 +332,32 @@ impl Project {
         }
         out
     }
-    fn called(&self, at: At, v: Val, args: &[Ty], back: Option<Ty>, depth: u8) -> Ty {
+    fn called(&self, at: At, v: Val, with: With, back: Option<Ty>, depth: u8) -> Ty {
         match v {
-            Val::Is(Ty::Fn(_, r)) => *r,
-            Val::Is(_) => Ty::Unknown,
+            Val::Is(t) => match self.function(t, depth) { Ty::Fn(_, r) => *r, _ => Ty::Unknown },
             Val::Path(p) => {
                 let found = self.path(at, p, depth);
                 if found.is_empty() {
                     let name = p.rsplit(['.', ':']).next().unwrap_or(p);
-                    if let Some(g) = self.library(at.file).and_then(|l| l.function(name)).and_then(|r| r.gives.as_ref()) { return self.filled(g, &Ty::Lib(name.into(), args.to_vec()), back.as_ref(), depth); }
+                    if let Some(g) = self.library(at.file).and_then(|l| l.function(name)).and_then(|r| r.gives.as_ref()) { return self.filled(g, &Ty::Lib(name.into(), with.made.to_vec()), back.as_ref(), depth); }
                     // `Vec::new()`, `HashMap::with_capacity(9)`.
                     if let Some((t, m)) = p.rsplit_once("::") && (m == "new" || m.starts_with("with_") || m.starts_with("from")) && let Some(t) = t.rsplit("::").next() && t.starts_with(char::is_uppercase) { return Ty::Lib(t.into(), vec![]); }
                 }
-                match self.path_value(at, p, depth) { Ty::Fn(_, r) => *r, _ => self.given(&found, &[], args, depth) }
+                match self.path_value(at, p, depth) { Ty::Fn(_, r) => *r, _ => self.given(&found, &[], with, depth) }
             }
-            Val::Member(t, m) => self.method(&t, m, args, back.as_ref(), depth),
+            Val::Member(t, m) => self.method(&t, m, with, back.as_ref(), depth),
         }
     }
-    fn method(&self, t: &Ty, m: &str, args: &[Ty], back: Option<&Ty>, depth: u8) -> Ty {
+    fn method(&self, t: &Ty, m: &str, with: With, back: Option<&Ty>, depth: u8) -> Ty {
         if depth >= self.deep { return Ty::Unknown; }
-        if let Ty::Any(v) = t { return v.iter().map(|t| self.method(t, m, args, back, depth + 1)).find(Ty::known).unwrap_or(Ty::Unknown); }
+        if let Ty::Any(v) = t { return v.iter().map(|t| self.method(t, m, with, back, depth + 1)).find(Ty::known).unwrap_or(Ty::Unknown); }
         if let Some((k, made, found)) = self.members(t, m, Want::Call, depth).into_iter().next() {
             let made = self.made(k, &made);
-            let r = self.given(&found.into_iter().map(|(f, d)| Found::Def(f, d)).collect::<Vec<_>>(), &made, args, depth + 1);
+            let r = self.given(&found.into_iter().map(|(f, d)| Found::Def(f, d)).collect::<Vec<_>>(), &made, with, depth + 1);
             return if r.known() { r } else { Ty::Unknown };
         }
         if let Some(g) = self.rule(t, m).and_then(|r| r.gives.as_ref()) { return self.filled(g, t, back, depth); }
-        if let Some(t) = self.inner(t, depth) { return self.method(&t, m, args, back, depth + 1); }
+        if let Some(t) = self.inner(t, depth) { return self.method(&t, m, with, back, depth + 1); }
         match self.wild(t, m) { Some(g) => self.filled(g, t, back, depth), None => match self.part(t, m, depth + 1) { Ty::Fn(_, r) => *r, _ => Ty::Unknown } }
     }
     fn library(&self, file: u32) -> Option<&library::Library> { self.libraries.get(self.files[file as usize].lang?) }
@@ -279,7 +370,8 @@ impl Project {
     fn inner(&self, t: &Ty, depth: u8) -> Option<Ty> {
         if depth >= self.deep { return None; }
         match t {
-            Ty::Lib(n, args) if n == "ReturnType" => match args.first()? { Ty::Fn(_, r) => Some((**r).clone()), _ => None },
+            Ty::Lib(n, args) if n == "ReturnType" || n == "InstanceType" => match args.first()? { Ty::Fn(_, r) => Some((**r).clone()), _ => None },
+            Ty::Lib(n, args) if n == "Awaited" => Some(self.settled(args.first()?, depth + 1)),
             Ty::Lib(n, args) => args.get(self.libraries.iter().find_map(|l| l.inner(n))?).cloned(),
             Ty::Def(k, args) => {
                 let made = self.made(*k, args);
@@ -304,6 +396,67 @@ impl Project {
             t => t.clone(),
         }
     }
+    /// What `with x as y` makes `y`.
+    fn entered(&self, t: Ty, depth: u8) -> Ty {
+        match &t {
+            // A function that yields it once.
+            Ty::Lib(n, a) if n == "List" => a.first().cloned().unwrap_or(Ty::Unknown),
+            Ty::Def(..) => match self.method(&t, "__enter__", NOTHING, None, depth + 1) { Ty::Unknown => t, r => r },
+            _ => t,
+        }
+    }
+    /// One of several types, or an alias for them.
+    fn variants(&self, t: &Ty, depth: u8) -> Vec<Ty> {
+        match t {
+            Ty::Any(v) if depth < self.deep => v.iter().flat_map(|t| self.variants(t, depth + 1)).collect(),
+            Ty::Def(k, _) if self.def(k.file, k.def).kind == SymbolKind::TypeAlias && depth < self.deep => match self.inner(t, depth) { Some(i @ Ty::Any(_)) => self.variants(&i, depth + 1), _ => vec![t.clone()] },
+            t => vec![t.clone()],
+        }
+    }
+    /// What is left of a type where something is known: `.kind~a|b`, what the
+    /// part `kind` is; `.open`, that there is such a part; `:A`, that it is an
+    /// `A`; `!isA`, what a function says of it.
+    fn narrowed(&self, at: At, t: Ty, by: &str, is: bool, depth: u8) -> Ty {
+        if let Some(p) = by.strip_prefix('!') {
+            let said = self.path(at, p, depth).into_iter().find_map(|x| match x { Found::Def(f, d) => Some(self.value(At { file: f, def: d, made: &[] }, self.held(f, d, "is")?, depth + 1)), _ => None });
+            return said.filter(Ty::known).unwrap_or(t);
+        }
+        let of = if by.starts_with(':') { self.value(at, by, depth + 1) } else { Ty::Unknown };
+        let (part, tags) = by.split_once('~').map_or((by, None), |(a, b)| (a, Some(b)));
+        let part = part.trim_start_matches('.');
+        // None where it cannot be told.
+        let fits = |t: &Ty| -> Option<bool> {
+            let Ty::Def(k, _) = t else { return None };
+            if by.starts_with(':') {
+                let Ty::Def(o, _) = &of else { return None };
+                let class = |k: &Kind| self.def(k.file, k.def).kind == SymbolKind::Class;
+                return if k == o || self.bases(*k).contains(o) { Some(true) } else if class(k) && class(o) && !self.bases(*o).contains(k) { Some(false) } else { None };
+            }
+            match tags {
+                Some(tags) => { let h = self.held(k.file, k.def, part)?.strip_prefix(":\"")?.strip_suffix('"')?; Some(h.split("\"|\"").any(|h| tags.split('|').any(|t| t == h))) }
+                None => Some(!self.members(t, part, Want::Value, depth).is_empty()),
+            }
+        };
+        let mut v = self.variants(&t, depth);
+        if v.len() < 2 { return t; }
+        v.retain(|t| fits(t).is_none_or(|f| f == is));
+        match v.len() { 0 => Ty::Unknown, 1 => v.remove(0), _ => Ty::Any(v) }
+    }
+    /// The type that a call wants its `i`th argument to have.
+    fn wanted(&self, at: At, v: Val, i: usize, depth: u8) -> Ty {
+        if depth >= self.deep { return Ty::Unknown; }
+        let of = |v: Vec<(u32, u32)>, made: &[(String, Ty)]| v.into_iter().find_map(|(f, d)| {
+            let (f, d) = if self.def(f, d).kind.is_type() { *self.inherited(Kind { file: f, def: d }, "constructor", Want::Call, 6, false).first()? } else { (f, d) };
+            Some(self.value(At { file: f, def: d, made }, self.held(f, d, &format!("@{i}"))?, depth + 1))
+        }).unwrap_or(Ty::Unknown);
+        let t = match v {
+            Val::Is(t) => t,
+            Val::Path(p) => match of(self.path(at, p, depth).into_iter().filter_map(|x| match x { Found::Def(f, d) => Some((f, d)), _ => None }).collect(), &[]) { Ty::Unknown => self.path_value(at, p, depth), t => return t },
+            Val::Member(t, m) => match self.members(&t, m, Want::Call, depth).into_iter().next() { Some((k, made, found)) => match of(found, &self.made(k, &made)) { Ty::Unknown => self.part(&t, m, depth + 1), t => return t }, None => self.part(&t, m, depth + 1) },
+        };
+        if let Some(r) = self.rule(&t, "()") { return r.takes.get(i).map_or(Ty::Unknown, |r| self.filled(r, &t, None, depth)); }
+        match self.function(t, depth) { Ty::Fn(p, _) => p.get(i).cloned().unwrap_or(Ty::Unknown), _ => Ty::Unknown }
+    }
     /// The function that a call takes as its `i`th argument.
     fn taken(&self, at: At, v: Val, i: usize, depth: u8) -> Ty {
         let of = |v: &[(u32, u32)], made: &[(String, Ty)]| v.iter().find_map(|(f, d)| {
@@ -327,11 +480,11 @@ impl Project {
     fn function(&self, t: Ty, depth: u8) -> Ty {
         match t { Ty::Fn(..) => t, Ty::Any(v) => v.into_iter().map(|t| self.function(t, depth)).find(Ty::known).unwrap_or(Ty::Unknown), t => match self.inner(&t, depth) { Some(t) if depth < self.deep => self.function(t, depth + 1), _ => Ty::Unknown } }
     }
-    fn nth(&self, t: &Ty, i: usize, depth: u8) -> Ty {
+    fn nth(&self, t: &Ty, i: usize, how: &str, depth: u8) -> Ty {
         match t {
             Ty::Row(v) => v.get(i).cloned().unwrap_or(Ty::Unknown),
-            Ty::Any(v) => v.iter().map(|t| self.nth(t, i, depth)).find(Ty::known).unwrap_or(Ty::Unknown),
-            t => match self.inner(t, depth) { Some(t) if depth < self.deep => self.nth(&t, i, depth + 1), _ => self.element(t, "[]", depth) },
+            Ty::Any(v) => v.iter().map(|t| self.nth(t, i, how, depth)).find(Ty::known).unwrap_or(Ty::Unknown),
+            t => match self.inner(t, depth) { Some(t) if depth < self.deep => self.nth(&t, i, how, depth + 1), _ => self.element(t, how, depth) },
         }
     }
     fn element(&self, t: &Ty, how: &str, depth: u8) -> Ty {
@@ -342,6 +495,11 @@ impl Project {
             t => {
                 if let Some(g) = self.rule(t, how).or_else(|| if how == "[*]" { self.rule(t, "[]") } else { None }).and_then(|r| r.gives.as_ref()) { return self.filled(g, t, None, depth); }
                 if let Some(i) = self.inner(t, depth) { return self.element(&i, how, depth + 1); }
+                // `x[i]` runs a method that says what it gives back.
+                if let Ty::Def(k, _) = t && let Some(m) = self.library(k.file).and_then(|l| l.runs(how).or_else(|| l.runs("[*]").filter(|_| how == "[]"))) {
+                    let r = self.method(t, m, NOTHING, None, depth + 1);
+                    if r.known() { return if how == "[]" && self.library(k.file).is_some_and(|l| l.runs(how).is_some()) { self.element(&r, how, depth + 1) } else { r }; }
+                }
                 // `impl Iterator for Rows { type Item = Row; }`.
                 if let Ty::Def(k, args) = t {
                     let made = self.made(*k, args);
@@ -353,7 +511,7 @@ impl Project {
     }
     fn settled(&self, t: &Ty, depth: u8) -> Ty {
         if let Some(g) = self.rule(t, "?").and_then(|r| r.gives.as_ref()) { return self.filled(g, t, None, depth); }
-        match self.inner(t, depth) { Some(i) if depth < self.deep && matches!(t, Ty::Def(k, _) if self.def(k.file, k.def).kind == SymbolKind::TypeAlias) => self.settled(&i, depth + 1), _ => t.clone() }
+        match self.inner(t, depth) { Some(i) if depth < self.deep && match t { Ty::Def(k, _) => self.def(k.file, k.def).kind == SymbolKind::TypeAlias, Ty::Lib(n, _) => n == "ReturnType", _ => false } => self.settled(&i, depth + 1), _ => t.clone() }
     }
     /// The type of a field, own or inherited, or of what is computed for one.
     fn part(&self, t: &Ty, name: &str, depth: u8) -> Ty {
@@ -367,16 +525,21 @@ impl Project {
                 if let Some((file, def, h)) = own { return self.value(At { file, def, made: &made }, h, depth + 1); }
                 if let Some(t) = self.inner(t, depth) { let p = self.part(&t, name, depth + 1); if p.known() { return p; } }
                 for b in self.bases(*k) { let p = self.part(&Ty::Def(*b, vec![]), name, depth + 1); if p.known() { return p; } }
-                match self.members(t, name, Want::Value, depth).into_iter().next() { Some((k, a, v)) => { let made = self.made(k, &a); self.given(&v.into_iter().map(|(f, d)| Found::Def(f, d)).collect::<Vec<_>>(), &made, &[], depth + 1) } None => Ty::Unknown }
+                match self.members(t, name, Want::Value, depth).into_iter().next() { Some((k, a, v)) => { let made = self.made(k, &a); self.given(&v.into_iter().map(|(f, d)| Found::Def(f, d)).collect::<Vec<_>>(), &made, NOTHING, depth + 1) } None => Ty::Unknown }
             }
             t => {
-                if let Some(g) = self.rule(t, name).and_then(|r| r.gives.as_ref()) { return self.filled(g, t, None, depth); }
+                if let Some(g) = self.rule(t, name).or_else(|| self.rule(t, "*")).and_then(|r| r.gives.as_ref()) { return self.filled(g, t, None, depth); }
                 match self.inner(t, depth) { Some(t) => self.part(&t, name, depth + 1), None => Ty::Unknown }
             }
         }
     }
     /// The definitions of a member, with the type that has them.
     pub(crate) fn members(&self, t: &Ty, name: &str, want: Want, depth: u8) -> Vec<(Kind, Vec<Ty>, Vec<(u32, u32)>)> {
+        let v = self.own_members(t, name, want, depth);
+        if !v.is_empty() || want != Want::Call || !matches!(t, Ty::Def(..) | Ty::Lib(..)) || self.rule(t, name).is_some() || matches!(t, Ty::Lib(..)) && self.libraries.iter().any(|l| l.is_common(name)) { return v; }
+        self.anyones(name).map(|(k, v)| (k, vec![], v)).into_iter().collect()
+    }
+    fn own_members(&self, t: &Ty, name: &str, want: Want, depth: u8) -> Vec<(Kind, Vec<Ty>, Vec<(u32, u32)>)> {
         if depth >= self.deep { return vec![]; }
         match t {
             Ty::Any(v) => v.iter().flat_map(|t| self.members(t, name, want, depth + 1)).collect(),

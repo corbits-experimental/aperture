@@ -83,3 +83,12 @@ pub fn a() {}
 fn b() {}
 pub(crate) fn c() {}
 mod d { pub(super) fn e() {} pub(in crate::d) fn f() {} }
+@ function_and_macro_one_name syntax.macro
+=== src/lib.rs
+macro_rules! greet { () => {}; }
+pub fn greet() {}
+pub fn go() { greet!(); greet(); }
+@ field_in_macro syntax.macro
+=== src/lib.rs
+pub struct Cup { pub size: u8 }
+pub fn go(c: Cup) -> String { format!("{}", c.size) }

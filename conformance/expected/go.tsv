@@ -1,4 +1,4 @@
-# 726a329c16daf46b
+# c6ed9e8535386d46
 alias_other_package	call	alias_other_package/a.go:4:20	Open	alias_other_package/b/b.go:3
 alias_other_package	def	alias_other_package/a.go:3:Box	Box	type_alias
 alias_other_package	def	alias_other_package/a.go:4:use	use	function
@@ -1000,6 +1000,17 @@ package_like_standard	import	package_like_standard/main.go:3	strings	outside
 package_like_standard	import	package_like_standard/main.go:4	pool/package_like_standard/strings	package_like_standard/strings/
 package_like_standard	use	package_like_standard/main.go:6:14	strings	outside
 package_like_standard	use	package_like_standard/main.go:6:35	own	maybe=package_like_standard/strings/a.go:1
+package_name_two_files	call	package_name_two_files/a.go:3:19	Greet	package_name_two_files/kit/a.go:2
+package_name_two_files	call	package_name_two_files/a.go:3:34	Leave	package_name_two_files/kit/b.go:2
+package_name_two_files	def	package_name_two_files/a.go:3:use	use	function
+package_name_two_files	def	package_name_two_files/kit/a.go:2:Greet	Greet	function
+package_name_two_files	def	package_name_two_files/kit/b.go:2:Leave	Leave	function
+package_name_two_files	export	package_name_two_files/a.go:3:use	use	no
+package_name_two_files	export	package_name_two_files/kit/a.go:2:Greet	Greet	yes
+package_name_two_files	export	package_name_two_files/kit/b.go:2:Leave	Leave	yes
+package_name_two_files	import	package_name_two_files/a.go:2	pool/package_name_two_files/kit	package_name_two_files/kit/
+package_name_two_files	use	package_name_two_files/a.go:3:13	tools	maybe=package_name_two_files/kit/a.go:1 maybe=package_name_two_files/kit/b.go:1
+package_name_two_files	use	package_name_two_files/a.go:3:28	tools	maybe=package_name_two_files/kit/a.go:1 maybe=package_name_two_files/kit/b.go:1
 package_name_unlike_folder	call	package_name_unlike_folder/main.go:3:20	Cut	package_name_unlike_folder/go-tools/a.go:2
 package_name_unlike_folder	def	package_name_unlike_folder/go-tools/a.go:2:Cut	Cut	function
 package_name_unlike_folder	def	package_name_unlike_folder/main.go:3:main	main	function

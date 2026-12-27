@@ -22,11 +22,11 @@ decorated_changed	blame	decorated_changed/a.py:one	one	Ann=2 Bob=1
 decorated_changed	file	decorated_changed/a.py	-	decorated_changed/decorator decorated_changed/first
 decorated_changed	touched	decorated_changed/a.py:named	named	decorated_changed/first
 decorated_changed	touched	decorated_changed/a.py:one	one	decorated_changed/decorator decorated_changed/first
-file_deleted_and_back	asked	file_deleted_and_back/a.ts:one	one	file_deleted_and_back/restore
+file_deleted_and_back	asked	file_deleted_and_back/a.ts:one	one	file_deleted_and_back/restore maybe=file_deleted_and_back/delete maybe=file_deleted_and_back/first
 file_deleted_and_back	blame	file_deleted_and_back/a.ts:one	one	Cem=3
 file_deleted_and_back	file	file_deleted_and_back/a.ts	-	file_deleted_and_back/delete file_deleted_and_back/first file_deleted_and_back/restore
 file_deleted_and_back	file	file_deleted_and_back/b.ts	-	file_deleted_and_back/first
-file_deleted_and_back	touched	file_deleted_and_back/a.ts:one	one	file_deleted_and_back/restore
+file_deleted_and_back	touched	file_deleted_and_back/a.ts:one	one	file_deleted_and_back/restore maybe=file_deleted_and_back/delete maybe=file_deleted_and_back/first
 file_moved_to_folder	asked	file_moved_to_folder/src/deep/a.ts:one	one	file_moved_to_folder/change file_moved_to_folder/first maybe=file_moved_to_folder/move
 file_moved_to_folder	blame	file_moved_to_folder/src/deep/a.ts:one	one	Ann=2 Cem=1
 file_moved_to_folder	file	file_moved_to_folder/src/deep/a.ts	-	file_moved_to_folder/change file_moved_to_folder/first file_moved_to_folder/move
@@ -51,10 +51,10 @@ file_renamed_twice	asked	file_renamed_twice/c.ts:one	one	file_renamed_twice/firs
 file_renamed_twice	blame	file_renamed_twice/c.ts:one	one	Ann=3
 file_renamed_twice	file	file_renamed_twice/c.ts	-	file_renamed_twice/again file_renamed_twice/first file_renamed_twice/rename
 file_renamed_twice	touched	file_renamed_twice/c.ts:one	one	file_renamed_twice/first maybe=file_renamed_twice/again maybe=file_renamed_twice/rename
-function_deleted_and_back	asked	function_deleted_and_back/a.ts:one	one	function_deleted_and_back/restore
+function_deleted_and_back	asked	function_deleted_and_back/a.ts:one	one	function_deleted_and_back/restore maybe=function_deleted_and_back/delete maybe=function_deleted_and_back/first
 function_deleted_and_back	blame	function_deleted_and_back/a.ts:one	one	Cem=3
 function_deleted_and_back	file	function_deleted_and_back/a.ts	-	function_deleted_and_back/delete function_deleted_and_back/first function_deleted_and_back/restore
-function_deleted_and_back	touched	function_deleted_and_back/a.ts:one	one	function_deleted_and_back/restore
+function_deleted_and_back	touched	function_deleted_and_back/a.ts:one	one	function_deleted_and_back/restore maybe=function_deleted_and_back/delete maybe=function_deleted_and_back/first
 go_method_changed	asked	go_method_changed/a.go:Open	Open	go_method_changed/first go_method_changed/second
 go_method_changed	blame	go_method_changed/a.go:Open	Open	Ann=2 Bob=1
 go_method_changed	file	go_method_changed/a.go	-	go_method_changed/first go_method_changed/second

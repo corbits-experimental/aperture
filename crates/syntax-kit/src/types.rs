@@ -7,10 +7,18 @@
 //! `f()`      what a call gives back; `f(=x)` if it was handed a function
 //!            that gives back `x`; `f<T>()` if it was made for `T`
 //! `x[]`      an element, `x[*]` the one at an index or a key, `x[1]` the
-//!            second of several in a row
+//!            second of several in a row, `x[1*]` if it was asked for by `1`
 //! `x?`       what is in it once it is waited for or did not fail
 //! `f@0#1`    the second thing given to the function that `f` takes first
+//! `f%0`      what `f` wants its first argument to be
+//! `f(+x)`    a call that is given `x`; `f(+x=y)` with a function as well
+//! `[x]`      a list of such; `[x,y]` several in a row
+//! `x~`       a promise of `x`; `x^` what `with x as y` makes `y`
+//! `x&.k~a;`  `x` where its part `k` is `"a"`; `\` where it is not;
+//!            `x&.k;` where it has a part `k`, `x\:T;` where it is no `T`,
+//!            `x&!f;` where `f(x)` holds
 
+mod narrow;
 mod written;
 pub use written::Dialect;
 
@@ -19,6 +27,7 @@ use aperture_model::*;
 use aperture_module_api::tree_sitter::Node;
 use rustc_hash::FxHashMap;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use written::{Around, generics, pieces, written};
 
 /// How a pattern takes something apart.
@@ -58,10 +67,19 @@ pub struct Types {
     pub calls: &'static [(&'static str, &'static str, &'static str)],
     /// `(kind, object)`: `x[i]`.
     pub elements: &'static [(&'static str, &'static str)],
+    /// Operators that run a method of what stands before them.
+    pub operators: &'static [(&'static str, &'static str)],
+    /// What is written out and of what type that is; "" if it says so at its
+    /// end, as `1u32` does.
+    pub values: &'static [(&'static str, &'static str)],
     /// Lists written out.
     pub lists: &'static [&'static str],
     /// Objects written out, and types of such objects.
     pub objects: &'static [&'static str],
+    /// Several values in one, `(a, b)`.
+    pub tuples: &'static [&'static str],
+    /// What a generator hands out.
+    pub yields: &'static [&'static str],
     /// `await x`, `x?`.
     pub settles: &'static [&'static str],
     /// `(kind, part that counts)`: `a ? b : c`, `{ …; b }`.
@@ -132,6 +150,11 @@ pub(crate) struct Reader {
     now: Option<u32>,
     /// Names of a function that is read before it is walked.
     ahead: RefCell<Vec<(String, Option<String>)>>,
+    /// What conditions tell of variables, by name.
+    narrow: FxHashMap<String, Vec<narrow::Known>>,
+    /// Names of parts that stand in patterns and in objects of a known type,
+    /// by where they are: what has the part, and the definition around.
+    parts: BTreeMap<u32, (Span, String, u32)>,
 }
 fn part<'t>(n: Node<'t>, field: &str) -> Option<Node<'t>> {
     match field { "" => n.named_child(n.named_child_count().checked_sub(1)? as u32), "0" => n.named_child(0), f => n.child_by_field_name(f) }
@@ -141,9 +164,9 @@ fn plain(t: &str) -> bool { !t.is_empty() && t.chars().all(|c| c.is_alphanumeric
 
 impl Reader {
     pub fn new(y: Types, long: usize) -> Self {
-        Reader { y, long, by: Default::default(), around: vec![], generics: vec![], out: vec![], at: Default::default(), now: None, ahead: Default::default() }
+        Reader { y, long, by: Default::default(), around: vec![], generics: vec![], out: vec![], at: Default::default(), now: None, ahead: Default::default(), narrow: Default::default(), parts: Default::default() }
     }
-    fn typed(&self, t: &str) -> Option<String> { self.of_type(t, true) }
+    pub fn typed(&self, t: &str) -> Option<String> { self.of_type(t, true) }
     fn of_type(&self, t: &str, bounds: bool) -> Option<String> {
         let any = |n: &str| self.generics.iter().rev().find(|g| g.name == n).map(|g| g.bound.as_ref().filter(|_| bounds).and_then(|b| self.of_type(b, false)));
         written(t, &Around { dialect: self.y.dialect, def: self.now, any: &any, untold: self.y.untold })
@@ -159,6 +182,14 @@ impl Reader {
         // Definitions read their own types at once, so they look ahead; for
         // anything else it is early enough when the walk gets there.
         // `func (q *Queue[T]) Peek() T` names what its type is made for.
+        // `declare global { function shout(): void }`.
+        if kind == "ambient_declaration" && let Some(b) = n.named_child(0).filter(|b| b.kind() == "statement_block" && n.child(1).is_some_and(|g| g.kind() == "global")) {
+            for d in children(b).map(|d| if d.kind() == "export_statement" { d.child_by_field_name("declaration").unwrap_or(d) } else { d }) {
+                let names = d.child_by_field_name("name").into_iter().chain(children(d).filter_map(|v| v.child_by_field_name("name").filter(|_| v.kind() == "variable_declarator")));
+                for name in names.collect::<Vec<_>>() { self.keep(None, format!("{FOR_ALL}{}", text(name, src)), Some(text(name, src).into()), true); }
+            }
+        }
+        if self.y.dialect == Dialect::Go && kind == "package_clause" && let Some(name) = n.named_child(0) { self.keep(None, PACKAGE.into(), Some(text(name, src).into()), true); }
         if self.y.dialect == Dialect::Go && kind == "method_declaration" && let Some(r) = n.child_by_field_name("receiver") {
             let end = n.end_byte() as u32;
             for name in text(r, src).split_once('[').and_then(|x| x.1.split_once(']')).into_iter().flat_map(|x| x.0.split(',')).map(str::trim).filter(|x| plain(x)) { self.generics.push(Generic { name: name.into(), end, bound: None }); }
@@ -168,11 +199,30 @@ impl Reader {
             for c in children(n).filter(|c| self.y.generics.contains(&c.kind())) { self.generic_names(c, src, end); }
         }
         if self.y.functions.contains(&kind) { self.function(at, n, src, def, within, defs, seen); }
+        if matches!(self.y.dialect, Dialect::TypeScript | Dialect::Python) { self.conditions(at, n, src, seen); }
+        // `T = TypeVar("T")`: a name that stands for any type from here on.
+        if self.y.dialect == Dialect::Python && kind == "assignment" && let (Some(l), Some(r)) = (n.child_by_field_name("left"), n.child_by_field_name("right")) && r.kind() == "call" && r.child_by_field_name("function").is_some_and(|f| matches!(text(f, src), "TypeVar" | "typing.TypeVar")) && plain(text(l, src)) {
+            let bound = r.child_by_field_name("arguments").and_then(|a| children(a).find(|a| a.child_by_field_name("name").is_some_and(|n| text(n, src) == "bound"))).and_then(|a| a.child_by_field_name("value")).map(|b| text(b, src).to_string());
+            self.generics.insert(0, Generic { name: text(l, src).into(), end: u32::MAX, bound });
+        }
+        // What an object is written for has the parts that it names.
+        if self.y.dialect == Dialect::TypeScript && let Some(key) = match kind { "pair" => n.child_by_field_name("key"), _ => None }.filter(|k| k.kind() != "computed_property_name")
+            && let Some(of) = at.parent(n).filter(|p| p.kind() == "object").and_then(|o| self.wanted(at, o, src, seen, 0)) { self.part_of(key, src, of, within, true); }
+        if kind == "jsx_attribute" && let (Some(key), Some(of)) = (n.named_child(0), at.parent(n).and_then(|t| self.component(t, src, seen))) { self.part_of(key, src, of, within, true); }
         let around = self.around.last().and_then(|a| a.0);
-        if kind == self.y.returns && let (Some(d), Some(v)) = (around, n.named_child(0)) { let of = self.read(v, src, seen, 0); self.keep(Some(d), String::new(), of, false); }
+        // An async function that does not say so gives back a promise.
+        let script = self.y.dialect == Dialect::TypeScript;
+        let later = |f: Option<Node>, of: Option<String>| if script && f.is_some_and(|f| text(f, src).starts_with("async") || f.child(0).is_some_and(|c| c.kind() == "async")) { of.map(|o| format!("{o}~")) } else { of };
+        if self.y.yields.contains(&kind) && let (Some(d), Some(v)) = (around, n.named_child(0)) {
+            // `yield* all()`, `yield from all()`.
+            let all = n.child(1).is_some_and(|c| matches!(c.kind(), "*" | "from"));
+            let of = self.read(v, src, seen, 0).map(|v| if all { format!("[{v}[]]") } else { format!("[{v}]") });
+            self.keep(Some(d), String::new(), of, false);
+        }
+        if kind == self.y.returns && let (Some(d), Some(v)) = (around, n.named_child(0)) { let of = later(crate::ancestor(at, n, self.y.functions), self.read(v, src, seen, 0)); self.keep(Some(d), String::new(), of, false); }
         // `(x) => x.name`: the body is what it gives back.
         if let Some(p) = at.parent(n).filter(|p| self.y.functions.contains(&p.kind())) && let Some(d) = around && p.child_by_field_name("body") == Some(n) && !kind.ends_with("block") {
-            let of = self.read(n, src, seen, 0);
+            let of = later(Some(p), self.read(n, src, seen, 0));
             self.keep(Some(d), String::new(), of, false);
         }
         if let Some((_, value)) = self.y.aliases.iter().find(|a| a.0 == kind) && let (Some(d), Some(v)) = (def, n.child_by_field_name(value)) {
@@ -190,7 +240,11 @@ impl Reader {
             // `[x.name for x in list]`: the name is used before it is made.
             let to = To { at: if self.y.dialect == Dialect::Python && kind != "for_statement" { at.parent(n).map_or(start, |p| p.start_byte() as u32) } else { start }, ..to };
             // `for i, x := range list`, `for (const k in list)`.
-            if self.y.dialect == Dialect::Go { if let Some(x) = p.named_child(1) { self.bind(x, src, of, &to, 0); } }
+            if self.y.dialect == Dialect::Go {
+                if let Some(x) = p.named_child(1) { self.bind(x, src, of.clone(), &to, 0); }
+                // The first is a key, or all there is of a channel.
+                if let Some(x) = p.named_child(0) { self.bind(x, src, of.map(|o| format!("{}.keys()[]", o.trim_end_matches("[]"))), &to, 0); }
+            }
             else if self.y.dialect != Dialect::TypeScript || n.child_by_field_name("operator").is_some_and(|o| text(o, src) == "of") { self.bind(p, src, of, &to, 0); }
         }
         if let Some((_, outer, name, ty)) = self.y.cases.iter().find(|h| h.0 == kind).copied() && let Some(name) = at.parent(n).filter(|p| p.kind() == outer).and_then(|p| p.child_by_field_name(name)) {
@@ -208,11 +262,16 @@ impl Reader {
         // A part of an object by the name of what it holds.
         if kind == "shorthand_property_identifier" { if let Some(d) = def { let of = self.read(n, src, seen, 0); self.keep(defs[d as usize].parent, text(n, src).into(), of, false); } return; }
         let Some((_, name, ty, value)) = self.y.holds.iter().find(|h| h.0 == kind).copied() else { return };
-        let Some(target) = part(n, if name.is_empty() { "0" } else { name }) else { return };
+        // `struct { base; *kv.Store }`: a field by the name of its type.
+        if self.y.dialect == Dialect::Go && kind == "field_declaration" && n.child_by_field_name("name").is_none() && let Some(t) = n.child_by_field_name("type").and_then(|t| self.typed(text(t, src))) {
+            return self.keep(to.parent, t.split('<').next().unwrap_or("").rsplit('/').next().unwrap_or("").into(), Some(format!(":{t}")), true);
+        }
+        let Some(target) = part(n, if name.is_empty() { "0" } else { name }).or_else(|| part(n, "").filter(|x| kind == "as_pattern" && x.kind() == "identifier")) else { return };
         // The name of a part is no variable, though one may be called the same.
         let part_of = matches!(kind, "pair" | "public_field_definition" | "field_definition" | "property_signature" | "field_declaration");
         if part_of && def.is_none() { return; }
-        let stated = n.child_by_field_name(ty).and_then(|t| self.typed(text(t, src))).map(|t| format!(":{t}"));
+        let tag = |t: &str| { let t = t.trim_start_matches([':', ' ']); (part_of && self.y.dialect == Dialect::TypeScript && t.len() <= 80 && t.starts_with(['"', '\''])).then(|| crate::squash(t).replace('\'', "\"").replace(' ', "")) };
+        let stated = n.child_by_field_name(ty).and_then(|t| self.typed(text(t, src)).or_else(|| tag(text(t, src)))).map(|t| format!(":{t}"));
         let to = To { stated: stated.is_some(), ..to };
         // `constructor(private x: T)` makes a field too.
         if kind.ends_with("_parameter") && (0..n.child_count()).filter_map(|i| n.child(i)).any(|c| self.y.fields.contains(&c.kind())) {
@@ -250,8 +309,17 @@ impl Reader {
         }
         if stated.is_none() && v.is_some_and(|v| self.module(v, src)) { return; }
         let to = To { weak: stated.is_none() && v.is_none(), ..to };
-        let of = stated.or_else(|| v.and_then(|v| self.read(v, src, seen, 0)));
+        let of = match kind {
+            "as_pattern" => match at.parent(n).map_or("", |p| p.kind()) { "with_item" => v.and_then(|v| self.read(v, src, seen, 0)).map(|v| format!("{v}^")), "case_pattern" => self.class_pattern(n, src), _ => v.and_then(|v| self.read(v, src, seen, 0)) },
+            _ => stated.or_else(|| v.filter(|v| def.is_none() || !self.y.literals.contains(&v.kind())).and_then(|v| self.read(v, src, seen, 0))),
+        };
         self.bind(target, src, of, &to, 0);
+    }
+    /// `key` names a part of what `of` is.
+    fn part_of(&mut self, key: Node, src: &str, of: String, within: Option<u32>, sure: bool) {
+        if of.len() > self.long || !plain(text(key, src)) { return; }
+        let v = (crate::span(key), of, within.unwrap_or(NONE));
+        if sure { self.parts.insert(v.0.start, v); } else { self.parts.entry(v.0.start).or_insert(v); }
     }
     fn generic_names(&mut self, n: Node, src: &str, end: u32) {
         for (name, bound) in generics(text(n, src)) {
@@ -263,15 +331,17 @@ impl Reader {
         self.around.push((own, n.end_byte() as u32));
         if let (Some(d), Some(t)) = (own, n.child_by_field_name(self.y.result)) {
             self.now = own;
+            if self.y.dialect == Dialect::TypeScript && let Some((_, t)) = text(t, src).split_once(" is ") && let Some(t) = self.typed(t) { self.keep(own, "is".into(), Some(format!(":{t}")), true); }
             // A bound says what may be done with it, not which one comes back.
             let of = self.of_type(text(t, src), true).map(|t| format!(":{t}"));
             self.keep(Some(d), String::new(), of, true);
         }
-        let taken = parameters(n);
+        let mut taken = parameters(n);
+        if self.y.dialect == Dialect::Python && taken.first().is_some_and(|p| self.y.this.contains(&text(*p, src))) { taken.remove(0); }
         if let Some(d) = own {
             for (i, p) in taken.iter().enumerate() {
                 let Some(t) = p.child_by_field_name("type").and_then(|t| self.typed(text(t, src))) else { continue };
-                if t.contains("fn(") || t.starts_with(char::is_uppercase) { self.keep(Some(d), format!("@{i}"), Some(format!(":{t}")), true); }
+                if t.contains("fn(") || t.starts_with(char::is_uppercase) || t.starts_with(['$', '{']) || t.contains('$') { self.keep(Some(d), format!("@{i}"), Some(format!(":{t}")), true); }
             }
         }
         // What a function gets that is handed to another one.
@@ -300,8 +370,11 @@ impl Reader {
                 Pat::Row => for (i, x) in row(p) { self.bind(x, src, of.as_ref().map(|t| format!("{t}[{i}]")), to, depth + 1) },
                 Pat::Parts(key, value) => for x in children(p) {
                     match (x.child_by_field_name(key), x.child_by_field_name(value)) {
-                        (Some(a), Some(b)) => self.bind(b, src, of.as_ref().map(|t| format!("{t}.{}", text(a, src))), to, depth + 1),
-                        _ => { let x = if x.named_child_count() > 0 { x.named_child(0).unwrap_or(x) } else { x }; self.bind(x, src, of.as_ref().map(|t| format!("{t}.{}", text(x, src))), to, depth + 1) }
+                        (Some(a), Some(b)) => {
+                            if let Some(t) = &of { self.part_of(a, src, t.clone(), to.within, to.stated); }
+                            self.bind(b, src, of.as_ref().map(|t| format!("{t}.{}", text(a, src))), to, depth + 1);
+                        }
+                        _ => { let part = x.kind() != "rest_pattern"; let x = if x.named_child_count() > 0 { x.named_child(0).unwrap_or(x) } else { x }; if let Some(t) = of.as_ref().filter(|_| part) { self.part_of(x, src, t.clone(), to.within, to.stated); } self.bind(x, src, of.as_ref().map(|t| format!("{t}.{}", text(x, src))), to, depth + 1) }
                     }
                 },
                 Pat::Of(f) => {
@@ -368,6 +441,7 @@ impl Reader {
         let (kind, next) = (n.kind(), |n: Node| self.read(n, src, seen, depth + 1));
         let y = &self.y;
         if y.this.contains(&text(n, src)) { return Some("this".into()); }
+        if y.dialect == Dialect::Go && kind == "unary_expression" && n.child(0).is_some_and(|o| o.kind() == "<-") { return Some(format!("{}[]", next(part(n, "")?)?)); }
         if y.same.contains(&kind) { return next(part(n, "")?); }
         if y.first.contains(&kind) { return next(n.named_child(0)?).or_else(|| Some(format!(":{}", self.typed(text(part(n, "")?, src))?))); }
         if y.settles.contains(&kind) { return Some(format!("{}?", next(n.named_child(0)?)?)); }
@@ -375,6 +449,8 @@ impl Reader {
             // `x as const` says nothing new.
             if t.is_empty() && n.named_child_count() == 1 { return next(n.named_child(0)?); }
             let t = part(n, t)?;
+            // `var row = struct{ id int }{id: 1}`.
+            if t.kind() == "struct_type" { return Some(format!(":{{{}}}", self.now?)); }
             // `New[string](3)`: `New` may be a function just as well as a type.
             if y.dialect == Dialect::Go && kind == "type_conversion_expression" && t.kind() == "generic_type" {
                 let (of, made) = (t.child_by_field_name("type")?, t.child_by_field_name("type_arguments")?);
@@ -384,7 +460,22 @@ impl Reader {
                 return self.short(format!("{}<{made}>()", text(of, src)));
             }
             let made = n.child_by_field_name("type_arguments").map_or("", |a| text(a, src));
-            return self.short(format!(":{}", self.typed(&format!("{}{made}", text(t, src)))?));
+            // `<Box>x`.
+            let of = if t.kind() == "type_arguments" { text(t, src).trim_matches(['<', '>']) } else { text(t, src) };
+            let of = self.typed(&format!("{of}{made}"))?;
+            // What it is given may say what it is made for.
+            if kind == "new_expression" && made.is_empty() && !of.contains(['<', '$', '{', '\'', '|', '(']) && let Some(x) = self.first(n.child_by_field_name("arguments"), src, seen, depth) { return self.short(format!("{}(+{x})", of.replace('/', "."))).or_else(|| self.short(format!(":{of}"))); }
+            return self.short(format!(":{of}"));
+        }
+        if let Some((_, t)) = y.values.iter().find(|v| v.0 == kind) {
+            let own = text(n, src);
+            let t = if t.is_empty() { &own[own.find(|c: char| c.is_alphabetic()).filter(|_| !own.starts_with("0x"))?..] } else { t };
+            return Some(format!(":{t}"));
+        }
+        // A function without a definition that says what it gives back.
+        if y.literals.contains(&kind) {
+            if let Some(t) = n.child_by_field_name(y.result) { return self.short(format!("(=:{})", self.typed(text(t, src))?)); }
+            return self.gives_back("?", n, src, seen, depth).and_then(|x| self.short(format!("(={x})")));
         }
         if y.objects.contains(&kind) {
             // `{ ...words, more }` has the parts of `words` too.
@@ -395,19 +486,23 @@ impl Reader {
             let all: Vec<String> = std::iter::once(format!("{{{}}}", self.now?)).chain(more).collect();
             return self.short(format!(":{}", all.join("|")));
         }
-        if y.lists.contains(&kind) { let one = children(n).find(|c| !c.kind().ends_with("comment"))?; let t = next(one)?; return self.short(format!(":List<{}>", t.strip_prefix(':').filter(|t| !t.ends_with(['?', ']', ')']))?)); }
+        if y.tuples.contains(&kind) { let all: Vec<String> = children(n).filter(|c| !c.kind().ends_with("comment")).map(|c| next(c).unwrap_or("?".into())).collect(); return if all.iter().all(|x| x == "?") { None } else { self.short(format!("[{},]", all.join(","))) }; }
+        if y.lists.contains(&kind) { let one = children(n).find(|c| !c.kind().ends_with("comment"))?; return self.short(format!("[{}]", next(one)?)); }
         if let Some((_, c)) = y.choices.iter().find(|m| m.0 == kind) {
-            if kind == "binary_expression" || kind == "boolean_operator" {
+            if kind == "binary_expression" || kind == "boolean_operator" || kind == "binary_operator" {
                 let o = text(n.child_by_field_name("operator")?, src);
+                if let Some((_, m)) = y.operators.iter().find(|x| x.0 == o) { return self.short(format!("{}.{m}()", next(n.child_by_field_name("left")?)?)); }
                 return match o { "??" | "||" | "or" => next(n.child_by_field_name("left")?).or_else(|| next(n.child_by_field_name("right")?)), "&&" | "and" => next(n.child_by_field_name("right")?), _ => None };
             }
+            // One of several; the first that says something.
+            if *c == "*" { return children(n).find_map(next); }
             return next(part(n, c)?).or_else(|| next(n.child_by_field_name("alternative")?));
         }
         if let Some((_, f, a)) = y.calls.iter().find(|m| m.0 == kind) { return self.call(n, n.child_by_field_name(f)?, n.child_by_field_name(a), src, seen, depth); }
         if let Some((_, o)) = y.elements.iter().find(|m| m.0 == kind) {
             let of = next(part(n, o)?)?;
-            let key = n.child_by_field_name("index").map_or("", |i| text(i, src)).trim_matches(['"', '\'']);
-            return self.short(if y.dialect == Dialect::TypeScript && plain(key) && !key.starts_with(|c: char| c.is_ascii_digit()) && text(n.child_by_field_name("index")?, src).starts_with(['"', '\'']) { format!("{of}.{key}") } else { format!("{of}[*]") });
+            let key = n.child_by_field_name("index").or_else(|| n.child_by_field_name("subscript")).map_or("", |i| text(i, src)).trim_matches(['"', '\'']);
+            return self.short(if y.dialect == Dialect::TypeScript && plain(key) && !key.starts_with(|c: char| c.is_ascii_digit()) && text(n.child_by_field_name("index")?, src).starts_with(['"', '\'']) { format!("{of}.{key}") } else if y.dialect != Dialect::Go && key.len() < 4 && !key.is_empty() && key.bytes().all(|c| c.is_ascii_digit()) { format!("{of}[{key}*]") } else { format!("{of}[*]") });
         }
         if let Some((_, o, m)) = y.members.iter().find(|m| m.0 == kind) {
             let m = text(n.child_by_field_name(m)?, src);
@@ -430,9 +525,16 @@ impl Reader {
         if y.hands_on.contains(&text(f, src)) { return self.read(*given.first()?, src, seen, depth + 1); }
         if y.given_types.contains(&text(f, src)) { return Some(format!(":{}", self.typed(text(*given.first()?, src))?)); }
         if let Some((_, m)) = y.turns.iter().find(|t| t.0 == text(f, src)) {
+            // `Promise.all([a(), b()])`: each of them, not a list of one kind.
+            if *m == "all" && let Some(l) = given.first().filter(|l| self.y.lists.contains(&l.kind())) {
+                let all: Vec<String> = children(*l).filter(|c| !c.kind().ends_with("comment")).map(|c| self.read(c, src, seen, depth + 1).map_or("?".into(), |c| format!("{c}?"))).collect();
+                return self.short(format!("[{},]~", all.join(",")));
+            }
             let of = self.read(*given.first()?, src, seen, depth + 1)?;
             return self.short(if m.is_empty() { of } else if m.starts_with('[') { format!("{of}{m}") } else { format!("{of}.{m}()") });
         }
+        // `import_module("kit.a")` is `kit.a`.
+        if y.dialect == Dialect::Python && matches!(text(f, src), "importlib.import_module" | "import_module") { return given.first().filter(|s| s.kind() == "string").map(|s| text(*s, src).trim_matches(['"', '\'']).to_string()).filter(|s| s.split('.').all(plain)); }
         let made = n.child_by_field_name("type_arguments").or_else(|| f.child_by_field_name("type_arguments")).map(|a| text(a, src));
         let made = made.and_then(|t| self.typed(&format!("T{}", t.trim_start_matches("::")))).map(|t| t[1..].to_string()).unwrap_or_default();
         let mut callee = self.read(f, src, seen, depth + 1)?;
@@ -447,7 +549,18 @@ impl Reader {
             // `.map(Store::new)`.
             (a.kind() == "scoped_identifier").then(|| self.read(*a, src, seen, depth + 1)).flatten().map(|a| if a.rsplit("::").next().is_some_and(|l| l.starts_with(char::is_uppercase)) { a } else { format!("{a}()") })
         });
-        self.short(format!("{callee}{made}({})", back.map(|b| format!("={b}")).unwrap_or_default()))
+        if callee == "super" { return Some("super()".into()); }
+        let back = back.map(|b| format!("={b}")).unwrap_or_default();
+        // What it is made for may show in what it is given.
+        let first = if made.is_empty() && !callee.contains(['(', '[']) { self.first(args, src, seen, depth).map(|x| format!("+{x}")) } else { None };
+        first.and_then(|x| self.short(format!("{callee}({x}{back})"))).or_else(|| self.short(format!("{callee}{made}({back})")))
+    }
+    /// The first argument, if it is of a type at once: longer ones cost more
+    /// than they tell.
+    fn first(&self, args: Option<Node>, src: &str, seen: &Seen, depth: u8) -> Option<String> {
+        let a = children(args?).find(|c| !c.kind().ends_with("comment"))?;
+        if self.y.literals.contains(&a.kind()) || a.kind() == "keyword_argument" { return None; }
+        self.read(a, src, seen, depth + 1).filter(|x| x.len() <= 40)
     }
     /// What a function gives back that is written where it is handed over.
     fn gives_back(&self, base: &str, f: Node, src: &str, seen: &Seen, depth: u8) -> Option<String> {
@@ -488,6 +601,7 @@ impl Reader {
     /// A name as an expression without local variables.
     fn holds(&self, name: &str, at: u32, seen: &Seen) -> Option<String> {
         if let Some((_, of)) = self.ahead.borrow().iter().rev().find(|x| x.0 == name) { return of.clone(); }
+        if !self.narrow.is_empty() && let Some(of) = self.known(name, at, seen) { return Some(of.to_string()); }
         match smallest(seen, name, at) {
             Some(l) => self.by.get(name)?.iter().rev().find(|t| t.at <= at && t.scope == l)?.of.clone(),
             None => match self.loose(name, at) { Some(t) => t.of.clone(), None => Some(name.into()) },
@@ -517,6 +631,8 @@ impl Reader {
         let (_, o, _) = self.y.members.iter().find(|m| m.0 == p.kind())?;
         self.read(p.child_by_field_name(o)?, src, seen, 0)
     }
+    /// See `Reader::parts`.
+    pub fn take_parts(&mut self) -> Vec<(Span, String, u32)> { std::mem::take(&mut self.parts).into_values().collect() }
     /// Ordered, so that one can be looked up.
     pub fn done(self) -> Vec<HoldFact> {
         let mut v: Vec<HoldFact> = self.out.into_iter().filter(|h| !h.holds.is_empty()).map(|h| HoldFact { of: h.of, name: h.name, holds: h.holds }).collect();

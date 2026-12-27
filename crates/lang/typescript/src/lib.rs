@@ -25,7 +25,7 @@ const EXTS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 
 impl LanguageModule for TypeScript {
     fn id(&self) -> &'static str { "typescript" }
-    fn version(&self) -> u32 { 11 }
+    fn version(&self) -> u32 { 12 }
     fn extension(&self, name: &str) -> Option<&'static str> { match name { "typescript" | "ts" => Some("ts"), "tsx" => Some("tsx"), "javascript" | "js" => Some("js"), _ => None } }
     fn matches(&self, path: &str) -> bool {
         path.rsplit_once('.').is_some_and(|(_, e)| EXTS.contains(&e))
@@ -81,7 +81,7 @@ fn function_in<'t>(v: Node<'t>, src: &str) -> Option<Node<'t>> {
     if !WRAPPERS.contains(&callee.rsplit('.').next()?) { return None; }
     function_in(v.child_by_field_name("arguments")?.named_child(0)?, src)
 }
-const DEF_NODES: [&str; 31] = [
+const DEF_NODES: &[&str] = &[
     "assignment_expression",
     "required_parameter", "optional_parameter", "pair", "shorthand_property_identifier", "shorthand_property_identifier_pattern", "object_assignment_pattern",
     "function_declaration", "generator_function_declaration", "function_signature", "class_declaration", "abstract_class_declaration", "interface_declaration",
@@ -155,6 +155,14 @@ fn at_module_level<'t>(at: Path<'_, 't>, n: Node<'t>) -> bool {
 fn top_level(n: Node) -> bool { let mut p = n.parent(); while let Some(x) = p { if VOCAB.functions.contains(&x.kind()) { return false; } p = x.parent(); } true }
 fn unquote(s: &str) -> &str { s.trim_matches(['"', '\'', '`']) }
 
+/// The names that a pattern binds. Defaults, computed keys and types inside it
+/// are uses.
+fn bound<'t>(p: Node<'t>, out: &mut Vec<Node<'t>>) {
+    if matches!(p.kind(), "identifier" | "shorthand_property_identifier_pattern" | "type_identifier") { out.push(p); }
+    let used = |c: &Node| matches!(p.kind(), "assignment_pattern" | "object_assignment_pattern") && p.child_by_field_name("right").is_some_and(|r| r.id() == c.id()) || matches!(c.kind(), "computed_property_name" | "type_annotation");
+    for c in children(p).filter(|c| !used(c)) { bound(c, out); }
+}
+
 impl Rules for TsRules {
     fn lang(&self) -> &'static str { self.0 }
     fn is_use<'t>(&self, _: Path<'_, 't>, n: Node<'t>) -> bool { n.kind() == "shorthand_property_identifier" }
@@ -166,8 +174,8 @@ impl Rules for TsRules {
                 ("public_field_definition", "name", "type", "value"), ("field_definition", "property", "", "value"), ("property_signature", "name", "type", ""), ("pair", "key", "", "value")],
             each: &[("for_in_statement", "left", "right")],
             patterns: &[("object_pattern", Parts("key", "value")), ("array_pattern", Row), ("assignment_pattern", Same("left")), ("object_assignment_pattern", Same("left"))],
-            makes: &[("new_expression", "constructor"), ("as_expression", "")], members: &[("member_expression", "object", "property")], calls: &[("call_expression", "function", "arguments")],
-            elements: &[("subscript_expression", "object")], lists: &["array"], objects: &["object"], settles: &["await_expression"],
+            makes: &[("new_expression", "constructor"), ("as_expression", ""), ("type_assertion", "0")], members: &[("member_expression", "object", "property")], calls: &[("call_expression", "function", "arguments")],
+            elements: &[("subscript_expression", "object")], lists: &["array"], objects: &["object"], settles: &["await_expression"], yields: &["yield_expression"],
             choices: &[("ternary_expression", "consequence"), ("binary_expression", "")], aliases: &[("type_alias_declaration", "value")],
             turns: &[("Object.values", "values"), ("Object.entries", "entries"), ("Array.from", ""), ("structuredClone", ""), ("Object.freeze", ""), ("Promise.all", "all"), ("Promise.race", "race"), ("Promise.any", "race")],
             functions: &["function_declaration", "function_expression", "arrow_function", "method_definition", "generator_function_declaration", "generator_function", "method_signature", "function_signature", "abstract_method_signature"], result: "return_type", returns: "return_statement", literals: &FN_VALUES, generics: &["type_parameters"],
@@ -252,6 +260,8 @@ impl Rules for TsRules {
                 push(match f { Some(f) if f.kind() == "class" => SymbolKind::Class, Some(_) => SymbolKind::Function, None => SymbolKind::Constant }, name, n, f.and_then(|f| f.child_by_field_name("parameters")), f.and_then(|f| f.child_by_field_name("body")), true)
             }
             "shorthand_property_identifier" if parent.is_some() && kept(at, n) => push(SymbolKind::Property, n, n, None, None, false),
+            // `const add = function inner() {}`: it knows itself by a name of its own.
+            "function_expression" if !default && at.parent(n).is_none_or(|p| p.kind() != "assignment_expression") => if let Some(name) = field("name").filter(|x| field("body").is_some_and(|b| kit::text(b, src).contains(kit::text(*x, src)))) { push(SymbolKind::Function, name, name, None, None, false) },
             // `export const { read, write } = store;`
             "shorthand_property_identifier_pattern" => {
                 let mut p = at.parent(n);
@@ -260,7 +270,18 @@ impl Rules for TsRules {
                 push(SymbolKind::Constant, n, n, None, None, at.parent(d).is_some_and(|l| exported_outer(at, l).1))
             }
             "variable_declarator" => {
-                let Some(name) = field("name").filter(|x| x.kind() == "identifier") else { return };
+                let Some(name) = field("name") else { return };
+                if name.kind() != "identifier" {
+                    // `const [d, { a: e }] = all;`, where `{ f }` is a node of its own.
+                    if !at_module_level(at, n) || takes_module(n, src) { return; }
+                    let of = at.parent(n);
+                    let exported = of.is_some_and(|l| exported_outer(at, l).1);
+                    let kind = if of.and_then(|d| d.child(0)).is_some_and(|c| c.kind() == "const") { SymbolKind::Constant } else { SymbolKind::Variable };
+                    let mut v = vec![];
+                    bound(name, &mut v);
+                    for x in v.into_iter().filter(|x| x.kind() == "identifier") { push(kind, x, x, None, None, exported); }
+                    return;
+                }
                 let Some(decl) = at.parent(n) else { return };
                 let f = field("value").and_then(|v| function_in(v, src));
                 if f.is_none() && !at_module_level(at, n) { return; }
@@ -370,8 +391,9 @@ impl Rules for TsRules {
                 let mut names = Vec::new();
                 let mut up = n.parent();
                 while let Some(x) = up.filter(|x| matches!(x.kind(), "await_expression" | "parenthesized_expression" | "as_expression")) { up = x.parent(); }
-                // `require("a").b`: one thing of it.
-                let part = up.filter(|x| x.kind() == "member_expression" && mech == ImportMechanism::Require).and_then(|x| x.child_by_field_name("property")).map(t);
+                // `require("a").b`, and `import("./a").B` as a type: one thing of it.
+                let of = up.filter(|x| x.kind() == "member_expression").and_then(|x| x.child_by_field_name("property")).filter(|p| mech == ImportMechanism::Require || n.parent() == up && !matches!(kit::text(*p, src), "then" | "catch" | "finally"));
+                let part = of.map(t);
                 if part.is_some() { up = up.and_then(|x| x.parent()); }
                 let part = part.unwrap_or_else(|| "*".into());
                 // `module.exports = require("a")`, or in it `{ a: require("a"), ...require("b") }`.
@@ -401,8 +423,8 @@ impl Rules for TsRules {
                 }
                 // `run(require("a").b)`: used without a name of its own.
                 if names.is_empty() && part != "*" { names.push(ImportedName { name: part.clone(), alias: String::new() }); }
-                // Cover only the specifier, so other identifiers stay visible.
-                out.push(ImportFact { specifier: unquote(kit::text(arg, src)).into(), mechanism: mech, names, span: span(arg), in_def: None, exported: false, public: false, hidden: false });
+                // Cover only the specifier and that, so other identifiers stay visible.
+                out.push(ImportFact { specifier: unquote(kit::text(arg, src)).into(), mechanism: mech, names, span: Span::new(arg.start_byte(), of.unwrap_or(arg).end_byte()), in_def: None, exported: false, public: false, hidden: false });
             }
             _ => {}
         }
@@ -419,20 +441,16 @@ impl Rules for TsRules {
                 // A function kept in a constant is a definition, which calls
                 // of it lead to, not a value of unknown origin.
                 if takes_module(n, src) || n.child_by_field_name("value").is_some_and(|v| function_in(v, src).is_some()) { return; }
-                (n.child_by_field_name("name"), ancestor(at, n, &["statement_block", "for_statement", "program"]))
+                // `var` holds in the whole function, whatever block it is in.
+                let of = at.parent(n).filter(|p| p.kind() == "variable_declaration").and_then(|_| ancestor(at, n, VOCAB.functions));
+                (n.child_by_field_name("name"), of.or_else(|| ancestor(at, n, &["statement_block", "for_statement", "program"])))
             }
             "type_parameter" => (n.child_by_field_name("name"), at.parent(n).and_then(|p| at.parent(p))),
             _ => return,
         };
         let (Some(p), Some(s)) = (pattern, scope) else { return };
         let mut v = Vec::new();
-        // Defaults, computed keys and types inside patterns are uses.
-        let mut todo = vec![p];
-        while let Some(x) = todo.pop() {
-            if matches!(x.kind(), "identifier" | "shorthand_property_identifier_pattern" | "type_identifier") { v.push(x); }
-            let used = |c: &Node| matches!(x.kind(), "assignment_pattern" | "object_assignment_pattern") && x.child_by_field_name("right").is_some_and(|r| r.id() == c.id()) || matches!(c.kind(), "computed_property_name" | "type_annotation");
-            todo.extend(children(x).filter(|c| !used(c)));
-        }
+        bound(p, &mut v);
         out.extend(v.into_iter().map(|x| Local { name: kit::text(x, src).into(), scope: span(s) }));
     }
     fn reference<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref> {
@@ -656,6 +674,7 @@ impl TsResolver {
     }
 }
 impl ImportResolver for TsResolver {
+    fn for_all(&self, path: &str) -> bool { path.ends_with(".d.ts") }
     fn resolve(&self, from: &str, i: &ImportFact, p: &dyn ProjectView) -> Vec<ImportTarget> {
         let s = i.specifier.as_str();
         if s.is_empty() { return vec![]; }

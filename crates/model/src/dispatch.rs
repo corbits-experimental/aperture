@@ -51,6 +51,25 @@ fn role(g: &CodeGraph, m: usize) -> Role {
         None => Role::Unknown,
     }
 }
+/// Whether two functions of Go may give back the same: not if it is a
+/// different number of things, or `string` in one and `int` in the other.
+fn gives_same(a: &str, m: &str, b: &str, n: &str) -> bool {
+    const BASIC: &[&str] = &["bool", "error", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "float32", "float64", "complex64", "complex128"];
+    let all = |s: &str, name: &str| -> Option<Vec<String>> {
+        let list = &s[s.find(name)? + name.len()..];
+        let list = &list[list.find('(')?..];
+        let mut open = 0;
+        let end = list.char_indices().find(|(_, c)| { match c { '(' => open += 1, ')' => open -= 1, _ => {} } open == 0 })?.0;
+        let r = list[end + 1..].trim().trim_end_matches('{').trim();
+        if r.contains(['…', '`', '/']) { return None; }
+        let r = r.strip_prefix('(').and_then(|r| r.strip_suffix(')')).unwrap_or(r);
+        if r.contains(['(', '[', '{']) { return None; }
+        Some(r.split(',').map(str::trim).filter(|p| !p.is_empty()).map(|p| match p.rsplit(' ').next().unwrap_or(p) { "byte" => "uint8", "rune" => "int32", t => t }.to_string()).collect())
+    };
+    let (Some(x), Some(y)) = (all(a, m), all(b, n)) else { return true };
+    let basic = |t: &String| BASIC.contains(&t.as_str());
+    x.len() == y.len() && x.iter().zip(&y).all(|(x, y)| x == y || !basic(x) || !basic(y))
+}
 fn arity(signature: &str, name: &str) -> Option<usize> {
     let rest = &signature[signature.find(name)? + name.len()..];
     let list = &rest[rest.find('(')?..];
@@ -110,7 +129,10 @@ impl Dispatch {
         let some: Vec<(usize, SymbolKind)> = g.par_nodes().filter(|(_, n)| n.kind == NodeKind::Symbol).filter_map(|(i, n)| SymbolKind::parse(n.sub()).filter(|k| k.is_type() || matches!(k, SymbolKind::Impl | SymbolKind::Method | SymbolKind::Property)).map(|k| (i, k))).collect();
         let types: Vec<usize> = some.iter().filter(|x| x.1.is_type()).map(|x| x.0).collect();
         let mut t = Types { g, own: types.iter().map(|t| (*t, inside(*t).filter(member).collect())).collect(), ups: Default::default() };
-        let by_name: FxHashMap<(&str, &str), usize> = types.iter().map(|t| ((folder(*t), g.at(*t).name()), *t)).collect();
+        // Of several with one name the first by place: rows have no fixed order.
+        let place = |i: usize| { let n = g.at(i); (n.path(), n.start) };
+        let mut by_name: FxHashMap<(&str, &str), usize> = FxHashMap::default();
+        for t in &types { by_name.entry((folder(*t), g.at(*t).name())).and_modify(|k| if place(*t) < place(*k) { *k = *t }).or_insert(*t); }
         // Implementation blocks by file, to find the one a link stands in.
         let mut blocks: FxHashMap<&str, Vec<(u32, u32, usize)>> = FxHashMap::default();
         let mut held = vec![];
@@ -178,7 +200,7 @@ impl Dispatch {
         let fits = |asked: usize, has: usize| {
             let (a, b) = (g.at(asked), g.at(has));
             match (role(asked), role(has)) { (Role::Function, Role::Data | Role::Getter) | (Role::Data, Role::Function) => return false, (Role::Function, Role::Function) => {}, _ => return true }
-            match (arity(a.signature(), a.name()), arity(b.signature(), b.name())) { (Some(x), Some(y)) => if a.lang() == "go" { x == y } else { y <= x || b.signature().contains("...") || a.signature().contains("...") }, _ => true }
+            match (arity(a.signature(), a.name()), arity(b.signature(), b.name())) { (Some(x), Some(y)) => if a.lang() == "go" { x == y && gives_same(a.signature(), a.name(), b.signature(), b.name()) } else { y <= x || b.signature().contains("...") || a.signature().contains("...") }, _ => true }
         };
         type Fit = (Vec<(usize, usize)>, Vec<(usize, Option<Vec<usize>>)>);
         let found: Vec<(usize, Fit)> = asked.par_iter().map(|(i, want)| {
