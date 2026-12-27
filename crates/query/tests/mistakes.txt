@@ -904,3 +904,30 @@ find functions f group by f.owner show f.owner, f.lines
 find functions f group by f.owner show f.owner, f.lines
                                                 ^^^^^^^ a group has many of these; it can show what it is grouped by, `count`, `sum(…)` and `max(…)`
 try: max(f.lines)   or   group by …, f.lines
+
+
+find functions f where f.lines - f.lines at "main" >= 25
+---
+find functions f where f.lines - f.lines at "main" >= 25
+                               ^ a difference is not a value here: add to the other side of the comparison
+try: f.lines >= f.lines at "main" + 25
+
+
+find functions f where f.lines at "main" + 25 <= f.lines
+---
+find functions f where f.lines at "main" + 25 <= f.lines
+                                         ^ what is added stands on the right side of the comparison
+try: f.lines >= f.lines at "main" + 25
+
+
+find functions f where f.lines - 3 > 10
+---
+find functions f where f.lines - 3 > 10
+                               ^ what is added stands on the right side of the comparison
+try: f.lines > 13
+
+
+find functions f where f.name = f.file + 3
+---
+find functions f where f.name = f.file + 3
+                                ^^^^^^ `name` is no number, so nothing can be added to it

@@ -120,7 +120,7 @@ fn call(c: &Client, p: &Value, watch: &Progress) -> Value {
     let args = p["arguments"].as_object().cloned().unwrap_or_default();
     let r = route(name, args, c.limits()).and_then(|(q, format)| {
         let mut r = c.call_with(&q, watch)?;
-        if let Some(f) = format { r.data = c.call(&Request::new("render", json!({ "report": aperture_service::to_report(&q.op, &r.data), "format": f }).as_object().unwrap().clone()))?.data; if let Value::String(s) = r.data { return Ok(s); } }
+        if let Some(f) = format { r.data = c.call(&Request::new("render", json!({ "report": aperture_service::to_report(&q.op, &r.data), "format": f }).as_object().unwrap().clone()))?.data; if let Value::String(mut s) = r.data { for w in &r.warnings { s.push_str(&format!("\n{w}\n")); } return Ok(s); } }
         if q.op == "catalogue" && let Value::String(s) = r.data { return Ok(s); }
         serde_json::to_string(&r).map_err(|e| Error::backend("json", e))
     });

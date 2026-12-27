@@ -5,7 +5,7 @@
 //! after the other where it is not.
 
 use std::collections::{BTreeMap, VecDeque};
-use crate::plan::{Cond, Op, Plan, Set, Source, Test, Way};
+use crate::plan::{Cond, Op, Plan, Set, Source, Test, Way, plus};
 use crate::net::Seen;
 use crate::relation::{Database, Link, Val};
 use crate::sets::{Bits, Found};
@@ -110,7 +110,7 @@ fn toward(c: Cond, x: &str) -> Cond {
         // For all of `x` at once, not for one after the other.
         Cond::Some(s) if matches!(&*s, Set::Linked { set, within: Some(_), least: 1, .. } if me(set)) => { let Set::Linked { rel, back, within: Some(to), .. } = *s else { unreachable!() }; Cond::Link { var: x.into(), rel, back, to } }
         Cond::Link { var, rel, back, to } if var != x && me(&to) => Cond::Link { var: x.into(), rel, back: !back, to: Set::Var(var).into() },
-        Cond::Compare(a, op, b) if a.0 != x && b.0 == x => Cond::Compare(b, op.turned(), a),
+        Cond::Compare(a, op, b, n) if a.0 != x && b.0 == x => Cond::Compare(b, op.turned(), a, -n),
         Cond::Not(c) => Cond::Not(toward(*c, x).into()),
         Cond::And(v) => Cond::And(v.into_iter().map(|c| toward(c, x)).collect()),
         Cond::Or(v) => Cond::Or(v.into_iter().map(|c| toward(c, x)).collect()),
@@ -388,9 +388,10 @@ impl<'a, 'd> Run<'a, 'd> {
             Cond::In(a, s) if a == x && !self.free(s).iter().any(|v| v == x) => { let s = self.set(s)?; Found { yes: these.and(&s.yes), may: these.and(&s.may), more: false, open: if s.more { these.clone() } else { Bits::default() } } }
             Cond::Link { var, rel, back, to } if var == x && !self.free(to).iter().any(|v| v == x) => { let to = self.set(to)?; self.linked(these, rel, *back, &to)? }
             Cond::Test { var, from, test } if var == x => self.tested(these, from, test)?,
-            Cond::Compare(a, op, b) if a.0 == x && b.0 != x => {
+            Cond::Compare(a, op, b, n) if a.0 == x && b.0 != x => {
                 let mut out = Found::default();
                 for (v, sure) in self.values(&b.1, self.is(&b.0))? {
+                    let v = plus(v, *n);
                     let t = if *op == Op::Eq { Test::Is(v) } else { Test::Than(*op, v) };
                     let f = self.tested(these, &a.1, &t)?;
                     out = out.either(&Found { yes: if sure { f.yes } else { Bits::default() }, may: f.may, ..Default::default() });
@@ -472,8 +473,9 @@ impl<'a, 'd> Run<'a, 'd> {
                 (t.0, t.1, false)
             }
             Cond::Test { var, from, test } => { let v = self.values(from, self.is(var))?; (v.iter().any(|(v, s)| *s && test.told(v) == Some(true)), v.iter().any(|(v, _)| test.told(v) != Some(false)), false) }
-            Cond::Compare(a, op, b) => {
-                let (x, y) = (self.values(&a.1, self.is(&a.0))?, self.values(&b.1, self.is(&b.0))?);
+            Cond::Compare(a, op, b, n) => {
+                let (x, mut y) = (self.values(&a.1, self.is(&a.0))?, self.values(&b.1, self.is(&b.0))?);
+                for v in &mut y { v.0 = plus(std::mem::replace(&mut v.0, Val::Unknown), *n); }
                 let some = |sure: bool| x.iter().any(|(a, s)| y.iter().any(|(b, t)| if sure { *s && *t && op.told(a, b) == Some(true) } else { op.told(a, b) != Some(false) }));
                 (some(true), some(false), false)
             }

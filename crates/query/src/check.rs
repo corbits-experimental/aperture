@@ -286,7 +286,7 @@ impl Check<'_> {
         let mut all = vec![];
         for h in holes(code) {
             if let Some((v, there)) = self.scope.iter().rev().find_map(|s| Some((s.id.clone(), s.holes.iter().find(|x| x.0 == h)?.1.clone()))) {
-                all.push(Cond::Compare((id.clone(), vec![held(code, of, &h)]), Op::Eq, (v, vec![there])));
+                all.push(Cond::Compare((id.clone(), vec![held(code, of, &h)]), Op::Eq, (v, vec![there]), 0));
                 continue;
             }
             if let Some(o) = self.holes.iter().find(|x| x.0 == h && x.1 != code) { return Err(wrong(at, format!("`${h}` is also in `{}`; that both are the same can be said only of code with a name", o.1)).or(format!("find `{}` x, `{code}` y   and then speak of x and y", o.1))); }
@@ -512,6 +512,8 @@ impl Check<'_> {
             self.own(s)?; return Ok(Cond::Count(self.set(s)?.0.into(), op, n));
         }
         if matches!(y.x, ExprX::Count(_)) { return self.compare(y, op.turned(), x, at); }
+        // `f.lines at "main" + 25`
+        let (y, more) = if let ExprX::Plus(e, n) = &y.x { (&**e, *n) } else { (y, 0) };
         let (ExprX::Prop { of, word, rev }, y_) = (&x.x, &y.x) else {
             if matches!(y.x, ExprX::Prop { .. }) && !matches!(x.x, ExprX::Prop { .. } | ExprX::Set(_)) { return self.compare(y, op.turned(), x, at); }
             let e = wrong(x.at, "this is a thing, not a value; compare one of its properties");
@@ -524,6 +526,7 @@ impl Check<'_> {
             let (from, sort) = whole(m.prop(word, &t, rev.as_deref(), x.at)?);
             let test = |t: Val| if op == Op::Eq { Test::Is(t) } else { Test::Than(op, t) };
             let mismatch = |what: &str| wrong(y.at, format!("`{word}` is {}, and this is {what}", match sort { Sort::Number => "a number", Sort::YesNo => "a yes or no", Sort::Date => "a date", _ => "text" }));
+            if more != 0 && sort != Sort::Number { return Err(wrong(y.at, format!("`{word}` is no number, so nothing can be added to it"))); }
             let val = match (y_, sort) {
                 (ExprX::Prop { of: o, word: w, rev: r }, _) => {
                     // The other side must be one thing.
@@ -531,13 +534,13 @@ impl Check<'_> {
                         let (s, t) = m.set(o)?;
                         let id = m.fresh("(other");
                         let (f, _) = whole(m.prop(w, &t, r.as_deref(), y.at)?);
-                        return Ok(Cond::Some(s.filter(&id, Cond::Compare((id.clone(), f), op.turned(), (v, from))).into()));
+                        return Ok(Cond::Some(s.filter(&id, Cond::Compare((id.clone(), f), op.turned(), (v, from), -more)).into()));
                     }
                     let (u, t) = { let (Set::Var(u), t) = m.set(o)? else { return Err(wrong(o.at, "only a named thing can stand on this side").or(format!("{} {} {}", m.text(y.at), op.turned().sign(), m.text(x.at)))) }; (u, t) };
                     let (f, s) = whole(m.prop(w, &t, r.as_deref(), y.at)?);
                     let text = |s: Sort| matches!(s, Sort::Text | Sort::Path | Sort::Choice);
                     if s != sort && !(text(s) && text(sort)) { return Err(wrong(at, format!("`{word}` and `{w}` cannot be compared"))); }
-                    return Ok(Cond::Compare((v, from), op, (u, f)));
+                    return Ok(Cond::Compare((v, from), op, (u, f), more));
                 }
                 (ExprX::Number(n), Sort::Number) => Val::Int(*n),
                 (ExprX::Text(s), Sort::Date) => Val::Int(moment(s, m.now).ok_or_else(|| wrong(y.at, "this is not a date").or("\"2026-01-31\"   or   \"90 days ago\""))?),

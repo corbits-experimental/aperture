@@ -94,6 +94,11 @@ fn history_follows_renames_and_moves() {
     assert_eq!(p.json(&["analyze", "trend"])["lines"][0]["points"].as_array().unwrap().len(), 3, "measuring again replaces");
     // A name that looks like an option must not reach git as one.
     assert_ne!(p.raw(&["diff", "--", "--output=/tmp/x", "HEAD"]).0, 0);
+    p.write(&[("src/n.rs", "pub fn grows() {\n}\npub fn stays() {\n}\n")]);
+    p.commit("four");
+    p.write(&[("src/n.rs", "pub fn grows() {\n    a();\n    b();\n}\npub fn stays() {\n    a();\n}\n")]);
+    let grew = |n: u32| p.json(&["-f", "json", "ask", &format!("find functions f where f.lines >= f.lines at \"HEAD\" + {n} show f.name")])["rows"].to_string();
+    assert_eq!((grew(2), grew(3)), ("[[\"grows\"]]".into(), "[]".into()));
 }
 
 /// `line, from, to, symbol, definition`

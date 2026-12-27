@@ -18,7 +18,8 @@ pub struct Service {
     stats: Mutex<IndexStats>,
     pub(crate) precise: crate::precise::Precise,
 }
-struct Args<'a> { op: &'a str, map: &'a Map<String, Value>, seen: Mutex<Vec<&'static str>> }
+struct Args<'a> { op: &'a str, map: &'a Map<String, Value>, seen: Mutex<Vec<&'static str>>, /// What to say along with the answer.
+    told: Mutex<Vec<String>> }
 impl Args<'_> {
     fn opt<T: DeserializeOwned>(&self, k: &'static str) -> Result<Option<T>> {
         self.seen.lock().unwrap().push(k);
@@ -107,7 +108,7 @@ impl Service {
     pub fn call(&self, r: &Request) -> Result<Reply> { self.call_with(r, &Progress::default()) }
     /// `watch` says how far it is, and stops what takes long.
     pub fn call_with(&self, r: &Request, watch: &Progress) -> Result<Reply> {
-        let a = Args { op: &r.op, map: &r.args, seen: Mutex::new(vec![]) };
+        let a = Args { op: &r.op, map: &r.args, seen: Mutex::default(), told: Mutex::default() };
         let limit = a.opt::<usize>("limit")?.unwrap_or(100).clamp(1, 1_000_000);
         let max_bytes = a.opt::<usize>("max_bytes")?.unwrap_or(usize::MAX).max(2000);
         let from: usize = match a.opt::<String>("cursor")? { None => 0, Some(c) => c.parse().map_err(|_| Error::invalid("bad cursor"))? };
@@ -124,6 +125,7 @@ impl Service {
             full(self.index_precisely()?)?
         } else if write { let _g = turn(watch, || self.alone())?; self.run(&a, from + limit, watch)? } else { let _g = self.gate.read().unwrap(); self.run(&a, from + limit, watch)? };
         let mut reply = Reply { schema: 1, snapshot: self.aperture.generation(), truncated: false, total: None, next_cursor: None, warnings: self.aperture.warnings.clone(), data: Value::Null };
+        reply.warnings.append(&mut a.told.lock().unwrap());
         let mut page = |v: Vec<Value>, total: usize, room: usize| {
             let (mut size, mut out) = (0, vec![]);
             for x in v.into_iter().skip(from).take(limit) {
@@ -263,7 +265,16 @@ impl Service {
                 let only: Vec<&str> = only.split(',').map(str::trim).filter(|w| !w.is_empty()).collect();
                 if let Some(w) = only.iter().find(|w| !CHANGES.contains(w)) { return Err(Error::invalid(format!("`only` is one or more of {}, with a comma between them, and not `{w}`", CHANGES.join(", ")))); }
                 let within = aperture_lib::module_api::within(&path)?;
-                full(e.semantic_diff(&f, t.as_deref())?.into_iter().filter(|c| (only.is_empty() || only.contains(&c.change.as_str())) && kind.as_ref().is_none_or(|k| c.kind == *k) && (within(&c.path) || c.old_path.as_deref().is_some_and(&within))).collect())
+                // What moved out of a directory is gone from there too: whoever
+                // asks for `removed` alone should hear of it.
+                let (v, other): (Vec<_>, Vec<_>) = e.semantic_diff(&f, t.as_deref())?.into_iter()
+                    .filter(|c| (within(&c.path) || c.old_path.as_deref().is_some_and(&within)) && (kind.as_ref().is_none_or(|k| c.kind == *k) || c.kind == "file" && !only.is_empty()))
+                    .partition(|c| (only.is_empty() || only.contains(&c.change.as_str())) && kind.as_ref().is_none_or(|k| c.kind == *k));
+                if only.iter().any(|w| matches!(*w, "added" | "removed")) {
+                    let left: Vec<String> = ["moved", "renamed"].into_iter().flat_map(|w| [false, true].map(|file| (w, file))).filter_map(|(w, file)| { let k = other.iter().filter(|c| c.change == w && (c.kind == "file") == file).count(); (k > 0).then(|| format!("{k} {w}{}", match (file, k) { (true, 1) => " file", (true, _) => " files", _ => "" })) }).collect();
+                    if !left.is_empty() { a.told.lock().unwrap().push(format!("besides these there are {}: add `moved,renamed` to `only` to see them. A file that moved takes along all that is in it", left.join(", "))); }
+                }
+                full(v)
             }
             "backfill" => { let n = a.opt("commits")?.unwrap_or(1000); a.done()?; Ok(Out::One(js(e.backfill(n)?)?)) }
             "import_view" => {

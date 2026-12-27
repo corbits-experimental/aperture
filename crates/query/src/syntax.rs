@@ -50,7 +50,8 @@ pub enum CondX {
 #[derive(Clone, Debug, PartialEq)]
 pub struct E { pub at: At, pub x: ExprX }
 #[derive(Clone, Debug, PartialEq)]
-pub enum ExprX { Number(i64), Text(String), Prop { of: S, word: String, rev: Option<String> }, Count(Option<S>), Sum(Box<E>), Max(Box<E>), Set(S), Route }
+pub enum ExprX { Number(i64), Text(String), Prop { of: S, word: String, rev: Option<String> }, Count(Option<S>), Sum(Box<E>), Max(Box<E>), Set(S), Route, /// A property and so much more, on the right of a comparison.
+    Plus(Box<E>, i64) }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Query {
@@ -941,6 +942,7 @@ impl Parser<'_> {
                 return Ok(if v.len() == 1 { v.pop().unwrap() } else { C { at: all, x: CondX::Or(v) } });
             }
         }
+        if matches!(self.peek(), T::Sign("-" | "+")) { return self.compared(from, e).map(|_| unreachable!("a difference is always refused")); }
         let ExprX::Prop { of, word, rev: None } = e.x else { return Err(self.expected("a comparison")) };
         // `f.file changed since main` speaks of a file, not of its name.
         if self.predicate_follows() && let Some(was) = self.noun(&word) { let s = if self.w.around(&word) { S { at: e.at, x: SetX::Around(of.into(), word) } } else { self.related(e.at, &word, was, false, of)? }; return self.said(from, s); }
@@ -965,6 +967,24 @@ impl Parser<'_> {
             let c = C { at: end(self), x: CondX::Like(a, s) };
             return Ok(if not { denied(c.at, c) } else { c });
         }
+        // `f.lines - f.lines at "main" >= 25`: what is added stands on the right.
+        if matches!(self.peek(), T::Sign("-" | "+")) && matches!(a.x, ExprX::Prop { .. }) {
+            let minus = self.here();
+            if let Some((n, _)) = self.offset() {
+                let p = wrong(minus, "what is added stands on the right side of the comparison");
+                let op = self.peek().clone();
+                self.next();
+                let op = match op { T::Sign("=") => Op::Eq, T::Sign("!=") => Op::Ne, T::Sign("<") => Op::Lt, T::Sign("<=") => Op::Le, T::Sign(">") => Op::Gt, T::Sign(">=") => Op::Ge, _ => return Err(p) };
+                let b = self.expr()?;
+                return Err(match b.x { ExprX::Number(m) => p.or(format!("{} {} {}", expr(&a), op.sign(), m - n)), ExprX::Prop { .. } => p.or(format!("{} {} {}", expr(&b), op.turned().sign(), expr(&E { at, x: ExprX::Plus(a.into(), n) }))), _ => p });
+            }
+            self.next();
+            let from = self.expr()?;
+            let op = self.peek().clone();
+            let p = wrong(minus, "a difference is not a value here: add to the other side of the comparison");
+            self.next();
+            return Err(match (op, self.peek()) { (T::Sign(o @ ("=" | "!=" | "<" | "<=" | ">" | ">=")), T::Number(n)) if matches!(from.x, ExprX::Prop { .. }) => p.or(format!("{} {o} {} + {n}", expr(&a), expr(&from))), _ => p });
+        }
         let op = match self.peek() { T::Sign("=") => Op::Eq, T::Sign("!=") => Op::Ne, T::Sign("<") => Op::Lt, T::Sign("<=") => Op::Le, T::Sign(">") => Op::Gt, T::Sign(">=") => Op::Ge, _ => return Err(self.expected("a comparison such as `>= 10`")) };
         self.next();
         // `f.exported = true` is `f.exported`.
@@ -974,7 +994,8 @@ impl Parser<'_> {
             let c = C { at: end(self), x: CondX::Flag(of.clone(), word.clone()) };
             return Ok(if (w == "true") == (op == Op::Eq) { c } else { denied(c.at, c) });
         }
-        let b = self.expr()?;
+        let mut b = self.expr()?;
+        if matches!(b.x, ExprX::Prop { .. }) && let Some((n, _)) = self.offset() { b = E { at: b.at.to(self.last()), x: ExprX::Plus(b.into(), n) }; }
         // `x.function = f`: the same thing, not only one of the same name.
         if let (ExprX::Prop { of, word, rev: None }, ExprX::Set(s), Op::Eq | Op::Ne) = (&a.x, &b.x, op) && self.w.around(word) {
             let c = C { at: end(self), x: CondX::Is(S { at: a.at, x: SetX::Around(of.clone().into(), word.clone()) }, How::Same, s.clone()) };
@@ -985,6 +1006,13 @@ impl Parser<'_> {
         if value(&a) && value(&b) { return Err(wrong(end(self), "this compares two values, not anything that was found")); }
         if value(&a) { self.old(a.at, "a value comes second"); return Ok(C { at: end(self), x: CondX::Compare(b, op.turned(), a) }); }
         Ok(C { at: end(self), x: CondX::Compare(a, op, b) })
+    }
+    /// `+ 25` or `- 25`
+    fn offset(&mut self) -> Option<(i64, At)> {
+        let less = match self.peek() { T::Sign("+") => false, T::Sign("-") => true, _ => return None };
+        let T::Number(n) = *self.after(1) else { return None };
+        self.next(); self.next();
+        Some((if less { -n } else { n }, self.last()))
     }
     fn expr(&mut self) -> P<E> { if self.is("sum") || self.is("max") { self.deeper(Self::expr_) } else { self.expr_() } }
     fn expr_(&mut self) -> P<E> {
@@ -1111,6 +1139,7 @@ fn expr(e: &E) -> String {
         ExprX::Prop { of, word, rev: r } => format!("{}{word}{}", format!("{}.", subject(of)), r.as_ref().map_or(String::new(), |r| format!(" at {}", rev(r)))),
         ExprX::Count(None) => "count".into(), ExprX::Count(Some(s)) => format!("count({})", narrowed(s)),
         ExprX::Sum(e) => format!("sum({})", expr(e)), ExprX::Max(e) => format!("max({})", expr(e)), ExprX::Set(s) => set(s, true),
+        ExprX::Plus(e, n) => format!("{} {} {}", expr(e), if *n < 0 { '-' } else { '+' }, n.unsigned_abs()),
     }
 }
 /// Every hole that has a name, and the code it is in.

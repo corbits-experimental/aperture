@@ -84,7 +84,7 @@ fn cond(d: &mut Dice, depth: u32, at: &Scope) -> Cond {
     let var = |d: &mut Dice| { let n = at.vars.len() as u64; at.vars[if d.roll(3) > 0 { n - 1 } else { d.roll(n) } as usize].clone() };
     let leaf = |d: &mut Dice| match d.roll(3) {
         0 => Cond::Test { var: var(d), from: source(d), test: if d.roll(3) == 0 { Test::Is(Val::Int(d.roll(4) as i64)) } else { Test::Than(op(d), Val::Int(d.roll(4) as i64)) } },
-        1 => { let a = (var(d), source(d)); let o = op(d); Cond::Compare(a, o, (var(d), source(d))) }
+        1 => { let a = (var(d), source(d)); let o = op(d); let b = (var(d), source(d)); Cond::Compare(a, o, b, if d.roll(2) == 0 { 0 } else { d.roll(5) as i64 - 2 }) }
         _ => Cond::Test { var: var(d), from: vec![plan::Source::new("thing", 2)], test: Test::Like { glob: "a*".into(), path: false } },
     };
     if depth == 0 { return leaf(d); }

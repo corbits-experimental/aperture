@@ -140,7 +140,7 @@ if old:
     # Grown a lot, in the same file.
     for least in (25, 40, 60, 90, 130):
         v = {B[k] for k in A.keys() & B.keys() if (now.defs[B[k]][END] - now.defs[B[k]][LINE]) - (old.defs[A[k]][END] - old.defs[A[k]][LINE]) >= least}
-        if 5 <= len(v) <= 25: ask('grown', f'Which functions and methods{" in " + o.within if o.within else ""} have at least {least} lines more now than at `{rev}`, from the line of the name to the closing brace, and are still in the same file under the same name? Leave out test files.', map(now.show, v), FUN); break
+        if 5 <= len(v) <= 25: ask('grown', f'Which functions and methods{" in " + o.within if o.within else ""} have at least {least} lines more now than at `{rev}`, from the line of the name to the closing brace, and are still in the same file under the same name? Leave out test files.' + (' Count named functions that stand in no other function, and methods of classes, but no constructors, accessors, `#private` methods or functions in object literals.' if o.lang != 'go' else ''), map(now.show, v), FUN); break
     if 4 <= len(moved['']) <= 60: ask('moved', f'Which functions (not methods) with at least 4 lines{" in " + o.within if o.within else ""} are in another file now than at `{rev}`, under the same name and without any change to their text? Leave out test files.', map(now.show, moved['']), FUN + ', where it is now')
     # Changed, and no test comes there.
     changed = {B[k] for k in A.keys() & B.keys() if body(old, A[k], rev) != body(now, B[k], 'HEAD')}

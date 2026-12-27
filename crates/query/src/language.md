@@ -26,7 +26,7 @@ Say what to find, give it a name, and speak of it by that name.
 **A CONDITION is**
 <!--condition-->- a verb between two things: `f calls g`, `nothing calls f`
 <!--in-->- `f in "src/api"` (a path), `f in g` (stands within it: a function in a file or type, code in a function, a file in a directory), `f in SET` (is one of these)
-<!--property-->- `f.lines > 100`, with `= != < <= > >=`, a number, "text", or another property such as `g.lines`; `f.name like "get*"`, `c.text like "*TODO*"` (`*` is any text, so `"*.ts"` is what ends so; capitals matter). One of several: `(f.name = "a" or f.name = "b")`; there are no lists
+<!--property-->- `f.lines > 100`, with `= != < <= > >=`, a number, "text", or another property such as `g.lines`, also with `+ 25` or `- 25` after it; `f.name like "get*"`, `c.text like "*TODO*"` (`*` is any text, so `"*.ts"` is what ends so; capitals matter). One of several: `(f.name = "a" or f.name = "b")`; there are no lists
 <!--property-->- `f.exported`: a yes/no property alone
 <!--count-->- `count(SET) >= 10`, and for "there is none" `count(SET) = 0`; a count that depends on `f` names it: `count(functions g where g calls f)`
 <!--since-->- `f changed since REV`, `f added since REV`, `f.signature changed since REV`, `f.complexity at REV < 5`

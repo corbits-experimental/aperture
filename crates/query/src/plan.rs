@@ -111,9 +111,12 @@ pub enum Cond {
     Count(Box<Set>, Op, i64),
     /// Has one of these places a value that passes? No value never does.
     Test { var: String, from: Vec<Source>, test: Test },
-    Compare((String, Vec<Source>), Op, (String, Vec<Source>)),
+    /// The second value counts as this much more, if it is a number.
+    Compare((String, Vec<Source>), Op, (String, Vec<Source>), i64),
     Not(Box<Cond>), And(Vec<Cond>), Or(Vec<Cond>),
 }
+/// A number and so much more; anything else stays as it is.
+pub fn plus(v: Val, n: i64) -> Val { match v { Val::Int(i) => Val::Int(i.saturating_add(n)), v => v } }
 fn add(out: &mut Vec<String>, more: Vec<String>) { for m in more { if !out.contains(&m) { out.push(m); } } }
 impl Set {
     pub fn from(rel: &str, tests: Vec<(usize, Test)>, take: usize) -> Set { Set::From { rel: rel.into(), tests, take } }
@@ -181,7 +184,7 @@ impl Cond {
             Cond::In(v, s) | Cond::Link { var: v, to: s, .. } => { out.push(v.clone()); add(&mut out, s.free()); }
             Cond::Some(s) | Cond::Count(s, ..) => out = s.free(),
             Cond::Test { var, .. } => out.push(var.clone()),
-            Cond::Compare(a, _, b) => { out.push(a.0.clone()); add(&mut out, vec![b.0.clone()]); }
+            Cond::Compare(a, _, b, _) => { out.push(a.0.clone()); add(&mut out, vec![b.0.clone()]); }
             Cond::Not(c) => out = c.free(),
             Cond::And(v) | Cond::Or(v) => for c in v { add(&mut out, c.free()); },
         }
@@ -193,7 +196,7 @@ impl Cond {
             Cond::In(_, s) => format!("in {}", s.label()), Cond::Link { rel, back, to, .. } => format!("{} {rel} {}", way(back), to.label()),
             Cond::Some(s) => format!("some {}", s.label()), Cond::Count(s, o, n) => format!("count({}) {} {n}", s.label(), o.sign()),
             Cond::Test { from, test, .. } => format!("{} {}", from.first().map_or(String::new(), |f| f.with.iter().filter_map(|w| if let Val::Text(t) = &w.1 { Some(t.to_string()) } else { None }).next_back().unwrap_or_else(|| format!("{}.{}", f.rel, f.col))), test.label()),
-            Cond::Compare(_, o, _) => format!("compare {}", o.sign()), Cond::Not(c) => format!("not {}", c.label()), Cond::And(_) => "and".into(), Cond::Or(_) => "or".into(),
+            Cond::Compare(_, o, ..) => format!("compare {}", o.sign()), Cond::Not(c) => format!("not {}", c.label()), Cond::And(_) => "and".into(), Cond::Or(_) => "or".into(),
         }
     }
 }

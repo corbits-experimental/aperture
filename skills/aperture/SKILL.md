@@ -1,6 +1,6 @@
 ---
 name: aperture
-description: Answers questions about a codebase with the `aperture` command, from an index of the code and its git history. Use it first, before grep or git, for what takes more than one search or file to answer. About some code: who calls or uses it, directly or through others, what breaks if it changes, whether one thing reaches another, where a value ends up, every place of some form, how it came to be. About a change since a branch or commit: what is different, better or worse, how risky, what breaks, tests to run, forgotten files, lost error handling, new or removed copies and imports. About the whole project: size, languages, libraries, layers, circular imports, dead, copied or complex code, resource leaks, missed cancellation, risky files, commits that caused bugs, ownership. Not needed to read a file you know, to find an exact text or to look at one commit. For Rust, TypeScript, JavaScript, Python and Go.
+description: Answers questions about a codebase with the `aperture` command, from an index of the code and its git history. Use it first, before grep or git, for what takes more than one search or file to answer. About some code: who calls or uses it, directly or through others, what breaks if it changes, whether one thing reaches another, where a value ends up, every place of some form, how it came to be. About a change since a branch or commit: what was removed, moved or renamed, what grew, what is better or worse, how risky it is, what breaks, tests to run, forgotten files, lost error handling, new or removed copies and imports. About the whole project: size, languages, libraries, layers, circular imports, dead, copied or complex code, resource leaks, missed cancellation, risky files, commits that caused bugs, ownership. Not needed to read a file you know, to find an exact text or to look at one commit. For Rust, TypeScript, JavaScript, Python and Go.
 ---
 
 # Aperture
@@ -99,7 +99,7 @@ Run `aperture analyze NAME`:
 | What nothing in another file calls | `find functions f where not (functions g where g.file != f.file) calls f` |
 | Places in the code, by an example of it | ``find `parseInt($$$)` x where x in "src" and not x in tries`` |
 | Comments that say something | `find comments c where c.text like "*HACK*"` |
-| What has grown since a branch | `find functions f where f changed since "main" and f.lines at "main" < 50 and f.lines >= 50` |
+| What has grown by 25 lines or more since a branch | `find functions f where f.lines >= f.lines at "main" + 25 show f, f.lines at "main", f.lines` |
 | How many per group | `find commits c where c.is_fix and c.date > "90 days ago" and c touches "src/api" group by c.author sort by count show c.author, count` |
 | Counts, most first: write the count again to sort by it or show it | `find files f sort by count(commits c where c touches f) show f, count(commits c where c touches f)` |
 | Pairs | `find files a, b where a imports b and b imports a and a.path < b.path` |
@@ -114,6 +114,7 @@ Run `aperture analyze NAME`:
 - Order: `find`, `where`, `group by`, `sort by` (greatest first), `limit`, `show`. At the end, `new since "main"` keeps only results that were not there then, and `gone since "main"` gives those that no longer are.
 - A kind with a condition is a set, in ( ), and can stand wherever a name can: `x in (functions f where …)`, `(functions g where …) calls f`. There is no `exists` or `any`.
 - Names, paths, dates and branches go in double quotes, code in backticks, the whole query in single quotes. In code, `$$$` is any arguments and `$X` any one part.
+- Leave out tests with `not f.is_test`, which files have too, and not by their path.
 - Text is compared with `=` or `like "*part*"`. Mixing `and` with `or` needs parentheses.
 - `show` all that is asked for: who, when, which file. If the question is whether something holds for each, `show` a `count(…)` of it: as a condition it would leave the others out.
 
