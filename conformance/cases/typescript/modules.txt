@@ -495,3 +495,18 @@ import { draw } from '@CASE/ui'
 import { fix } from '@CASE/tools'
 draw()
 fix()
+@ import_dynamic_promise modules.dynamic
+=== a.ts
+export function greet() {}
+export function part() {}
+export class Cup { open() {} }
+=== b.ts
+export function greet() {}
+export default function whole() {}
+=== main.ts
+const p = import("./a");
+export async function one() { (await p).greet(); }
+import("./b").then((m) => m.greet());
+import("./a").then((m) => { const c = new m.Cup(); c.open(); });
+import("./b").then(({ default: d, greet }) => { d(); greet(); });
+export const two = async () => (await import("./b")).greet();

@@ -3,7 +3,7 @@
 use super::*;
 use crate::plan::{Set, Source, Test};
 use crate::words::*;
-use aperture_store_api::Commit;
+use aperture_store_api::{Commit, CommitChanges, FileChange};
 use rustc_hash::FxHashSet;
 use std::collections::BTreeMap;
 
@@ -140,8 +140,53 @@ pub fn version(s: &Setting, rev: &str, fork: bool) -> Result<String> {
 
 /// Versions of files that are read together.
 const AT_ONCE: usize = 2_000;
+fn named(facts: &FxHashMap<BlobId, Bodies>, b: Option<BlobId>) -> FxHashMap<&str, Vec<u64>> {
+    let mut m: FxHashMap<&str, Vec<u64>> = FxHashMap::default();
+    if let Some(f) = b.and_then(|b| facts.get(&b)) { for (n, h) in f { m.entry(n).or_default().push(*h); } }
+    m
+}
+/// A function that came from another file: at which commit, from where, its
+/// name there, and which it is now.
+type Moved<'a> = (usize, &'a str, &'a str, u32);
+/// What each commit took away: by name, from which files, and the bodies.
+type Gone<'a> = FxHashMap<usize, FxHashMap<&'a str, Vec<(&'a str, Vec<u64>)>>>;
+fn gone_in<'a>(facts: &'a FxHashMap<BlobId, Bodies>, c: &'a CommitChanges) -> FxHashMap<&'a str, Vec<(&'a str, Vec<u64>)>> {
+    let mut m: FxHashMap<&str, Vec<(&str, Vec<u64>)>> = FxHashMap::default();
+    for x in c.changes.iter().filter(|x| x.old_blob.is_some()) {
+        let new = named(facts, x.new_blob);
+        for (n, h) in named(facts, x.old_blob) { if !new.contains_key(n) { m.entry(n).or_default().push((&x.path, h)); } }
+    }
+    m
+}
+/// Goes from the newest change of a file on, with the names that its
+/// functions had then.
+fn walk<'a>(facts: &'a FxHashMap<BlobId, Bodies>, log: &'a [CommitChanges], t: &[(usize, &FileChange)], mut names: FxHashMap<&'a str, u32>, gone: &mut Gone<'a>, moved: &mut Vec<Moved<'a>>, out: &mut Vec<(usize, u32)>) {
+    let of = |b: Option<BlobId>| named(facts, b);
+    for (i, c) in t {
+        if names.is_empty() { break; }
+        let (old, new) = (of(c.old_blob), of(c.new_blob));
+        let mut fresh: Vec<(&str, u32)> = vec![];
+        for (n, h) in &new { if let Some(f) = names.get(n) { match old.get(n) { Some(o) if o == h => {} Some(_) => out.push((*i, *f)), None => { out.push((*i, *f)); fresh.push((n, *f)); } } } }
+        for (n, f) in fresh {
+            // The same body, gone from there: only if no other could be meant.
+            let body = &new[n];
+            let mut left = old.iter().filter(|(o, h)| *h == body && !new.contains_key(*o)).map(|x| *x.0);
+            match (left.next(), left.next()) {
+                (Some(o), None) if new.iter().filter(|(m, h)| *h == body && !old.contains_key(*m)).count() == 1 => { names.remove(n); names.insert(o, f); }
+                (None, _) => {
+                    let all = gone.entry(*i).or_insert_with(|| gone_in(facts, &log[*i]));
+                    let Some((n, v)) = all.get_key_value(n) else { continue };
+                    let mut from = v.iter().filter(|x| x.0 != c.path && x.1 == *body);
+                    if let (Some(x), None) = (from.next(), from.next()) { names.remove(n); moved.push((*i, x.0, n, f)); }
+                }
+                _ => {}
+            }
+        }
+    }
+}
 /// Which commits changed the body of each function that exists now, found by
-/// comparing the file's functions before and after each commit.
+/// comparing the file's functions before and after each commit. A function that
+/// was renamed or moved as it is keeps its history.
 fn touched(s: &Setting, past: &Past) -> Result<Vec<(usize, u32)>> {
     let mut now: BTreeMap<&str, FxHashMap<&str, u32>> = BTreeMap::new();
     for (i, n) in s.graph.nodes() { if callable(&n) { now.entry(&n.path()).or_default().insert(&n.qname(), i as u32); } }
@@ -168,16 +213,16 @@ fn touched(s: &Setting, past: &Past) -> Result<Vec<(usize, u32)>> {
     drop(step);
     s.cx.files.history_was_read()?;
     let mut out = vec![];
-    for (_, names, t) in seen {
-        let of = |b: Option<BlobId>| -> FxHashMap<&str, Vec<u64>> {
-            let mut m: FxHashMap<&str, Vec<u64>> = FxHashMap::default();
-            if let Some(f) = b.and_then(|b| facts.get(&b)) { for (n, h) in f { m.entry(n).or_default().push(*h); } }
-            m
-        };
-        for (i, c) in t {
-            let (old, new) = (of(c.old_blob), of(c.new_blob));
-            for (n, h) in &new { if old.get(n) != Some(h) && let Some(f) = names.get(n) { out.push((i, *f)); } }
-        }
+    // Of each file, from its newest change on: under which names its functions
+    // went before. What came from another file goes on there.
+    let (mut moved, mut gone): (Vec<Moved>, Gone) = Default::default();
+    let mut files = vec![];
+    for (_, names, t) in seen { walk(&facts, &past.log, &t, names, &mut gone, &mut moved, &mut out); files.push(t); }
+    // Each step leads to an older commit, so this ends.
+    while !moved.is_empty() {
+        let need: FxHashSet<(usize, &str)> = moved.iter().map(|m| (m.0, m.1)).collect();
+        let at: FxHashMap<(usize, &str), (usize, usize)> = files.iter().enumerate().flat_map(|(k, t)| t.iter().enumerate().map(move |(j, (i, c))| ((*i, c.path.as_str()), (k, j)))).filter(|x| need.contains(&x.0)).collect();
+        for (i, path, n, f) in std::mem::take(&mut moved) { if let Some((k, j)) = at.get(&(i, path)) { walk(&facts, &past.log, &files[*k][j + 1..], [(n, f)].into_iter().collect(), &mut gone, &mut moved, &mut out); } }
     }
     Ok(out)
 }

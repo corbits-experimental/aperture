@@ -41,7 +41,14 @@ cargo run --release -p aperture-conformance -- gaps rust  # what is not right ye
   | Python | Python itself: the case is run with every name wrapped |
   | Git | `git log -L`, `git log --follow`, `git blame` |
 
-  Its answers are kept in `expected/`, so the gate needs no compiler.
+  Three kinds of facts come about in another way. Cases of the features `flow.…`
+  are run, and tell at each `sink(x)` whether `x` has what `source()` gave
+  (`src/flow.rs` adds the two). Who calls what, what is unused and which files
+  import each other in a circle follow from what the oracle said of every name
+  (`src/derive.rs`). And what a commit did to a function is told by comparing
+  its text before and after.
+
+  All answers are kept in `expected/`, so the gate needs no compiler.
 - `known/<language>.tsv` lists the gaps we know. The gate fails when anything
   else is not right, **and** when a known gap is right, so that a fix is kept.
 

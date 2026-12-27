@@ -524,6 +524,7 @@ impl Project {
                 out.extend(if own.is_empty() { self.direct(f, name, false, seen) } else { own });
                 continue;
             }
+            if self.files[f as usize].lang.is_some_and(|l| self.resolvers[l].names_file(&self.files[f as usize].path, specifier, name, &self.files[t as usize].path)) { out.push(Found::Module(t)); continue; }
             let mut v = self.export(t, name, seen);
             if v.is_empty() && name == "default" { v = self.direct(t, WHOLE, false, seen); }
             out.extend(v);
@@ -755,6 +756,8 @@ impl Project {
             let v = match self.this_type(f, r.in_def) { Some(k) => self.inherited(k, name, want, 6, q.starts_with("super")), None => self.member(&o, name, f) };
             if !v.is_empty() || q != "super" && q != "self" && self.this_type(f, r.in_def).is_none() { return (defs(v), Confidence::Scoped); }
         }
+        // A module that was promised, `(await p).greet()`, is that module.
+        let q = q.strip_suffix('?').filter(|p| !p.is_empty()).and_then(|p| self.scope(f, p, r.in_def).iter().find_map(|x| match x { Found::Def(g, d) if *g == f => self.held(f, NONE, self.def(f, *d).name)?.strip_suffix('~').filter(|h| h.starts_with("import$")), _ => None })).unwrap_or(q);
         if q != "?" {
             let written = q.starts_with(':') || q.contains(['(', '[', '@', '?']);
             // `Color::Red.name()`: the variant has it, not its path.

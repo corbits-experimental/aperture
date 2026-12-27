@@ -39,6 +39,7 @@ pub fn read(language: &str) -> Vec<Case> {
             }
         }
     }
+    for c in &mut out { if crate::flow::is(c) { let (p, t) = crate::flow::file(language, false); c.files.push((p.into(), t.into())); } }
     for c in &mut out { for (_, t) in &mut c.files { let n = t.trim_end().len(); t.truncate(n); t.push('\n'); } }
     out
 }

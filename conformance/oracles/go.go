@@ -42,6 +42,12 @@ func main() {
 			read(m, append([]string{"GOFLAGS=-tags=special"}, some...))
 		}
 	}
+	// What other modules can use is asked of a program that only knows the rules.
+	c := exec.Command("go", "run", os.Args[2], root); c.Stderr = os.Stderr
+	b, err := c.Output(); if err != nil { failed = true }
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") { if v := strings.Split(l, "\t"); len(v) == 3 { put(v[0], "public", v[0]+":"+v[1]+":"+v[2], v[2], "yes") } }
+	d, _ := os.ReadDir(root)
+	for _, e := range d { if e.IsDir() { put(e.Name(), "offers", e.Name(), "-", "all") } }
 	if failed { os.Exit(1) }
 }
 
@@ -121,6 +127,29 @@ func read(dir string, under []string) {
 type imports func(string) (*types.Package, error)
 func (f imports) Import(p string) (*types.Package, error) { return f(p) }
 
+// The definitions around each place of a file, for facts `in`.
+type span struct { from, to token.Pos; line string }
+func around(f *ast.File, file string) func(token.Pos, *ast.Ident) []string {
+	var all []span
+	members := map[*ast.Ident]bool{}
+	put := func(n ast.Node, name *ast.Ident, fn string) { all = append(all, span{n.Pos(), n.End(), fmt.Sprintf("%s%s:%d", fn, file, fset.Position(name.Pos()).Line)}) }
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncDecl: put(x, x.Name, "fn="); if x.Recv != nil { members[x.Name] = true }
+		case *ast.TypeSpec: put(x, x.Name, "")
+		case *ast.InterfaceType: for _, l := range x.Methods.List { for _, i := range l.Names { members[i] = true } }
+		case *ast.StructType: for _, l := range x.Fields.List { for _, i := range l.Names { members[i] = true } }
+		}
+		return true
+	})
+	return func(p token.Pos, id *ast.Ident) []string {
+		var out []string
+		for _, s := range all { if s.from <= p && p < s.to { out = append(out, s.line) } }
+		if members[id] { out = append(out, "member") }
+		return out
+	}
+}
+
 var printed = map[string]bool{}
 func put(file, facet, place, name string, answers ...string) {
 	sort.Strings(answers)
@@ -161,6 +190,9 @@ func say(f *ast.File, info *types.Info, where map[string]string) {
 		if d, ok := where[path]; ok { to = rel(d) + "/" }
 		put(file, "import", fmt.Sprintf("%s:%d", file, fset.Position(i.Path.Pos()).Line), path, to)
 	}
+	in := around(f, file)
+	for id := range info.Uses { if p := fset.Position(id.Pos()); p.Filename == filepath.Join(root, file) { put(file, "in", fmt.Sprintf("%s:%d:%d", file, p.Line, p.Column-1), id.Name, in(id.Pos(), id)...) } }
+	for id := range info.Defs { if p := fset.Position(id.Pos()); p.Filename == filepath.Join(root, file) { put(file, "in", fmt.Sprintf("%s:%d:%s", file, p.Line, id.Name), id.Name, in(id.Pos(), id)...) } }
 	calls := map[*ast.Ident]bool{}
 	ast.Inspect(f, func(n ast.Node) bool {
 		if x, ok := n.(*ast.CallExpr); ok {

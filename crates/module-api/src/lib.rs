@@ -55,6 +55,9 @@ pub trait ImportResolver: Send + Sync {
     /// Rewrite a specifier written `inside` modules that are written in place,
     /// outermost first, as if it stood at the top of its file.
     fn from_top(&self, specifier: &str, _inside: &[&str]) -> String { specifier.into() }
+    /// Is what an import calls `name` the file at `path` itself, and not
+    /// something of that name in it? `from package import module`.
+    fn names_file(&self, _from: &str, _specifier: &str, _name: &str, _path: &str) -> bool { false }
     /// May a type and a function, or a macro, have one name and nothing to do
     /// with each other?
     fn separate_names(&self) -> bool { false }

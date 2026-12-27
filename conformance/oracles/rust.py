@@ -219,4 +219,50 @@ for p in [os.path.relpath(os.path.join(d, f), root) for d, _, fs in os.walk(root
             if g == 3: put('use', k, n, *(['maybe=' + x for x in where[c, n]] or ['outside']))
             elif g == 4: put('use', f'{p}:{i + 1}:{len(l[:m.start(g) + 1].encode())}', n[1:], 'outside')
             else: put('use', k, n, f'local={p}:{i + 1}')
+# What each crate makes public, by what rustdoc can reach from its root.
+for q in crates:
+    j = f'{docs[0]}/doc/{q}.json'
+    if not os.path.exists(j) or not os.path.exists(os.path.join(root, crates[q], 'lib.rs')): continue
+    c = crates[q].split('/')[0]
+    r = subprocess.run([sys.executable, here + '/../../evals/references/truth_surface.py', root, j], capture_output=True, text=True, check=True)
+    for l in r.stdout.split('\n'):
+        if not l: continue
+        p, l, n = l.split('\t')
+        if p.split('/')[0] != c: continue
+        at = min((int(k[2].rsplit(':', 2)[1]) for k in out if k[1] == 'def' and k[3] == n and k[2].startswith(p + ':') and int(k[2].rsplit(':', 2)[1]) >= int(l)), default=None)
+        if at: put('public', f'{p}:{at}:{n}', n, 'yes')
+    if crates[q] == c + '/src': put('offers', c, '-', 'all')
+# The items around each name, for facts `in`, by the braces.
+def items(p):
+    t = re.sub(r'//[^\n]*|"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\]|\\.)\'', lambda m: ' ' * len(m[0]), '\n'.join(text(p)))
+    got = []
+    for m in re.finditer(r'\b(fn|struct|enum|union|trait|impl|type|macro_rules!)(?!\w)\s*(?:<[^{;]*?>\s*)?((?:r#)?\w+)', t):
+        if m[1] == 'impl' and not re.search(r'(^|[;{}\]])\s*(unsafe\s+)?$', t[:m.start()]): continue
+        i = m.end(); d = 0
+        while i < len(t):
+            if t[i] in '{([': d += 1
+            if t[i] in '})]':
+                d -= 1
+                if d == 0 and t[i] == '}' or d < 0: break
+            if t[i] == ';' and d == 0: break
+            i += 1
+        got.append((m[1], m.start(2), i, t.count('\n', 0, m.start(2)) + 1, m[2].removeprefix('r#')))
+    return got, t
+known = {}
+for (c, f, p, n) in list(out):
+    if f not in ('use', 'call', 'def'): continue
+    path, l, col = p.split(':'); l = int(l)
+    if path not in known: known[path] = items(path)
+    its, t = known[path]
+    begin = sum(len(x) + 1 for x in text(path)[:l - 1]); line = text(path)[l - 1]
+    if f == 'def': at = begin + (re.search(r'\b' + re.escape(n) + r'\b', line) or re.search('', line)).start()
+    else: at = begin + len(line.encode()[:int(col)].decode())
+    v = [x for x in its if x[1] <= at < x[2] and not (f == 'def' and x[3] == l and x[4] == n and x[0] != 'impl')]
+    a = {('fn=' if x[0] in ('fn', 'macro_rules!') else '') + f'{path}:{x[3]}' for x in v if x[0] != 'impl'}
+    if f == 'def' and v and max(v, key=lambda x: x[1])[0] not in ('fn', 'macro_rules!'): a.add('member')
+    # What a type is by itself, `impl Show for Cup`, does not use it: rustc says
+    # of such a type that it is never constructed.
+    if f != 'def' and any(x[0] == 'impl' and '{' not in t[x[1]:at] and not re.match(r'[^{]*\bfor\b', t[at:x[2]]) and '<' not in t[t.rfind(' for ', 0, at) if ' for ' in t[x[1]:at] else x[1]:at] for x in its if x[1] <= at < x[2]): a |= {x for x in out[c, f, p, n] if '=' not in x}
+    if f == 'def' and l > 1 and re.search(r'#\[(\w+::)?test\]', text(path)[l - 2] + line): a.add('member')   # run by the test runner
+    out[c, 'in', p, n] |= a
 for (c, f, p, n), a in sorted(out.items()): print(c, f, p, n, ' '.join(sorted(a)), sep='\t')

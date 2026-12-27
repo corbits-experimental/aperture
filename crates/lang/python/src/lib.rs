@@ -11,7 +11,7 @@ pub struct Python;
 struct PyRules;
 impl LanguageModule for Python {
     fn id(&self) -> &'static str { "python" }
-    fn version(&self) -> u32 { 8 }
+    fn version(&self) -> u32 { 10 }
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "python" | "py").then_some("py") }
     fn matches(&self, path: &str) -> bool { path.ends_with(".py") || path.ends_with(".pyi") }
     fn parse(&self, _: &str, src: &str) -> Option<Tree> { kit::parse(&tree_sitter_python::LANGUAGE.into(), src) }
@@ -81,6 +81,16 @@ fn at_module_level<'t>(at: Path<'_, 't>, n: Node<'t>) -> bool { ancestor(at, n, 
 
 impl Rules for PyRules {
     fn lang(&self) -> &'static str { "python" }
+    fn made_by_value(&self) -> bool { true }
+    fn runs_before<'t>(&self, at: kit::Path<'_, 't>, n: Node<'t>) -> bool {
+        let mut n = n;
+        while let Some(p) = at.parent(n) {
+            if matches!(p.kind(), "function_definition" | "lambda" | "block") { return false; }
+            if matches!(p.kind(), "default_parameter" | "typed_default_parameter") { return p.child_by_field_name("value") == Some(n) && at.parent(p).and_then(|l| at.parent(l)).is_some_and(|f| f.kind() == "function_definition"); }
+            n = p;
+        }
+        false
+    }
     fn types(&self) -> kit::Types {
         use kit::Pat::*;
         kit::Types {
@@ -315,6 +325,17 @@ impl ImportResolver for PyResolver {
     fn order(&self) -> Ancestors { Ancestors::Linear }
     fn parts_are_called(&self) -> bool { false }
     fn within(&self, outer: &str, inner: &str) -> bool { outer == inner }
+    fn names_file(&self, from: &str, specifier: &str, name: &str, path: &str) -> bool {
+        let file = path.trim_end_matches(".pyi").trim_end_matches(".py");
+        let file = file.strip_suffix("/__init__").unwrap_or(file);
+        let rest = specifier.trim_start_matches('.');
+        let dots = specifier.len() - rest.len();
+        let want = if rest.is_empty() { name.to_string() } else { format!("{}/{name}", rest.replace('.', "/")) };
+        let Some(before) = file.strip_suffix(want.as_str()) else { return false };
+        if dots == 0 { return before.is_empty() || before.ends_with('/'); }
+        let up = (1..dots).fold(dir_of(from), |d, _| dir_of(d));
+        before.trim_end_matches('/') == up
+    }
     fn resolve(&self, from: &str, i: &ImportFact, p: &dyn ProjectView) -> Vec<ImportTarget> {
         let dots = i.specifier.chars().take_while(|c| *c == '.').count();
         let rest = &i.specifier[dots..];

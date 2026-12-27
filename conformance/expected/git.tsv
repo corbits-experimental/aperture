@@ -1,70 +1,208 @@
-# 039ef47fa5dd51a0
+# ffecc2de9efd4d8e
 added_later	asked	added_later/a.ts:one	one	added_later/second
 added_later	blame	added_later/a.ts:one	one	Bob=3
+added_later	diff	added_later/second:added_later/a.ts:one	one	added
 added_later	file	added_later/a.ts	-	added_later/first added_later/second
 added_later	touched	added_later/a.ts:one	one	added_later/second
 body_changed	asked	body_changed/a.ts:one	one	body_changed/first body_changed/second
 body_changed	blame	body_changed/a.ts:one	one	Ann=2 Bob=1
+body_changed	diff	body_changed/first:body_changed/a.ts:one	one	added
+body_changed	diff	body_changed/second:body_changed/a.ts:one	one	modified
 body_changed	file	body_changed/a.ts	-	body_changed/first body_changed/second
 body_changed	touched	body_changed/a.ts:one	one	body_changed/first body_changed/second
 changed_and_back	asked	changed_and_back/a.ts:one	one	changed_and_back/first changed_and_back/second changed_and_back/third
 changed_and_back	blame	changed_and_back/a.ts:one	one	Ann=2 Cem=1
+changed_and_back	diff	changed_and_back/first:changed_and_back/a.ts:one	one	added
+changed_and_back	diff	changed_and_back/second:changed_and_back/a.ts:one	one	modified
+changed_and_back	diff	changed_and_back/third:changed_and_back/a.ts:one	one	modified
 changed_and_back	file	changed_and_back/a.ts	-	changed_and_back/first changed_and_back/second changed_and_back/third
 changed_and_back	touched	changed_and_back/a.ts:one	one	changed_and_back/first changed_and_back/second changed_and_back/third
 comment_changed	asked	comment_changed/a.ts:one	one	comment_changed/first comment_changed/second
 comment_changed	blame	comment_changed/a.ts:one	one	Ann=3 Bob=1
+comment_changed	diff	comment_changed/first:comment_changed/a.ts:one	one	added
+comment_changed	diff	comment_changed/second:comment_changed/a.ts:one	one	nothing
 comment_changed	file	comment_changed/a.ts	-	comment_changed/first comment_changed/second
 comment_changed	touched	comment_changed/a.ts:one	one	comment_changed/first comment_changed/second
 decorated_changed	asked	decorated_changed/a.py:named	named	decorated_changed/first
 decorated_changed	asked	decorated_changed/a.py:one	one	decorated_changed/decorator decorated_changed/first
 decorated_changed	blame	decorated_changed/a.py:named	named	Ann=2
 decorated_changed	blame	decorated_changed/a.py:one	one	Ann=2 Bob=1
+decorated_changed	diff	decorated_changed/decorator:decorated_changed/a.py:named	named	nothing
+decorated_changed	diff	decorated_changed/decorator:decorated_changed/a.py:one	one	signature
+decorated_changed	diff	decorated_changed/first:decorated_changed/a.py:named	named	added
+decorated_changed	diff	decorated_changed/first:decorated_changed/a.py:one	one	added
 decorated_changed	file	decorated_changed/a.py	-	decorated_changed/decorator decorated_changed/first
 decorated_changed	touched	decorated_changed/a.py:named	named	decorated_changed/first
 decorated_changed	touched	decorated_changed/a.py:one	one	decorated_changed/decorator decorated_changed/first
+diff_copied	asked	diff_copied/a.py:one	one	diff_copied/first
+diff_copied	asked	diff_copied/b.py:one	one	diff_copied/second
+diff_copied	blame	diff_copied/a.py:one	one	Ann=3
+diff_copied	blame	diff_copied/b.py:one	one	Bob=3
+diff_copied	diff	diff_copied/first:diff_copied/a.py:one	one	added
+diff_copied	diff	diff_copied/second:diff_copied/b.py:one	one	added
+diff_copied	file	diff_copied/a.py	-	diff_copied/first
+diff_copied	file	diff_copied/b.py	-	diff_copied/second
+diff_copied	touched	diff_copied/a.py:one	one	diff_copied/first
+diff_copied	touched	diff_copied/b.py:one	one	diff_copied/second
+diff_file_deleted	asked	diff_file_deleted/b.go:two	two	diff_file_deleted/first
+diff_file_deleted	blame	diff_file_deleted/b.go:two	two	Ann=3
+diff_file_deleted	diff	diff_file_deleted/first:diff_file_deleted/a.go:one	one	added
+diff_file_deleted	diff	diff_file_deleted/first:diff_file_deleted/b.go:two	two	added
+diff_file_deleted	diff	diff_file_deleted/second:diff_file_deleted/a.go:one	one	removed
+diff_file_deleted	file	diff_file_deleted/b.go	-	diff_file_deleted/first
+diff_file_deleted	touched	diff_file_deleted/b.go:two	two	diff_file_deleted/first
+diff_file_moved_one_changed	asked	diff_file_moved_one_changed/lib/b.py:one	one	diff_file_moved_one_changed/first maybe=diff_file_moved_one_changed/second
+diff_file_moved_one_changed	asked	diff_file_moved_one_changed/lib/b.py:two	two	diff_file_moved_one_changed/first diff_file_moved_one_changed/second
+diff_file_moved_one_changed	blame	diff_file_moved_one_changed/lib/b.py:one	one	Ann=5
+diff_file_moved_one_changed	blame	diff_file_moved_one_changed/lib/b.py:two	two	Ann=1 Bob=1
+diff_file_moved_one_changed	diff	diff_file_moved_one_changed/first:diff_file_moved_one_changed/a.py:one	one	added
+diff_file_moved_one_changed	diff	diff_file_moved_one_changed/first:diff_file_moved_one_changed/a.py:two	two	added
+diff_file_moved_one_changed	diff	diff_file_moved_one_changed/second:diff_file_moved_one_changed/lib/b.py:one	one	nothing
+diff_file_moved_one_changed	diff	diff_file_moved_one_changed/second:diff_file_moved_one_changed/lib/b.py:two	two	modified
+diff_file_moved_one_changed	file	diff_file_moved_one_changed/lib/b.py	-	diff_file_moved_one_changed/first diff_file_moved_one_changed/second
+diff_file_moved_one_changed	touched	diff_file_moved_one_changed/lib/b.py:one	one	diff_file_moved_one_changed/first maybe=diff_file_moved_one_changed/second
+diff_file_moved_one_changed	touched	diff_file_moved_one_changed/lib/b.py:two	two	diff_file_moved_one_changed/first diff_file_moved_one_changed/second
+diff_file_moved_untouched	asked	diff_file_moved_untouched/lib/b.py:one	one	diff_file_moved_untouched/first maybe=diff_file_moved_untouched/second
+diff_file_moved_untouched	asked	diff_file_moved_untouched/lib/b.py:two	two	diff_file_moved_untouched/first maybe=diff_file_moved_untouched/second
+diff_file_moved_untouched	blame	diff_file_moved_untouched/lib/b.py:one	one	Ann=2
+diff_file_moved_untouched	blame	diff_file_moved_untouched/lib/b.py:two	two	Ann=2
+diff_file_moved_untouched	diff	diff_file_moved_untouched/first:diff_file_moved_untouched/a.py:one	one	added
+diff_file_moved_untouched	diff	diff_file_moved_untouched/first:diff_file_moved_untouched/a.py:two	two	added
+diff_file_moved_untouched	diff	diff_file_moved_untouched/second:diff_file_moved_untouched/lib/b.py:one	one	nothing
+diff_file_moved_untouched	diff	diff_file_moved_untouched/second:diff_file_moved_untouched/lib/b.py:two	two	nothing
+diff_file_moved_untouched	file	diff_file_moved_untouched/lib/b.py	-	diff_file_moved_untouched/first diff_file_moved_untouched/second
+diff_file_moved_untouched	touched	diff_file_moved_untouched/lib/b.py:one	one	diff_file_moved_untouched/first maybe=diff_file_moved_untouched/second
+diff_file_moved_untouched	touched	diff_file_moved_untouched/lib/b.py:two	two	diff_file_moved_untouched/first maybe=diff_file_moved_untouched/second
+diff_moved_to_file	asked	diff_moved_to_file/a.py:stays	stays	diff_moved_to_file/first
+diff_moved_to_file	asked	diff_moved_to_file/b.py:one	one	diff_moved_to_file/first diff_moved_to_file/second
+diff_moved_to_file	blame	diff_moved_to_file/a.py:stays	stays	Ann=2
+diff_moved_to_file	blame	diff_moved_to_file/b.py:one	one	Bob=3
+diff_moved_to_file	diff	diff_moved_to_file/first:diff_moved_to_file/a.py:one	one	added
+diff_moved_to_file	diff	diff_moved_to_file/first:diff_moved_to_file/a.py:stays	stays	added
+diff_moved_to_file	diff	diff_moved_to_file/second:diff_moved_to_file/a.py:stays	stays	nothing
+diff_moved_to_file	diff	diff_moved_to_file/second:diff_moved_to_file/b.py:one	one	moved
+diff_moved_to_file	file	diff_moved_to_file/a.py	-	diff_moved_to_file/first diff_moved_to_file/second
+diff_moved_to_file	file	diff_moved_to_file/b.py	-	diff_moved_to_file/second maybe=diff_moved_to_file/first
+diff_moved_to_file	touched	diff_moved_to_file/a.py:stays	stays	diff_moved_to_file/first
+diff_moved_to_file	touched	diff_moved_to_file/b.py:one	one	diff_moved_to_file/first diff_moved_to_file/second
+diff_removed_and_added	asked	diff_removed_and_added/a.rs:new	new	diff_removed_and_added/second maybe=diff_removed_and_added/first
+diff_removed_and_added	asked	diff_removed_and_added/a.rs:stays	stays	diff_removed_and_added/first
+diff_removed_and_added	blame	diff_removed_and_added/a.rs:new	new	Ann=1 Bob=5
+diff_removed_and_added	blame	diff_removed_and_added/a.rs:stays	stays	Ann=2
+diff_removed_and_added	diff	diff_removed_and_added/first:diff_removed_and_added/a.rs:old	old	added
+diff_removed_and_added	diff	diff_removed_and_added/first:diff_removed_and_added/a.rs:stays	stays	added
+diff_removed_and_added	diff	diff_removed_and_added/second:diff_removed_and_added/a.rs:new	new	added
+diff_removed_and_added	diff	diff_removed_and_added/second:diff_removed_and_added/a.rs:old	old	removed
+diff_removed_and_added	diff	diff_removed_and_added/second:diff_removed_and_added/a.rs:stays	stays	nothing
+diff_removed_and_added	file	diff_removed_and_added/a.rs	-	diff_removed_and_added/first diff_removed_and_added/second
+diff_removed_and_added	touched	diff_removed_and_added/a.rs:new	new	diff_removed_and_added/second maybe=diff_removed_and_added/first
+diff_removed_and_added	touched	diff_removed_and_added/a.rs:stays	stays	diff_removed_and_added/first
+diff_renamed	asked	diff_renamed/a.ts:stays	stays	diff_renamed/first
+diff_renamed	asked	diff_renamed/a.ts:uno	uno	diff_renamed/first diff_renamed/second
+diff_renamed	blame	diff_renamed/a.ts:stays	stays	Ann=3
+diff_renamed	blame	diff_renamed/a.ts:uno	uno	Ann=3 Bob=1
+diff_renamed	diff	diff_renamed/second:diff_renamed/a.ts:stays	stays	nothing
+diff_renamed	diff	diff_renamed/second:diff_renamed/a.ts:uno	uno	renamed
+diff_renamed	file	diff_renamed/a.ts	-	diff_renamed/first diff_renamed/second
+diff_renamed	touched	diff_renamed/a.ts:stays	stays	diff_renamed/first
+diff_renamed	touched	diff_renamed/a.ts:uno	uno	diff_renamed/first diff_renamed/second
+diff_result_type	asked	diff_result_type/a.ts:one	one	diff_result_type/first diff_result_type/second
+diff_result_type	blame	diff_result_type/a.ts:one	one	Ann=2 Bob=1
+diff_result_type	diff	diff_result_type/first:diff_result_type/a.ts:one	one	added
+diff_result_type	diff	diff_result_type/second:diff_result_type/a.ts:one	one	signature
+diff_result_type	file	diff_result_type/a.ts	-	diff_result_type/first diff_result_type/second
+diff_result_type	touched	diff_result_type/a.ts:one	one	diff_result_type/first diff_result_type/second
+diff_same_name_two_files	asked	diff_same_name_two_files/a.ts:run	run	diff_same_name_two_files/first
+diff_same_name_two_files	asked	diff_same_name_two_files/b.ts:run	run	diff_same_name_two_files/first diff_same_name_two_files/second
+diff_same_name_two_files	blame	diff_same_name_two_files/a.ts:run	run	Ann=3
+diff_same_name_two_files	blame	diff_same_name_two_files/b.ts:run	run	Ann=2 Bob=1
+diff_same_name_two_files	diff	diff_same_name_two_files/first:diff_same_name_two_files/a.ts:run	run	added
+diff_same_name_two_files	diff	diff_same_name_two_files/first:diff_same_name_two_files/b.ts:run	run	added
+diff_same_name_two_files	diff	diff_same_name_two_files/second:diff_same_name_two_files/b.ts:run	run	modified
+diff_same_name_two_files	file	diff_same_name_two_files/a.ts	-	diff_same_name_two_files/first
+diff_same_name_two_files	file	diff_same_name_two_files/b.ts	-	diff_same_name_two_files/first diff_same_name_two_files/second
+diff_same_name_two_files	touched	diff_same_name_two_files/a.ts:run	run	diff_same_name_two_files/first
+diff_same_name_two_files	touched	diff_same_name_two_files/b.ts:run	run	diff_same_name_two_files/first diff_same_name_two_files/second
+diff_swapped	asked	diff_swapped/a.go:one	one	diff_swapped/first maybe=diff_swapped/second
+diff_swapped	asked	diff_swapped/a.go:two	two	diff_swapped/first
+diff_swapped	blame	diff_swapped/a.go:one	one	Bob=3
+diff_swapped	blame	diff_swapped/a.go:two	two	Ann=3
+diff_swapped	diff	diff_swapped/first:diff_swapped/a.go:one	one	added
+diff_swapped	diff	diff_swapped/first:diff_swapped/a.go:two	two	added
+diff_swapped	diff	diff_swapped/second:diff_swapped/a.go:one	one	nothing
+diff_swapped	diff	diff_swapped/second:diff_swapped/a.go:two	two	nothing
+diff_swapped	file	diff_swapped/a.go	-	diff_swapped/first diff_swapped/second
+diff_swapped	touched	diff_swapped/a.go:one	one	diff_swapped/first maybe=diff_swapped/second
+diff_swapped	touched	diff_swapped/a.go:two	two	diff_swapped/first
 file_deleted_and_back	asked	file_deleted_and_back/a.ts:one	one	file_deleted_and_back/restore maybe=file_deleted_and_back/delete maybe=file_deleted_and_back/first
 file_deleted_and_back	blame	file_deleted_and_back/a.ts:one	one	Cem=3
+file_deleted_and_back	diff	file_deleted_and_back/delete:file_deleted_and_back/a.ts:one	one	removed
+file_deleted_and_back	diff	file_deleted_and_back/first:file_deleted_and_back/a.ts:one	one	added
+file_deleted_and_back	diff	file_deleted_and_back/restore:file_deleted_and_back/a.ts:one	one	added
 file_deleted_and_back	file	file_deleted_and_back/a.ts	-	file_deleted_and_back/delete file_deleted_and_back/first file_deleted_and_back/restore
 file_deleted_and_back	file	file_deleted_and_back/b.ts	-	file_deleted_and_back/first
 file_deleted_and_back	touched	file_deleted_and_back/a.ts:one	one	file_deleted_and_back/restore maybe=file_deleted_and_back/delete maybe=file_deleted_and_back/first
 file_moved_to_folder	asked	file_moved_to_folder/src/deep/a.ts:one	one	file_moved_to_folder/change file_moved_to_folder/first maybe=file_moved_to_folder/move
 file_moved_to_folder	blame	file_moved_to_folder/src/deep/a.ts:one	one	Ann=2 Cem=1
+file_moved_to_folder	diff	file_moved_to_folder/change:file_moved_to_folder/src/deep/a.ts:one	one	modified
+file_moved_to_folder	diff	file_moved_to_folder/first:file_moved_to_folder/a.ts:one	one	added
+file_moved_to_folder	diff	file_moved_to_folder/move:file_moved_to_folder/src/deep/a.ts:one	one	nothing
 file_moved_to_folder	file	file_moved_to_folder/src/deep/a.ts	-	file_moved_to_folder/change file_moved_to_folder/first file_moved_to_folder/move
 file_moved_to_folder	touched	file_moved_to_folder/src/deep/a.ts:one	one	file_moved_to_folder/change file_moved_to_folder/first maybe=file_moved_to_folder/move
 file_renamed	asked	file_renamed/b.ts:one	one	file_renamed/first maybe=file_renamed/rename
 file_renamed	blame	file_renamed/b.ts:one	one	Ann=3
+file_renamed	diff	file_renamed/first:file_renamed/a.ts:one	one	added
+file_renamed	diff	file_renamed/rename:file_renamed/b.ts:one	one	nothing
 file_renamed	file	file_renamed/b.ts	-	file_renamed/first file_renamed/rename
 file_renamed	touched	file_renamed/b.ts:one	one	file_renamed/first maybe=file_renamed/rename
 file_renamed_and_changed	asked	file_renamed_and_changed/b.ts:one	one	file_renamed_and_changed/first file_renamed_and_changed/rename_and_change
 file_renamed_and_changed	blame	file_renamed_and_changed/b.ts:one	one	Ann=6 Bob=1
+file_renamed_and_changed	diff	file_renamed_and_changed/first:file_renamed_and_changed/a.ts:one	one	added
+file_renamed_and_changed	diff	file_renamed_and_changed/rename_and_change:file_renamed_and_changed/b.ts:one	one	modified
 file_renamed_and_changed	file	file_renamed_and_changed/b.ts	-	file_renamed_and_changed/first file_renamed_and_changed/rename_and_change
 file_renamed_and_changed	touched	file_renamed_and_changed/b.ts:one	one	file_renamed_and_changed/first file_renamed_and_changed/rename_and_change
 file_renamed_and_replaced	asked	file_renamed_and_replaced/a.ts:other	other	file_renamed_and_replaced/new_at_old_place
 file_renamed_and_replaced	asked	file_renamed_and_replaced/b.ts:one	one	file_renamed_and_replaced/first maybe=file_renamed_and_replaced/rename
 file_renamed_and_replaced	blame	file_renamed_and_replaced/a.ts:other	other	Cem=3
 file_renamed_and_replaced	blame	file_renamed_and_replaced/b.ts:one	one	Ann=3
+file_renamed_and_replaced	diff	file_renamed_and_replaced/first:file_renamed_and_replaced/a.ts:one	one	added
+file_renamed_and_replaced	diff	file_renamed_and_replaced/new_at_old_place:file_renamed_and_replaced/a.ts:other	other	added
+file_renamed_and_replaced	diff	file_renamed_and_replaced/rename:file_renamed_and_replaced/b.ts:one	one	nothing
 file_renamed_and_replaced	file	file_renamed_and_replaced/a.ts	-	file_renamed_and_replaced/first file_renamed_and_replaced/new_at_old_place file_renamed_and_replaced/rename
 file_renamed_and_replaced	file	file_renamed_and_replaced/b.ts	-	file_renamed_and_replaced/first file_renamed_and_replaced/rename
 file_renamed_and_replaced	touched	file_renamed_and_replaced/a.ts:other	other	file_renamed_and_replaced/new_at_old_place
 file_renamed_and_replaced	touched	file_renamed_and_replaced/b.ts:one	one	file_renamed_and_replaced/first maybe=file_renamed_and_replaced/rename
 file_renamed_twice	asked	file_renamed_twice/c.ts:one	one	file_renamed_twice/first maybe=file_renamed_twice/again maybe=file_renamed_twice/rename
 file_renamed_twice	blame	file_renamed_twice/c.ts:one	one	Ann=3
+file_renamed_twice	diff	file_renamed_twice/again:file_renamed_twice/c.ts:one	one	nothing
+file_renamed_twice	diff	file_renamed_twice/first:file_renamed_twice/a.ts:one	one	added
+file_renamed_twice	diff	file_renamed_twice/rename:file_renamed_twice/b.ts:one	one	nothing
 file_renamed_twice	file	file_renamed_twice/c.ts	-	file_renamed_twice/again file_renamed_twice/first file_renamed_twice/rename
 file_renamed_twice	touched	file_renamed_twice/c.ts:one	one	file_renamed_twice/first maybe=file_renamed_twice/again maybe=file_renamed_twice/rename
 function_deleted_and_back	asked	function_deleted_and_back/a.ts:one	one	function_deleted_and_back/restore maybe=function_deleted_and_back/delete maybe=function_deleted_and_back/first
 function_deleted_and_back	blame	function_deleted_and_back/a.ts:one	one	Cem=3
+function_deleted_and_back	diff	function_deleted_and_back/delete:function_deleted_and_back/a.ts:one	one	removed
+function_deleted_and_back	diff	function_deleted_and_back/first:function_deleted_and_back/a.ts:one	one	added
+function_deleted_and_back	diff	function_deleted_and_back/restore:function_deleted_and_back/a.ts:one	one	added
 function_deleted_and_back	file	function_deleted_and_back/a.ts	-	function_deleted_and_back/delete function_deleted_and_back/first function_deleted_and_back/restore
 function_deleted_and_back	touched	function_deleted_and_back/a.ts:one	one	function_deleted_and_back/restore maybe=function_deleted_and_back/delete maybe=function_deleted_and_back/first
 go_method_changed	asked	go_method_changed/a.go:Open	Open	go_method_changed/first go_method_changed/second
 go_method_changed	blame	go_method_changed/a.go:Open	Open	Ann=2 Bob=1
+go_method_changed	diff	go_method_changed/first:go_method_changed/a.go:Open	Open	added
+go_method_changed	diff	go_method_changed/second:go_method_changed/a.go:Open	Open	modified
 go_method_changed	file	go_method_changed/a.go	-	go_method_changed/first go_method_changed/second
 go_method_changed	touched	go_method_changed/a.go:Open	Open	go_method_changed/first go_method_changed/second
 lines_of_two_people	asked	lines_of_two_people/a.ts:one	one	lines_of_two_people/first lines_of_two_people/second
 lines_of_two_people	blame	lines_of_two_people/a.ts:one	one	Ann=4 Bob=1
+lines_of_two_people	diff	lines_of_two_people/first:lines_of_two_people/a.ts:one	one	added
+lines_of_two_people	diff	lines_of_two_people/second:lines_of_two_people/a.ts:one	one	modified
 lines_of_two_people	file	lines_of_two_people/a.ts	-	lines_of_two_people/first lines_of_two_people/second
 lines_of_two_people	touched	lines_of_two_people/a.ts:one	one	lines_of_two_people/first lines_of_two_people/second
 merge_resolved	asked	merge_resolved/a.ts:one	one	merge_resolved/first merge_resolved/merge merge_resolved/on_main merge_resolved/on_the_branch
 merge_resolved	blame	merge_resolved/a.ts:one	one	Ann=3
+merge_resolved	diff	merge_resolved/first:merge_resolved/a.ts:one	one	added
+merge_resolved	diff	merge_resolved/on_main:merge_resolved/a.ts:one	one	modified
+merge_resolved	diff	merge_resolved/on_the_branch:merge_resolved/a.ts:one	one	modified
 merge_resolved	file	merge_resolved/a.ts	-	maybe=merge_resolved/merge merge_resolved/first merge_resolved/on_main merge_resolved/on_the_branch
 merge_resolved	touched	merge_resolved/a.ts:one	one	merge_resolved/first merge_resolved/merge merge_resolved/on_main merge_resolved/on_the_branch
 merged_branch	asked	merged_branch/a.ts:one	one	merged_branch/first merged_branch/on_the_branch
@@ -73,6 +211,11 @@ merged_branch	asked	merged_branch/b.ts:other	other	merged_branch/on_main
 merged_branch	blame	merged_branch/a.ts:one	one	Ann=2 Bob=1
 merged_branch	blame	merged_branch/a.ts:two	two	Ann=3
 merged_branch	blame	merged_branch/b.ts:other	other	Cem=3
+merged_branch	diff	merged_branch/first:merged_branch/a.ts:one	one	added
+merged_branch	diff	merged_branch/first:merged_branch/a.ts:two	two	added
+merged_branch	diff	merged_branch/on_main:merged_branch/b.ts:other	other	added
+merged_branch	diff	merged_branch/on_the_branch:merged_branch/a.ts:one	one	modified
+merged_branch	diff	merged_branch/on_the_branch:merged_branch/a.ts:two	two	nothing
 merged_branch	file	merged_branch/a.ts	-	merged_branch/first merged_branch/on_the_branch
 merged_branch	file	merged_branch/b.ts	-	merged_branch/on_main
 merged_branch	touched	merged_branch/a.ts:one	one	merged_branch/first merged_branch/on_the_branch
@@ -82,41 +225,62 @@ method_changed	asked	method_changed/a.py:open	open	method_changed/first method_c
 method_changed	asked	method_changed/a.py:shut	shut	method_changed/first
 method_changed	blame	method_changed/a.py:open	open	Ann=1 Bob=1
 method_changed	blame	method_changed/a.py:shut	shut	Ann=2
+method_changed	diff	method_changed/first:method_changed/a.py:open	open	added
+method_changed	diff	method_changed/first:method_changed/a.py:shut	shut	added
+method_changed	diff	method_changed/second:method_changed/a.py:open	open	modified
+method_changed	diff	method_changed/second:method_changed/a.py:shut	shut	nothing
 method_changed	file	method_changed/a.py	-	method_changed/first method_changed/second
 method_changed	touched	method_changed/a.py:open	open	method_changed/first method_changed/second
 method_changed	touched	method_changed/a.py:shut	shut	method_changed/first
 moved_down	asked	moved_down/a.ts:one	one	moved_down/first
 moved_down	blame	moved_down/a.ts:one	one	Ann=3
+moved_down	diff	moved_down/first:moved_down/a.ts:one	one	added
+moved_down	diff	moved_down/line_above:moved_down/a.ts:one	one	nothing
 moved_down	file	moved_down/a.ts	-	moved_down/first moved_down/line_above
 moved_down	touched	moved_down/a.ts:one	one	moved_down/first
 one_commit	asked	one_commit/a.ts:one	one	one_commit/first
 one_commit	blame	one_commit/a.ts:one	one	Ann=1
+one_commit	diff	one_commit/first:one_commit/a.ts:one	one	added
 one_commit	file	one_commit/a.ts	-	one_commit/first
 one_commit	touched	one_commit/a.ts:one	one	one_commit/first
 only_other_changed	asked	only_other_changed/a.ts:one	one	only_other_changed/first
 only_other_changed	asked	only_other_changed/a.ts:two	two	only_other_changed/first only_other_changed/second
 only_other_changed	blame	only_other_changed/a.ts:one	one	Ann=3
 only_other_changed	blame	only_other_changed/a.ts:two	two	Ann=2 Bob=1
+only_other_changed	diff	only_other_changed/first:only_other_changed/a.ts:one	one	added
+only_other_changed	diff	only_other_changed/first:only_other_changed/a.ts:two	two	added
+only_other_changed	diff	only_other_changed/second:only_other_changed/a.ts:one	one	nothing
+only_other_changed	diff	only_other_changed/second:only_other_changed/a.ts:two	two	modified
 only_other_changed	file	only_other_changed/a.ts	-	only_other_changed/first only_other_changed/second
 only_other_changed	touched	only_other_changed/a.ts:one	one	only_other_changed/first
 only_other_changed	touched	only_other_changed/a.ts:two	two	only_other_changed/first only_other_changed/second
 rust_method_changed	asked	rust_method_changed/a.rs:open	open	rust_method_changed/first rust_method_changed/second
 rust_method_changed	blame	rust_method_changed/a.rs:open	open	Ann=2 Bob=1
+rust_method_changed	diff	rust_method_changed/first:rust_method_changed/a.rs:open	open	added
+rust_method_changed	diff	rust_method_changed/second:rust_method_changed/a.rs:open	open	modified
 rust_method_changed	file	rust_method_changed/a.rs	-	rust_method_changed/first rust_method_changed/second
 rust_method_changed	touched	rust_method_changed/a.rs:open	open	rust_method_changed/first rust_method_changed/second
 several_files_one_commit	asked	several_files_one_commit/a.ts:one	one	several_files_one_commit/both several_files_one_commit/first
 several_files_one_commit	asked	several_files_one_commit/b.ts:two	two	several_files_one_commit/both several_files_one_commit/first
 several_files_one_commit	blame	several_files_one_commit/a.ts:one	one	Ann=2 Bob=1
 several_files_one_commit	blame	several_files_one_commit/b.ts:two	two	Ann=2 Bob=1
+several_files_one_commit	diff	several_files_one_commit/both:several_files_one_commit/a.ts:one	one	modified
+several_files_one_commit	diff	several_files_one_commit/both:several_files_one_commit/b.ts:two	two	modified
+several_files_one_commit	diff	several_files_one_commit/first:several_files_one_commit/a.ts:one	one	added
+several_files_one_commit	diff	several_files_one_commit/first:several_files_one_commit/b.ts:two	two	added
 several_files_one_commit	file	several_files_one_commit/a.ts	-	several_files_one_commit/both several_files_one_commit/first
 several_files_one_commit	file	several_files_one_commit/b.ts	-	several_files_one_commit/both several_files_one_commit/first
 several_files_one_commit	touched	several_files_one_commit/a.ts:one	one	several_files_one_commit/both several_files_one_commit/first
 several_files_one_commit	touched	several_files_one_commit/b.ts:two	two	several_files_one_commit/both several_files_one_commit/first
 signature_changed	asked	signature_changed/a.ts:one	one	signature_changed/first signature_changed/second
 signature_changed	blame	signature_changed/a.ts:one	one	Ann=2 Bob=1
+signature_changed	diff	signature_changed/first:signature_changed/a.ts:one	one	added
+signature_changed	diff	signature_changed/second:signature_changed/a.ts:one	one	signature
 signature_changed	file	signature_changed/a.ts	-	signature_changed/first signature_changed/second
 signature_changed	touched	signature_changed/a.ts:one	one	signature_changed/first signature_changed/second
 spacing_changed	asked	spacing_changed/a.ts:one	one	spacing_changed/first spacing_changed/second
 spacing_changed	blame	spacing_changed/a.ts:one	one	Ann=2 Bob=1
+spacing_changed	diff	spacing_changed/first:spacing_changed/a.ts:one	one	added
+spacing_changed	diff	spacing_changed/second:spacing_changed/a.ts:one	one	nothing
 spacing_changed	file	spacing_changed/a.ts	-	spacing_changed/first spacing_changed/second
 spacing_changed	touched	spacing_changed/a.ts:one	one	spacing_changed/first spacing_changed/second

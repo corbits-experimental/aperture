@@ -62,6 +62,15 @@ pub fn add(ap: &Aperture, g: &CodeGraph, out: &mut Facts) {
         out.insert(("blame".into(), at.clone()), said(b.authors.into_iter().map(|a| format!("{}={}", a.author, a.lines)).collect()));
         out.insert(("asked".into(), at), said(ask(ap, &format!("find commits c where c touches \"{id}\" show c.message"))));
     }
+    let root = ap.root();
+    for l in git(root, &["log", "--no-merges", "--format=%H %P|%s"], "Zoe", 0).lines() {
+        let (h, subject) = l.split_once('|').unwrap();
+        let Some((h, _)) = h.split_once(' ').filter(|p| !p.1.is_empty()) else { continue };
+        let changes = ap.semantic_diff(&format!("{h}^"), Some(h)).unwrap();
+        for c in changes.into_iter().filter(|c| SymbolKind::parse(&c.kind).is_some_and(|k| k.is_callable())) {
+            out.entry(("diff".into(), format!("{subject}:{}:{}", c.path, c.name.rsplit('.').next().unwrap_or("")).replace(' ', "_"))).or_insert(said(vec![])).answers.insert(c.change);
+        }
+    }
     for (_, n) in g.files() { out.insert(("file".into(), n.path().into()), said(ask(ap, &format!("find commits c where c touches \"{}\" show c.message", n.path())))); }
 }
 fn ask(ap: &Aperture, q: &str) -> Vec<String> {

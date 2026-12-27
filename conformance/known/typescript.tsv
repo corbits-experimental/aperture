@@ -2,8 +2,8 @@ broken_member	call	broken_member/main.ts:5:4	shut	missing
 commonjs_destructured	def	commonjs_destructured/a.js:2:greet	greet	missing
 commonjs_import_equals	export	commonjs_import_equals/a.ts:1:greet	greet	wrong
 commonjs_whole_anonymous	def	commonjs_whole_anonymous/a.js:1:exports	-	wrong
+flow_collections	flow	flow_collections/main.ts:10	sink	guess
 global_augmented	call	global_augmented/main.ts:1:7	extra	missing
-import_dynamic_then	call	import_dynamic_then/main.ts:1:28	greet	missing
 jsx_intrinsic	use	jsx_intrinsic/main.tsx:1:18	div	missing
 mixin	call	mixin/main.ts:4:10	open	missing
 mixin	call	mixin/main.ts:5:10	tag	missing

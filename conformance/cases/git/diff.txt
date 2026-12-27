@@ -1,0 +1,163 @@
+@ diff_renamed diff.moved
+=== Ann: first
++++ a.ts
+export function one(a: number) {
+  const b = a * 2;
+  return b > 3 ? b : a + 1;
+}
+export function stays() {
+  return 1;
+}
+=== Bob: second
++++ a.ts
+export function uno(a: number) {
+  const b = a * 2;
+  return b > 3 ? b : a + 1;
+}
+export function stays() {
+  return 1;
+}
+@ diff_moved_to_file diff.moved
+=== Ann: first
++++ a.py
+def one(a):
+    b = a * 2
+    return b if b > 3 else a + 1
+
+def stays():
+    return 1
+=== Bob: second
++++ a.py
+def stays():
+    return 1
++++ b.py
+def one(a):
+    b = a * 2
+    return b if b > 3 else a + 1
+@ diff_swapped diff.unchanged
+=== Ann: first
++++ a.go
+package a
+
+func one(a int) int {
+	return a
+}
+
+func two(b int) int {
+	return b + 1
+}
+=== Bob: second
++++ a.go
+package a
+
+func two(b int) int {
+	return b + 1
+}
+
+func one(a int) int {
+	return a
+}
+@ diff_removed_and_added diff.added
+=== Ann: first
++++ a.rs
+fn old(a: u8) -> u8 {
+    let b = a * 2;
+    b + 1
+}
+fn stays() {
+}
+=== Bob: second
++++ a.rs
+fn new(text: &str) -> bool {
+    for c in text.chars() {
+        if c == 'x' { return true; }
+    }
+    false
+}
+fn stays() {
+}
+@ diff_result_type diff.changed
+=== Ann: first
++++ a.ts
+export function one(a: number): number {
+  return a;
+}
+=== Bob: second
++++ a.ts
+export function one(a: number): number | undefined {
+  return a;
+}
+@ diff_file_moved_untouched diff.unchanged
+=== Ann: first
++++ a.py
+def one():
+    return 1
+
+def two():
+    return 2
+=== Bob: second
+mv a.py lib/b.py
+@ diff_file_moved_one_changed diff.changed
+=== Ann: first
++++ a.py
+def one(items):
+    total = 0
+    for x in items:
+        total += x
+    return total
+
+def two(items):
+    return [x * 2 for x in items if x]
+=== Bob: second
+mv a.py lib/b.py
++++ lib/b.py
+def one(items):
+    total = 0
+    for x in items:
+        total += x
+    return total
+
+def two(items):
+    return [x * 3 for x in items if x]
+@ diff_file_deleted diff.added
+=== Ann: first
++++ a.go
+package a
+
+func one() int {
+	return 1
+}
++++ b.go
+package a
+
+func two(names []string) int {
+	return len(names)
+}
+=== Bob: second
+rm a.go
+@ diff_same_name_two_files diff.changed
+=== Ann: first
++++ a.ts
+export function run() {
+  return 1;
+}
++++ b.ts
+export function run() {
+  return 2;
+}
+=== Bob: second
++++ b.ts
+export function run() {
+  return 3;
+}
+@ diff_copied diff.added
+=== Ann: first
++++ a.py
+def one(a):
+    b = a * 2
+    return b if b > 3 else a + 1
+=== Bob: second
++++ b.py
+def one(a):
+    b = a * 2
+    return b if b > 3 else a + 1

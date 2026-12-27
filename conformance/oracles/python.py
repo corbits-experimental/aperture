@@ -235,7 +235,7 @@ for path, t in trees.items():
             if isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 put('def', f'{path}:{c.lineno}:{c.name}', c.name, 'class' if isinstance(c, ast.ClassDef) else 'function'); go(c, 'class' if isinstance(c, ast.ClassDef) else 'function'); continue
             if isinstance(c, ast.TypeAlias): put('def', f'{path}:{c.lineno}:{c.name.id}', c.name.id, 'type_alias'); continue
-            if isinstance(c, ast.Name) and isinstance(c.ctx, ast.Store) and inside != 'function': put('def', f'{path}:{first_of(t, c, inside)}:{c.id}', c.id, 'field' if inside == 'class' else 'variable')
+            if isinstance(c, ast.Name) and isinstance(c.ctx, ast.Store) and inside != 'function' and not isinstance(n, ast.AugAssign): put('def', f'{path}:{first_of(t, c, inside)}:{c.id}', c.id, 'field' if inside == 'class' else 'variable')
             if isinstance(c, ast.Attribute) and isinstance(c.ctx, ast.Store) and isinstance(c.value, ast.Name) and c.value.id == 'self': attrs.setdefault((id_of(t, c), c.attr), c.lineno)
             if isinstance(c, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)): continue
             go(c, inside)
@@ -271,6 +271,11 @@ for path, t in trees.items():
             own = is_local(path, n.lineno, n.col_offset, n.id)
             if own: put('use', f'{path}:{n.lineno}:{n.col_offset}', n.id, f'local={path}:{abs(own)}')
             else: name_at(n.lineno, n.col_offset, n.id, True)
+        # What is in a function that never ran, by the scopes alone.
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and not n.id.startswith('__'):
+            own = is_local(path, n.lineno, n.col_offset, n.id)
+            if not own: name_at(n.lineno, n.col_offset, n.id)
+            elif not any((f, f'{path}:{n.lineno}:{n.col_offset}', n.id) in out for f in ('use', 'call')): put('use', f'{path}:{n.lineno}:{n.col_offset}', n.id, f'local={path}:{abs(own)}')
         if isinstance(n, ast.arg): put('use', f'{path}:{n.lineno}:{n.col_offset}', n.arg, f'local={path}:{n.lineno}')
     attrs = {}
     def id_of(t, c): return next((k.name for k in ast.walk(t) if isinstance(k, ast.ClassDef) and k.lineno <= c.lineno <= k.end_lineno), '')
@@ -283,6 +288,8 @@ for path, t in trees.items():
     for n in ast.walk(t):
         if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Name) and n.value.id == 'self' and (id_of(t, n), n.attr) in attrs:
             put('use', f'{path}:{n.end_lineno}:{n.end_col_offset - len(n.attr.encode())}', n.attr, f"maybe={path}:{attrs[id_of(t, n), n.attr]}")
+        elif isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and any(k[1] == n.attr for k in attrs):
+            put('use', f'{path}:{n.end_lineno}:{n.end_col_offset - len(n.attr.encode())}', n.attr, *(f'maybe={path}:{l}' for k, l in attrs.items() if k[1] == n.attr))
     m = mods.get(path); pack = m.__package__ if m else ''
     for n in ast.walk(t):
         if isinstance(n, ast.Call) and ast.unparse(n.func) == 'importlib.import_module' and isinstance(n.args[0], ast.Constant): f = getattr(sys.modules.get(n.args[0].value), '__file__', None); put('import', f'{path}:{n.lineno}', '-', rel(f) if mine(f) else 'outside')
@@ -306,4 +313,26 @@ for m in mods.values():
             if not isinstance(f, types.FunctionType) or n.startswith('__'): continue
             r = [home(vars(b)[n]) for b in below if n in vars(b) and isinstance(vars(b)[n], types.FunctionType)]
             if any(r): put('runs', home(f), n, *[x for x in r if x])
+# What a package with a `__all__` in each module offers.
+if os.path.exists(os.path.join(root, case, 'pyproject.toml')):
+    here = os.path.join(root, case)
+    for d in sorted(os.listdir(here)):
+        if not os.path.exists(os.path.join(here, d, '__init__.py')): continue
+        r = subprocess.run([sys.executable, '-B', os.path.join(os.path.dirname(os.path.realpath(__file__)), '../../evals/references/truth_surface_names.py'), here, d], capture_output=True, text=True, check=True)
+        for l in r.stdout.split('\n'):
+            if l: p, l, n = l.split('\t'); put('public', f'{case}/{p}:{l}:{n}', n, 'yes')
+        put('offers', case, '-', 'top')
+# The definitions around each name, for facts `in`.
+for (f, p, n) in list(out):
+    if f not in ('use', 'call', 'def'): continue
+    path, l, c = p.split(':'); l = int(l); a = set(); last = None
+    for k in ast.walk(trees[path]):
+        if not isinstance(k, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) or f == 'def' and k.lineno == l and k.name == n: continue
+        fn = not isinstance(k, ast.ClassDef); col = 0 if f == 'def' else int(c)
+        # What a function's decorators and defaults use is run outside of it.
+        if fn and k.body[0].lineno == k.lineno: inside = l == k.lineno and (f == 'def' and k.name != n or col >= k.body[0].col_offset)
+        else: inside = (k.body[0].lineno if fn else k.lineno) <= l <= k.end_lineno
+        if inside: a.add(('fn=' if fn else '') + f'{path}:{k.lineno}'); last = k if last is None or k.lineno >= last.lineno else last
+    if f == 'def' and isinstance(last, ast.ClassDef): a.add('member')
+    put('in', p, n, *a)
 for (f, p, n), a in sorted(out.items()): print(case, f, p, n, ' '.join(sorted(x for x in a if x)), sep='\t')

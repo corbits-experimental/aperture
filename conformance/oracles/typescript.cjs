@@ -25,7 +25,7 @@ const family = d => {
 // `const a = require('./a')` in JavaScript is an import, not a variable.
 const required = d => { while (ts.isBindingElement(d)) d = d.parent.parent; let i = ts.isVariableDeclaration(d) && ts.isInJSFile(d) && d.initializer; while (i && ts.isPropertyAccessExpression(i)) i = i.expression; return !!i && ts.isCallExpression(i) && i.expression.getText() === 'require' }
 // What a variable that is given a module, or a part of one, stands for.
-const imported = d => { while (ts.isBindingElement(d)) d = d.parent.parent; let i = ts.isVariableDeclaration(d) && d.initializer; if (i && ts.isAwaitExpression(i)) i = i.expression; return !!i && ts.isCallExpression(i) && i.expression.kind === ts.SyntaxKind.ImportKeyword }
+const imported = d => { while (ts.isBindingElement(d)) d = d.parent.parent; const t = ts.isParameter(d) && ts.isCallExpression(d.parent.parent) && d.parent.parent.expression; if (t && ts.isPropertyAccessExpression(t) && t.name.text === 'then' && ts.isCallExpression(t.expression) && t.expression.expression.kind === ts.SyntaxKind.ImportKeyword) return true; let i = ts.isVariableDeclaration(d) && d.initializer; if (i && ts.isAwaitExpression(i)) i = i.expression; return !!i && ts.isCallExpression(i) && i.expression.kind === ts.SyntaxKind.ImportKeyword }
 // `f.a = …`, `F.prototype.a = …`, `exports.a = …`: the name defines.
 const attached = n => { const p = n.parent, a = p.parent; return ts.isPropertyAccessExpression(p) && p.name === n && ts.isBinaryExpression(a) && a.left === p && a.operatorToken.kind === ts.SyntaxKind.EqualsToken && a }
 for (const name of fs.readdirSync(root).filter(n => fs.statSync(path.join(root, n)).isDirectory())) {
@@ -43,6 +43,14 @@ for (const name of fs.readdirSync(root).filter(n => fs.statSync(path.join(root, 
       fs.mkdirSync(path.dirname(to), { recursive: true }); if (!fs.existsSync(to)) fs.symlinkSync(at, to)
     }
   })
+  // What its packages offer.
+  if (fs.existsSync(path.join(dir, 'package.json'))) {
+    const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, '../../evals/references/truth_surface.cjs'), tsdir, dir], { encoding: 'utf8' })
+    if (r.status) { failed = true; console.error(r.stderr) }
+    for (const l of r.stdout.split('\n').filter(Boolean)) { const [p, n, w] = l.split('\t'); say('public', `${name}/${p}:${n}:${w}`, w, ['yes']) }
+    // A package that names no entry leaves open what others may use.
+    walk(dir, p => { if (path.basename(p) === 'package.json') { const j = JSON.parse(fs.readFileSync(p)); if (j.main || j.exports || j.types || j.module) say('offers', path.relative(root, path.dirname(p)), '-', ['all']) } })
+  }
   const always = { noEmit: true, skipLibCheck: true, types: [], noUnusedLocals: false, composite: false, incremental: false }
   const base = { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, moduleDetection: ts.ModuleDetectionKind.Force, jsx: ts.JsxEmit.Preserve, strict: true, allowJs: true, checkJs: true, noImplicitAny: false, allowImportingTsExtensions: true, experimentalDecorators: fs.existsSync(path.join(dir, '.legacy')) }
   // Deepest configuration first; each file belongs to one.
@@ -94,6 +102,20 @@ for (const name of fs.readdirSync(root).filter(n => fs.statSync(path.join(root, 
         const at = f.getLineAndCharacterOfPosition(n.getStart(f)), col = Buffer.byteLength(f.text.slice(f.getLineStarts()[at.line], n.getStart(f)))
         say('use', `${me}:${at.line + 1}:${col}`, n.text, ds?.length ? ds.map(place).map(x => /^(local|outside)/.test(x) ? x : 'maybe=' + x) : ['outside'])
       }
+      // The definitions around a name, for facts `in`.
+      const around = (n, named) => {
+        const v = []
+        for (let c = n, p = n.parent; p; c = p, p = p.parent) {
+          const whose = p.initializer && (ts.isFunctionExpression(p.initializer) || ts.isArrowFunction(p.initializer) || ts.isClassExpression(p.initializer)) && c === p.initializer
+          const own = ts.isFunctionLike(p) && p.body && (p.name || ts.isConstructorDeclaration(p)) && !ts.isFunctionExpression(p) || ts.isClassDeclaration(p) || ts.isInterfaceDeclaration(p) || ts.isTypeAliasDeclaration(p) || ts.isEnumDeclaration(p)
+          const plain = !p.name && (ts.isExportAssignment(p) && ts.isFunctionLike(p.expression) || ts.isFunctionDeclaration(p))
+          if (!(whose || own || plain) || p.name === n || ts.isDecorator(c)) continue
+          v.push(`${family(p) === 'function' || plain ? 'fn=' : ''}${me}:${line(f, (p.name ?? p).getStart(f))}`)
+        }
+        const p = n.parent
+        if (named && !ts.isVariableDeclaration(p) && (ts.isClassElement(p) || ts.isTypeElement(p) || ts.isObjectLiteralElement(p) || ts.isEnumMember(p) || ts.isPropertyAccessExpression(p) || ts.isParameter(p))) v.push('member')
+        return v
+      }
       const def = (n, name, kind) => say('def', `${me}:${line(f, n.getStart(f))}:${name}`, name, [kind])
       const go = n => {
         ts.forEachChild(n, go)
@@ -106,6 +128,7 @@ for (const name of fs.readdirSync(root).filter(n => fs.statSync(path.join(root, 
         if (ts.isCallExpression(n) && n.arguments[0] && ts.isStringLiteralLike(n.arguments[0]) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || ts.isIdentifier(n.expression) && n.expression.text === 'require')) leads(n, n.arguments[0])
         if (!ts.isIdentifier(n) && !ts.isPrivateIdentifier(n)) return
         const p = n.parent
+        { const at = f.getLineAndCharacterOfPosition(n.getStart(f)); say('in', `${me}:${at.line + 1}:${Buffer.byteLength(f.text.slice(f.getLineStarts()[at.line], n.getStart(f)))}`, n.text, around(n, false)); say('in', `${me}:${at.line + 1}:${n.text}`, n.text, around(n, true)) }
         if ((ts.isImportSpecifier(p) || ts.isExportSpecifier(p)) && (p.propertyName ?? p.name) === n) { const s = whole(ch.getSymbolAtLocation(n)) ; s && s.escapedName !== 'unknown' ? use(n, s.declarations, false) : soft(n); return }
         if (ts.isImportSpecifier(p) || ts.isImportClause(p) || ts.isNamespaceImport(p) || ts.isExportSpecifier(p) || ts.isImportEqualsDeclaration(p) && p.name === n || ts.isNamespaceExport(p) || ts.isMetaProperty(p) || ts.isJsxClosingElement(p) || ts.isLabeledStatement(p) || ts.isBreakOrContinueStatement(p)) { soft(n); return }
         if (n.text === 'require' && ts.isInJSFile(n) || n.text === 'undefined' || n.text === 'global' && ts.isModuleDeclaration(p)) return

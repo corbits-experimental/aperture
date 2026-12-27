@@ -1,0 +1,103 @@
+@ unused_calls_itself uses.unused
+=== main.ts
+function loop(n: number): number { return n ? loop(n - 1) : 0; }
+function used() {}
+used();
+export {};
+@ unused_type uses.unused
+=== main.ts
+type Tree = { next?: Tree };
+type Leaf = { x: number };
+export const leaf: Leaf = { x: 1 };
+@ unused_only_exported uses.unused
+=== a.ts
+export function never() {}
+export function ever() {}
+=== b.ts
+import { ever } from "./a";
+ever();
+@ unused_only_by_unused uses.unused
+=== main.ts
+function low() {}
+function high() { low(); }
+export {};
+@ unused_shadowed uses.unused
+=== main.ts
+function size() { return 1; }
+export function go(size: () => number) { return size(); }
+@ unused_as_value uses.unused
+=== main.ts
+function each() { return 1; }
+const table = { each };
+export const all = [table];
+@ caller_nested uses.callers
+=== main.ts
+function target() {}
+export function outer() {
+  function inner() { target(); }
+  inner();
+  [1].forEach(() => target());
+  const arrow = () => { target(); };
+  arrow();
+}
+target();
+export const top = target();
+export class Box { field = target(); static { target(); } get g() { return target(); } constructor() { target(); } }
+@ caller_object uses.callers
+=== main.ts
+function target() {}
+export const table = { a() { target(); }, b: () => target(), c: target() };
+@ caller_default uses.callers
+=== main.ts
+function size() { return 1; }
+export function go(x = size()) { return x; }
+@ cycle_of_three modules.cycle
+=== a.ts
+import { b } from "./b";
+export function a() { b(); }
+=== b.ts
+import { c } from "./c";
+export function b() { c(); }
+=== c.ts
+import { a } from "./a";
+export function c() { a(); }
+=== d.ts
+import { a } from "./a";
+export function d() { a(); }
+@ cycle_two_rings modules.cycle
+=== hub.ts
+import { x } from "./x";
+import { y } from "./y";
+export function hub() { x(); y(); }
+=== x.ts
+import { hub } from "./hub";
+export function x() { hub(); }
+=== y.ts
+import { hub } from "./hub";
+export function y() { hub(); }
+@ cycle_through_barrel modules.cycle
+=== index.ts
+export * from "./a";
+export * from "./b";
+=== a.ts
+import { b } from "./index";
+export function a() { b(); }
+=== b.ts
+export function b() {}
+@ cycle_of_types modules.cycle
+=== a.ts
+import type { B } from "./b";
+export interface A { b: B }
+=== b.ts
+import type { A } from "./a";
+export interface B { a: A }
+@ cycle_none modules.cycle
+=== a.ts
+import { b } from "./b";
+import { c } from "./c";
+export function a() { b(); c(); }
+=== b.ts
+import { c } from "./c";
+export function b() { c(); }
+=== c.ts
+export function c() {}

@@ -90,6 +90,18 @@ syntax.broken | ts go rust py | files with syntax errors
 defs.kinds | all | every kind of definition
 defs.variables | ts go | several variables at once
 defs.exports | ts go rust | what others can use
+defs.public | all | what a package offers to other projects
+uses.callers | all | the function that a call stands in
+uses.unused | all | what nothing uses
+flow.local | all | a value through variables, texts and branches
+flow.call | all | through functions, closures and callbacks
+flow.files | all | through functions of other files
+flow.fields | all | through parts of objects, and not through other parts
+flow.collections | all | through lists, maps and loops
+diff.added | git | functions that a commit adds and takes away
+diff.changed | git | functions that it changes, by body or declaration
+diff.moved | git | functions that it renames or moves
+diff.unchanged | git | functions that stay the same, though what is around them does not
 history.created | git | the commit that adds a function
 history.changed | git | commits that change it
 history.unchanged | git | commits that only change what is around it

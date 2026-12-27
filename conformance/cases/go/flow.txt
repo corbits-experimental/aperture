@@ -1,0 +1,131 @@
+@ flow_variable flow.local
+=== main.go
+package main
+
+import . "pool/CASE/io"
+
+func main() {
+	a := Source()
+	b := a
+	Sink(b)
+	b = "x"
+	Sink(b)
+	Sink("a" + a)
+	Sink(len(a))
+	c, d := Source(), "x"
+	Sink(c)
+	Sink(d)
+}
+@ flow_function flow.call
+=== main.go
+package main
+
+import "pool/CASE/io"
+
+func same(x, y string) string { return x }
+func other(x, y string) string { return y }
+func two() (string, string) { return "x", io.Source() }
+func show(x string) { io.Sink(x) }
+
+func main() {
+	io.Sink(same(io.Source(), "x"))
+	io.Sink(other(io.Source(), "x"))
+	a, b := two()
+	io.Sink(a)
+	io.Sink(b)
+	show(io.Source())
+}
+@ flow_files flow.files
+=== main.go
+package main
+
+import (
+	"pool/CASE/io"
+	"pool/CASE/kit"
+)
+
+func main() {
+	io.Sink(kit.Load())
+	io.Sink(kit.Plain())
+	io.Sink(near(kit.Load()))
+}
+=== near.go
+package main
+
+func near(x string) []string { return []string{x} }
+=== kit/a.go
+package kit
+
+import "pool/CASE/io"
+
+func Load() string { return io.Source() }
+func Plain() string { io.Source(); return "x" }
+@ flow_fields flow.fields
+=== main.go
+package main
+
+import "pool/CASE/io"
+
+type box struct{ kept, other string }
+
+func (b box) get() string   { return b.kept }
+func (b *box) set(x string) { b.kept = x }
+
+func main() {
+	b := box{kept: io.Source(), other: "x"}
+	io.Sink(b.kept)
+	io.Sink(b.other)
+	io.Sink(b.get())
+	c := box{"x", "x"}
+	io.Sink(c.kept)
+	c.set(io.Source())
+	io.Sink(c.kept)
+}
+@ flow_collections flow.collections
+=== main.go
+package main
+
+import "pool/CASE/io"
+
+func main() {
+	list := []string{io.Source(), "x"}
+	for _, x := range list {
+		io.Sink(x)
+	}
+	for i := range list {
+		io.Sink(i)
+	}
+	m := map[string]string{}
+	m["a"] = io.Source()
+	io.Sink(m["a"])
+	var all []string
+	all = append(all, io.Source())
+	io.Sink(all[0])
+	c := make(chan string, 1)
+	c <- io.Source()
+	io.Sink(<-c)
+}
+@ flow_closure flow.call
+=== main.go
+package main
+
+import "pool/CASE/io"
+
+func run(f func(string)) { f(io.Source()) }
+func pick(on bool) string {
+	x := "x"
+	if on {
+		x = io.Source()
+	}
+	return x
+}
+
+func main() {
+	a := io.Source()
+	read := func() string { return a }
+	io.Sink(read())
+	run(func(x string) { io.Sink(x) })
+	io.Sink(pick(true))
+	p := &a
+	io.Sink(*p)
+}

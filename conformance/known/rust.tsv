@@ -1,4 +1,8 @@
 broken_member	call	broken_member/src/lib.rs:6:6	shut	missing
+flow_collections	flow	flow_collections/src/main.rs:13	sink	guess
+flow_collections	flow	flow_collections/src/main.rs:14	sink	guess
+flow_options	flow	flow_options/src/main.rs:8	sink	guess
+flow_options	flow	flow_options/src/main.rs:9	sink	guess
 imported_from_two_places	call	imported_from_two_places/src/lib.rs:3:34	as_secs	guess
 imported_from_two_places	use	imported_from_two_places/src/lib.rs:2:10	Duration	guess
 imported_from_two_places	use	imported_from_two_places/src/lib.rs:3:13	Duration	guess

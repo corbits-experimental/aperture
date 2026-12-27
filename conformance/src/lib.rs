@@ -1,7 +1,9 @@
 //! What Aperture gets right and wrong, one feature of a language at a time,
 //! against what compilers, module systems and Git say. See `README.md`.
 pub mod cases;
+pub mod derive;
 pub mod facts;
+pub mod flow;
 pub mod history;
 pub mod oracles;
 
@@ -62,7 +64,15 @@ pub fn known(language: &str) -> BTreeSet<String> { lines("known", language).into
 /// that builds differ, one with an answer here and one with one outside, so
 /// that neither is certain.
 fn judge(e: &Expected, facts: &Facts) -> (Outcome, BTreeSet<String>) {
+    // A way for the value is told, that there is none is not.
+    if e.facet == "flow" {
+        let s = facts.get(&("flow".to_string(), e.place.clone()));
+        let o = match (e.answers.contains("yes"), s) { (true, Some(s)) if s.certain => Outcome::Right, (true, Some(_)) => Outcome::Guess, (true, None) => Outcome::Missing, (false, None) => Outcome::Right, (false, Some(s)) => if s.certain { Outcome::Wrong } else { Outcome::WrongGuess } };
+        return (o, [if s.is_some() { "yes" } else { "no" }.to_string()].into());
+    }
     let facet = if e.facet == "call" { "use" } else { &e.facet };
+    // `nothing` may as well not be said.
+    if e.answers.contains("nothing") { return if let Some(s) = facts.get(&(facet.to_string(), e.place.clone())) { (Outcome::Wrong, s.answers.clone()) } else { (Outcome::Right, BTreeSet::new()) }; }
     let maybe = |a: &String| a == "outside" || a == "unknown" || a == "either" || a.starts_with("local") || a.starts_with("maybe");
     let Some(s) = facts.get(&(facet.to_string(), e.place.clone())) else {
         let nothing = e.answers.is_empty() || if facet == "use" { e.answers.iter().any(maybe) } else { e.answers.iter().all(maybe) };
@@ -83,7 +93,8 @@ fn judge(e: &Expected, facts: &Facts) -> (Outcome, BTreeSet<String>) {
         (false, false, _) => Outcome::Missing,
         (false, true, _) if e.facet == "call" && !s.call && !want.is_empty() => Outcome::Missing,
         (false, true, true) => Outcome::Right,
-        (false, true, false) => if s.answers.is_empty() { Outcome::Right } else { Outcome::Guess },
+        // Another case may name something of this name that nobody can link.
+        (false, true, false) => if s.answers.is_empty() || e.facet == "unused" { Outcome::Right } else { Outcome::Guess },
     };
     (o, s.answers.clone())
 }
@@ -97,12 +108,14 @@ pub fn check(language: &str) -> (Vec<Case>, Vec<Checked>) {
     for r in roots { facts.extend(facts::of(&r, language == "git")); }
     let mut out: Vec<Checked> = expected.into_iter().map(|e| { let (outcome, said) = judge(&e, &facts); Checked { expected: e, outcome, said } }).collect();
     // What is said where the oracle says nothing: only where it says all.
+    // Who calls is asked where the call itself is understood.
+    out.retain(|c| c.expected.facet != "caller" || !c.said.is_empty());
     let told: BTreeSet<(&str, &str)> = out.iter().map(|c| (if c.expected.facet == "call" { "use" } else { c.expected.facet.as_str() }, c.expected.place.as_str())).collect();
     let facets: BTreeSet<&str> = out.iter().map(|c| c.expected.facet.as_str()).collect();
     // What a broken line is said to be nobody can judge.
     let broken: BTreeSet<String> = cases.iter().flat_map(|c| c.broken()).collect();
     let line = |p: &str| p.splitn(3, ':').take(2).collect::<Vec<_>>().join(":");
-    let more: Vec<Checked> = facts.iter().filter(|((_, p), _)| !broken.contains(&line(p))).filter(|((f, p), s)| matches!(f.as_str(), "def" | "import" | "runs" | "use") && facets.contains(f.as_str()) && !told.contains(&(f, p)) && !(matches!(f.as_str(), "import" | "use") && s.answers.is_empty()))
+    let more: Vec<Checked> = facts.iter().filter(|((_, p), _)| !broken.contains(&line(p))).filter(|((f, p), s)| matches!(f.as_str(), "def" | "import" | "runs" | "use" | "cycle" | "diff") && facets.contains(f.as_str()) && !told.contains(&(f, p)) && !(matches!(f.as_str(), "import" | "use") && s.answers.is_empty()))
         .filter_map(|((f, p), s)| Some(Checked { expected: Expected { case: cases.iter().find(|c| p.split('/').next() == Some(&c.name))?.name.clone(), facet: f.clone(), place: p.clone(), name: "-".into(), answers: BTreeSet::new() }, outcome: if s.certain && f != "runs" { Outcome::Wrong } else { Outcome::WrongGuess }, said: s.answers.clone() })).collect();
     out.extend(more);
     (cases, out)

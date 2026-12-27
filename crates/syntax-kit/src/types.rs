@@ -119,6 +119,17 @@ pub struct Types {
     /// Functions that bring in a module: what is bound to one is an import,
     /// and is looked up as such.
     pub modules: &'static [&'static str],
+    /// The function that promises a module. One that is not bound to a name at
+    /// once goes by `brought`, as an import too.
+    pub promises: &'static str,
+}
+/// The name that a module has which is brought in at `at` without one.
+pub fn brought(at: usize) -> String { format!("import${at}") }
+/// `import$12~?` is that module itself, as is what `then` hands on.
+fn arrived(e: String) -> String {
+    if !e.starts_with("import$") { return e; }
+    let Some((a, b)) = e.split_once('~') else { return e };
+    match b.strip_prefix('?').or_else(|| b.strip_prefix(".then@0#0")) { Some(r) => format!("{a}{r}"), None => e }
 }
 /// Nobody reads longer ones, and chains of calls make them grow.
 pub(crate) const LONG: Limit = Limit::new("type_bytes", 240, "Length of an expression whose type is worked out; for a longer one it stays unknown.").within(20, 10_000).indexed();
@@ -347,7 +358,7 @@ impl Reader {
         // What a function gets that is handed to another one.
         if self.y.literals.contains(&n.kind()) && let Some(base) = self.handed(at, n, src, seen) {
             let to = To { at: n.start_byte() as u32, parent: None, within, locals: &[], seen, scope: Some(crate::span(n)), defs, stated: false, weak: false };
-            for (i, p) in taken.into_iter().enumerate() { self.bind(p, src, Some(format!("{base}#{i}")), &to, 0); }
+            for (i, p) in taken.into_iter().enumerate() { self.bind(p, src, Some(arrived(format!("{base}#{i}"))), &to, 0); }
         }
     }
     /// `list.map@0` for the function in `list.map((x) => …)`.
@@ -444,7 +455,7 @@ impl Reader {
         if y.dialect == Dialect::Go && kind == "unary_expression" && n.child(0).is_some_and(|o| o.kind() == "<-") { return Some(format!("{}[]", next(part(n, "")?)?)); }
         if y.same.contains(&kind) { return next(part(n, "")?); }
         if y.first.contains(&kind) { return next(n.named_child(0)?).or_else(|| Some(format!(":{}", self.typed(text(part(n, "")?, src))?))); }
-        if y.settles.contains(&kind) { return Some(format!("{}?", next(n.named_child(0)?)?)); }
+        if y.settles.contains(&kind) { return Some(arrived(format!("{}?", next(n.named_child(0)?)?))); }
         if let Some((_, t)) = y.makes.iter().find(|m| m.0 == kind) {
             // `x as const` says nothing new.
             if t.is_empty() && n.named_child_count() == 1 { return next(n.named_child(0)?); }
@@ -462,6 +473,8 @@ impl Reader {
             let made = n.child_by_field_name("type_arguments").map_or("", |a| text(a, src));
             // `<Box>x`.
             let of = if t.kind() == "type_arguments" { text(t, src).trim_matches(['<', '>']) } else { text(t, src) };
+            // `new m.Cup()` where `m` holds a module.
+            let of = match of.split_once('.') { Some((m, r)) if !y.promises.is_empty() => match self.holds(m, n.start_byte() as u32, seen) { Some(h) if h.starts_with("import$") && plain(&h) => format!("{h}.{r}"), _ => of.into() }, _ => of.to_string() };
             let of = self.typed(&format!("{of}{made}"))?;
             // What it is given may say what it is made for.
             if kind == "new_expression" && made.is_empty() && !of.contains(['<', '$', '{', '\'', '|', '(']) && let Some(x) = self.first(n.child_by_field_name("arguments"), src, seen, depth) { return self.short(format!("{}(+{x})", of.replace('/', "."))).or_else(|| self.short(format!(":{of}"))); }
@@ -522,6 +535,12 @@ impl Reader {
     fn call(&self, n: Node, f: Node, args: Option<Node>, src: &str, seen: &Seen, depth: u8) -> Option<String> {
         let y = &self.y;
         let given: Vec<Node> = args.into_iter().flat_map(children).filter(|c| !c.kind().ends_with("comment")).collect();
+        if !y.promises.is_empty() && text(f, src) == y.promises {
+            let mut p = n.parent()?;
+            while y.settles.contains(&p.kind()) || y.same.contains(&p.kind()) || y.first.contains(&p.kind()) { p = p.parent()?; }
+            let named = y.holds.iter().any(|h| h.0 == p.kind()) && n.parent() != Some(p);
+            return (!named).then(|| format!("{}~", brought(n.start_byte())));
+        }
         if y.hands_on.contains(&text(f, src)) { return self.read(*given.first()?, src, seen, depth + 1); }
         if y.given_types.contains(&text(f, src)) { return Some(format!(":{}", self.typed(text(*given.first()?, src))?)); }
         if let Some((_, m)) = y.turns.iter().find(|t| t.0 == text(f, src)) {
@@ -571,7 +590,7 @@ impl Reader {
             body = if last.kind() == self.y.returns { last.named_child(0)? } else if self.y.dialect == Dialect::Rust && !last.kind().ends_with("_statement") && last.kind() != "let_declaration" { last } else { return None };
         }
         let before = self.ahead.borrow().len();
-        for (i, p) in parameters(f).into_iter().enumerate() { self.name_ahead(p, src, format!("{base}#{i}"), 0); }
+        for (i, p) in parameters(f).into_iter().enumerate() { self.name_ahead(p, src, arrived(format!("{base}#{i}")), 0); }
         let out = self.read(body, src, seen, depth + 1);
         self.ahead.borrow_mut().truncate(before);
         out

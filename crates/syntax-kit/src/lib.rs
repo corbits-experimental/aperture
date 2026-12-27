@@ -1,7 +1,7 @@
 //! The shared syntactic extractor. A language supplies [`Rules`]; this walks
 //! the tree once and builds [`FileFacts`].
 
-mod types;
+pub mod types;
 pub use types::{Dialect, Pat, Types};
 mod mend;
 pub mod pattern;
@@ -64,6 +64,10 @@ pub trait Rules {
     /// A call that runs a function of another name than it says: the name and
     /// what stands before it.
     fn runs<'t>(&self, _at: Path<'_, 't>, _n: Node<'t>, _src: &str) -> Option<(&'static str, String)> { None }
+    /// Giving a variable a value makes it, so a second time is a use of it.
+    fn made_by_value(&self) -> bool { false }
+    /// Written in a function, but run where that is defined: `def f(x=now())`.
+    fn runs_before<'t>(&self, _at: Path<'_, 't>, _n: Node<'t>) -> bool { false }
     fn is_comment(&self, kind: &str) -> bool { kind.ends_with("comment") }
     /// Names that a literal spells out, as in `"{total}"`, and what each is
     /// used as.
@@ -170,6 +174,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
         docstrings.push((span(d), None));
     }
     let mut reader = types::Reader::new(rules.types(), limits.size(&types::LONG));
+    let (by_value, mut valued) = (rules.made_by_value(), rustc_hash::FxHashSet::default());
     let mut depth = 0u32;
     let mut c = tree.walk();
     'walk: loop {
@@ -205,7 +210,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
                 let outer = span(d.outer);
                 let public = rules.public(&d, within.map(|w| &f.defs[w as usize]), src);
                 let name = d.name_text.unwrap_or_else(|| rules.plain(text(d.name, src)).to_string());
-                if name.is_empty() { continue; }
+                if name.is_empty() || by_value && matches!(d.kind, SymbolKind::Variable | SymbolKind::Constant | SymbolKind::Property) && !valued.insert((within, name.clone())) { continue; }
                 // An impl block has no name of its own; it mentions a type.
                 if d.kind != SymbolKind::Impl { def_names.insert(d.name.start_byte()); }
                 if let Some(a) = attrs[depth as usize] { leads.entry(a).or_insert(i); }
@@ -256,7 +261,9 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
                         if let Some(q) = r.qualifier.as_deref().and_then(|q| reader.generic(q)) { r.qualifier = Some(q); }
                         let other = if r.kind == RefKind::Call { rules.runs(at, n, src) } else { None };
                         let name = other.map(|(name, of)| { r.qualifier = Some(of); name });
-                        raw_refs.push((span(n), r, name, open.last().map_or(NONE, |o| o.0)));
+                        let mut of = open.last().map_or(NONE, |o| o.0);
+                        if let Some(d) = f.defs.get(of as usize).filter(|d| d.kind.is_callable()) && rules.runs_before(at, n) { of = d.parent.unwrap_or(NONE); }
+                        raw_refs.push((span(n), r, name, of));
                     }
             }
         }
@@ -357,7 +364,7 @@ pub fn tokens(rules: &dyn Rules, src: &str, tree: &Tree) -> Vec<(Span, u64)> {
 /// Whether an attribute or decorator hands this definition to something that
 /// calls it by other means than its name: a test runner, a web framework, C.
 fn run_elsewhere(before: &str) -> bool {
-    const INERT: [&str; 37] = ["derive", "allow", "expect", "warn", "deny", "forbid", "doc", "cfg", "cfg_attr", "inline", "must_use", "deprecated", "repr", "cold", "track_caller", "non_exhaustive", "automatically_derived", "rustfmt", "target_feature",
+    const INERT: [&str; 39] = ["macro_export", "macro_use", "derive", "allow", "expect", "warn", "deny", "forbid", "doc", "cfg", "cfg_attr", "inline", "must_use", "deprecated", "repr", "cold", "track_caller", "non_exhaustive", "automatically_derived", "rustfmt", "target_feature",
         "staticmethod", "classmethod", "property", "dataclass", "dataclasses", "functools", "overload",
         "abstractmethod", "abc", "override", "final", "typing", "contextlib", "contextmanager", "asynccontextmanager", "cached_property", "lru_cache", "wraps"];
     before.lines().map(str::trim_start).filter_map(|l| l.strip_prefix("#[").or_else(|| l.strip_prefix('@'))).any(|a| {

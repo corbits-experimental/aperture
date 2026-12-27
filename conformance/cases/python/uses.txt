@@ -1,0 +1,89 @@
+@ public_all defs.public
+=== pyproject.toml
+[project]
+name = "CASE"
+version = "1"
+=== kit/__init__.py
+from .a import open_it
+from ._b import Cup, spare
+__all__ = ["open_it", "Cup", "own"]
+def own(): pass
+def kept(): spare()
+=== kit/a.py
+__all__ = ["open_it"]
+def open_it(): shut()
+def shut(): pass
+=== kit/_b.py
+__all__ = ["Cup"]
+class Cup: pass
+def spare(): pass
+@ unused_calls_itself uses.unused
+=== main.py
+def loop(n): return loop(n - 1) if n else 0
+def low(): pass
+def high(): low()
+def used(): pass
+class Tree:
+    def make(self): return Tree()
+used()
+@ unused_only_imported uses.unused
+=== kit.py
+# what is imported
+def never(): pass
+def ever(): pass
+def passed(): pass
+=== main.py
+from CASE.kit import ever
+import CASE.kit as kit
+ever()
+f = kit.passed
+f()
+@ caller_nested uses.callers
+=== main.py
+def target(): return 1
+def outer():
+    def inner(): return target()
+    inner()
+    f = lambda: target()
+    f()
+    return [target() for _ in range(1)]
+class Box:
+    part = target()
+    def run(self): return target()
+outer()
+Box().run()
+top = target()
+@ cycle_of_three modules.cycle
+=== a.py
+from CASE import b
+def a(n): return b.b(n)
+=== b.py
+from CASE import c
+def b(n): return c.c(n)
+=== c.py
+import CASE.a
+def c(n): return CASE.a.a(n - 1) if n else 0
+=== main.py
+from CASE.a import a
+a(1)
+@ cycle_when_called modules.cycle
+=== a.py
+from CASE.b import b
+def a(): return b()
+=== b.py
+def b():
+    from CASE.a import a
+    return a
+=== main.py
+from CASE.a import a
+a()
+@ cycle_none modules.cycle
+=== a.py
+from CASE.b import b
+from CASE.c import c
+b(); c()
+=== b.py
+from CASE.c import c
+def b(): return c()
+=== c.py
+def c(): return 1

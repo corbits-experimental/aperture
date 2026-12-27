@@ -25,7 +25,7 @@ const EXTS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 
 impl LanguageModule for TypeScript {
     fn id(&self) -> &'static str { "typescript" }
-    fn version(&self) -> u32 { 12 }
+    fn version(&self) -> u32 { 13 }
     fn extension(&self, name: &str) -> Option<&'static str> { match name { "typescript" | "ts" => Some("ts"), "tsx" => Some("tsx"), "javascript" | "js" => Some("js"), _ => None } }
     fn matches(&self, path: &str) -> bool {
         path.rsplit_once('.').is_some_and(|(_, e)| EXTS.contains(&e))
@@ -179,7 +179,7 @@ impl Rules for TsRules {
             choices: &[("ternary_expression", "consequence"), ("binary_expression", "")], aliases: &[("type_alias_declaration", "value")],
             turns: &[("Object.values", "values"), ("Object.entries", "entries"), ("Array.from", ""), ("structuredClone", ""), ("Object.freeze", ""), ("Promise.all", "all"), ("Promise.race", "race"), ("Promise.any", "race")],
             functions: &["function_declaration", "function_expression", "arrow_function", "method_definition", "generator_function_declaration", "generator_function", "method_signature", "function_signature", "abstract_method_signature"], result: "return_type", returns: "return_statement", literals: &FN_VALUES, generics: &["type_parameters"],
-            same: &["parenthesized_expression", "non_null_expression"], first: &["satisfies_expression"], untold: &["any", "unknown", "object", "Object", "Function"], fields: &["accessibility_modifier", "readonly"], this: &["this"], modules: &["require"], ..Default::default()
+            same: &["parenthesized_expression", "non_null_expression"], first: &["satisfies_expression"], untold: &["any", "unknown", "object", "Object", "Function"], fields: &["accessibility_modifier", "readonly"], this: &["this"], modules: &["require"], promises: "import", ..Default::default()
         }
     }
     fn defs<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, parent: Option<SymbolKind>, out: &mut Vec<Def<'t>>) {
@@ -409,7 +409,9 @@ impl Rules for TsRules {
                     out.push(ImportFact { specifier: unquote(kit::text(arg, src)).into(), mechanism: ImportMechanism::ReExport, names, span: span(arg), in_def: None, exported: true, public: true, hidden: false });
                     return;
                 }
-                if let Some(d) = up.filter(|p| p.kind() == "variable_declarator") && let Some(b) = d.child_by_field_name("name") {
+                // Before it is waited for it is a promise, whatever its name.
+                let kept = up.filter(|p| mech == ImportMechanism::Dynamic && n.parent() == up && p.child_by_field_name("name").is_some_and(|b| b.kind() == "identifier"));
+                if let Some(d) = up.filter(|p| p.kind() == "variable_declarator" && kept.is_none()) && let Some(b) = d.child_by_field_name("name") {
                     if b.kind() == "identifier" { names.push(ImportedName { name: part.clone(), alias: t(b) }) }
                     for c in children(b).filter(|_| b.kind() == "object_pattern" && part == "*") {
                         match c.kind() {
@@ -421,6 +423,7 @@ impl Rules for TsRules {
                         }
                     }
                 }
+                if names.is_empty() && mech == ImportMechanism::Dynamic && part == "*" && up.is_some_and(|x| x.kind() == "member_expression" || kept.is_some()) { names.push(ImportedName { name: part.clone(), alias: kit::types::brought(n.start_byte()) }); }
                 // `run(require("a").b)`: used without a name of its own.
                 if names.is_empty() && part != "*" { names.push(ImportedName { name: part.clone(), alias: String::new() }); }
                 // Cover only the specifier and that, so other identifiers stay visible.

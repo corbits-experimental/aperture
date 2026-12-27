@@ -1,0 +1,49 @@
+@ public_entry defs.public
+=== package.json
+{ "name": "CASE", "main": "./index.ts" }
+=== index.ts
+export { open } from "./a";
+export * from "./b";
+export type { Shape } from "./c";
+function hidden() {}
+hidden();
+=== a.ts
+export function open() {}
+export function kept() {}
+=== b.ts
+export class Cup { fill() {} private leak() {} protected drip() {} #seal() { this.leak(); } static make() { return new Cup(); } use() { this.#seal(); } }
+class Inner { fill() {} }
+export const table = { a: new Inner() };
+=== c.ts
+export interface Shape { area: number }
+export interface Other { size: number }
+@ public_renamed defs.public
+=== package.json
+{ "name": "CASE", "exports": { ".": "./index.ts" } }
+=== index.ts
+import { open as shut } from "./a";
+export { shut as default };
+export * as more from "./b";
+=== a.ts
+export function open() {}
+export function kept() {}
+=== b.ts
+export const size = 1;
+const own = 2;
+export enum Kind { A, B }
+export function area() { return own; }
+@ public_subpaths defs.public
+=== package.json
+{ "name": "CASE", "exports": { ".": "./index.ts", "./more/*": "./src/more/*.ts" } }
+=== index.ts
+export const one = 1;
+=== src/more/two.ts
+export const two = 2;
+=== src/less/three.ts
+export const three = 3;
+@ public_namespace defs.public
+=== package.json
+{ "name": "CASE", "main": "./index.ts" }
+=== index.ts
+export namespace Tools { export function cut() {} function dull() {} dull(); }
+export abstract class Base { constructor(public name: string, private age: number) {} abstract run(): number; get old() { return this.age; } }

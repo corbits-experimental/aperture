@@ -6,7 +6,12 @@
 //! - `export`: whether other files can use it;
 //! - `import`: the files that an import leads to;
 //! - `use`, `call`: the definitions that a name leads to (`call`: by a call);
-//! - `runs`: what else can run where a method is called.
+//! - `runs`: what else can run where a method is called;
+//! - `caller`: the function that a call stands in, or `top`;
+//! - `unused`: whether nothing uses a definition, by the analysis `unused`;
+//! - `public`: whether its package offers a definition to other projects;
+//! - `flow`: whether what `source()` gives reaches a call of `sink`;
+//! - `cycle`: the files that a file depends on in a circle, by `cycles`.
 use aperture_lib::{Aperture, model::*};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
@@ -55,6 +60,42 @@ pub fn of(root: &Path, history: bool) -> Facts {
             s.answers.insert(if file { format!("{}:file", to.path()) } else { format!("{}:{}", to.path(), line(&to)) });
             s.certain |= e.confidence() > Confidence::Heuristic;
             s.call |= e.kind == EdgeKind::Calls;
+            if e.kind == EdgeKind::Calls {
+                // Who calls: the function around it.
+                let mut at = Some(e.from);
+                while let Some(i) = at && !SymbolKind::parse(g.at(i).sub()).is_some_and(|k| k.is_callable()) { at = g.inc(i).find(|(e, _)| e.kind == EdgeKind::Contains).map(|x| x.1); }
+                let by = at.map_or("top".into(), |i| { let n = g.at(i); format!("{}:{}", n.path(), line(&n)) });
+                out.entry(("caller".into(), format!("{}:{}:{}", e.path(), e.line, start - begin))).or_insert(Said { certain: true, ..Default::default() }).answers.insert(by);
+            }
+        }
+    }
+    let run = |id: &str, p: serde_json::Value| match ap.analyze(id, p.as_object().unwrap()).unwrap().shape { Shape::Findings { items } => items, _ => vec![] };
+    let unused: BTreeMap<NodeId, bool> = run("unused", serde_json::json!({ "exported": true, "unsure": true, "limit": 100_000 })).into_iter().filter_map(|f| Some((f.at.id?, f.guessed))).collect();
+    for (_, n) in g.symbols() {
+        let guess = unused.get(&n.id);
+        out.entry(("unused".into(), format!("{}:{}:{}", n.path(), line(&n), n.name()))).or_insert(Said { certain: guess != Some(&true), ..Default::default() }).answers.insert(if guess.is_some() { "yes" } else { "no" }.into());
+    }
+    let shown = ap.analyze("ask", serde_json::json!({ "query": "find symbols s where s.public show s.file, s.qname, s.line", "limit": 1_000_000 }).as_object().unwrap());
+    let Shape::Table { rows, .. } = shown.unwrap().shape else { panic!("no table") };
+    // A fourth column says that a row is not certain.
+    let shown: BTreeMap<String, bool> = rows.iter().map(|r| (r.iter().take(3).map(|c| c.as_str().map_or(c.to_string(), String::from)).collect::<Vec<_>>().join(" "), r.get(3).is_none_or(|c| c == "yes"))).collect();
+    for (_, n) in g.symbols() { let known = shown.get(&format!("{} {} {}", n.path(), n.qname(), n.line)); out.entry(("public".into(), format!("{}:{}:{}", n.path(), line(&n), n.name()))).or_insert(Said { certain: known != Some(&false), ..Default::default() }).answers.insert(if known.is_some() { "yes" } else { "no" }.into()); }
+    // The dependencies that hold each circle together name all of a small one.
+    let circles = ap.analyze("cycles", serde_json::json!({ "tests": true, "view": "cuts", "limit": 1_000_000 }).as_object().unwrap()).unwrap();
+    let Shape::Sections { sections } = circles.shape else { panic!("no sections") };
+    for c in sections {
+        let Shape::Table { rows, .. } = c.shape else { continue };
+        let all: BTreeSet<&str> = rows.iter().flat_map(|r| [r[0].as_str(), r[1].as_str()]).flatten().collect();
+        for a in &all { for b in all.iter().filter(|b| *b != a) { out.entry(("cycle".into(), a.to_string())).or_insert(Said { certain: true, ..Default::default() }).answers.insert(b.to_string()); } }
+    }
+    if g.symbols().any(|(_, n)| n.name().eq_ignore_ascii_case("sink")) {
+        // One question for each way to write the call; what a language has not finds nothing.
+        for (of, call) in [("source", "sink($$$)"), ("source", "io::sink($$$)"), ("Source", "Sink($$$)"), ("Source", "io.Sink($$$)")] {
+            if !g.symbols().any(|(_, n)| n.name() == of && (!call.contains("::") || n.path().ends_with(".rs"))) { continue }
+            let q = format!("find data path from \"{of}\" to `{call}`");
+            let r = ap.analyze("ask", serde_json::json!({ "query": q, "limit": 1_000_000 }).as_object().unwrap()).unwrap_or_else(|e| panic!("{q}: {e}"));
+            let Shape::Table { rows, .. } = r.shape else { continue };
+            for r in rows { let place = r[0].as_str().and_then(|s| s.rsplit(' ').next()).unwrap_or_default().to_string(); out.insert(("flow".into(), place), Said { answers: ["yes".to_string()].into(), certain: r.get(2).is_none_or(|c| c != "possibly"), call: false }); }
         }
     }
     let d = Dispatch::new(&g);

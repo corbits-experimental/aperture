@@ -1,0 +1,112 @@
+@ flow_variable flow.local
+=== main.py
+from CASE.io import source, sink
+a = source()
+b = a
+sink(b)
+b = "x"
+sink(b)
+text = f"<{a}>"
+sink(text)
+sink("a" + a)
+sink(len(a))
+@ flow_function flow.call
+=== main.py
+from CASE.io import source, sink
+def same(x, y): return x
+def other(x, y): return y
+def named(x="x", *, y="y"): return y
+sink(same(source(), "x"))
+sink(other(source(), "x"))
+sink(named(y=source()))
+sink(named(x=source()))
+def show(x): sink(x)
+show(source())
+twice = lambda x: x + x
+sink(twice(source()))
+@ flow_files flow.files
+=== main.py
+from CASE.io import sink
+from CASE import a
+from CASE.b import wrap as w
+sink(a.load())
+sink(a.plain())
+sink(w(a.load()))
+=== a.py
+from CASE.io import source
+def load(): return source()
+def plain():
+    source()
+    return "x"
+=== b.py
+def wrap(x): return {"x": x}
+@ flow_fields flow.fields
+=== main.py
+from CASE.io import source, sink
+o = {"a": source(), "b": "x"}
+sink(o["a"])
+sink(o["b"])
+sink(o)
+o["b"] = source()
+sink(o["b"])
+@ flow_class flow.fields
+=== main.py
+from CASE.io import source, sink
+class Box:
+    def __init__(self, x):
+        self.kept = x
+        self.other = "x"
+    def get(self): return self.kept
+    def none(self): return self.other
+box = Box(source())
+sink(box.get())
+sink(box.none())
+sink(box.kept)
+box.kept = "x"
+sink(box.kept)
+@ flow_collections flow.collections
+=== main.py
+from CASE.io import source, sink
+items = [source(), "x"]
+for x in items: sink(x)
+sink([x + "!" for x in items])
+all = []
+all.append(source())
+sink(all[0])
+a, b = source(), "x"
+sink(a)
+sink(b)
+@ flow_branches flow.local
+=== main.py
+from CASE.io import source, sink
+def pick(on):
+    x = "x"
+    if on: x = source()
+    return x
+sink(pick(True))
+total = ""
+for i in range(3):
+    sink(total)
+    total += source()
+sink(total)
+try:
+    raise ValueError(source())
+except ValueError as e:
+    sink(e.args)
+with open(__file__) as f:
+    sink("x")
+@ flow_closure flow.call
+=== main.py
+from CASE.io import source, sink
+a = source()
+def read(): return a
+sink(read())
+def run(f): f(source())
+run(lambda x: sink(x))
+def make(x):
+    def inner(): return x
+    return inner
+sink(make(source())())
+def each():
+    yield source()
+for x in each(): sink(x)
