@@ -3,9 +3,9 @@ folder is a case. The case is run (`main.py`, or a `test_*.py`), with every name
 and attribute that is read in it wrapped, so that what it was then is known.
 
 Functions, classes and modules know where they are defined. Of other values the
-import system and the scopes that the compiler finds (`symtable`) say it: the
-first line of the module that gives the name a value."""
-import ast, collections, inspect, re, importlib, importlib.util, io, os, subprocess, sys, symtable, types
+import system says it: the first line of the module that gives the name a
+value."""
+import ast, collections, inspect, re, importlib, importlib.util, io, os, subprocess, sys, types
 root = os.path.realpath(sys.argv[1])
 if len(sys.argv) == 2:
     cases = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
