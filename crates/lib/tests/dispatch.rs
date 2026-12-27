@@ -165,3 +165,19 @@ fn callers_say_if_there_are_more() {
     let (t, ..) = a.calls("a", aperture_lib::store_api::Direction::In, 1, 100).unwrap();
     assert_eq!((t.children.len(), t.children[0].at.as_ref().unwrap().line, t.children[0].label.as_str()), (1, 3, "b (also in line 4)"));
 }
+/// What a limit leaves out is the furthest and the least certain.
+#[test]
+fn a_limit_keeps_the_nearest_callers() {
+    use aperture_lib::store_api::Direction::In;
+    let mut src = "export function a() {}\nexport function b() { a() }\n".to_string();
+    for i in 0..5 { src.push_str(&format!("export function far{i}() {{ b() }}\n")); }
+    src.push_str("export function z() { a() }\n");
+    let (_d, p) = project(&[("a.ts", &src)]);
+    let (t, cut, _) = p.calls("a", In, 9, 4).unwrap();
+    assert_eq!((t.children.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), t.children[0].children.len(), cut), (vec!["b (3 more not shown)", "z"], 2, true));
+    assert!(!p.calls("a", In, 9, 7).unwrap().1, "all of them fit");
+    // Guesses come after what is known, also where they stand first.
+    let (_d, p) = project(&[("a.ts", "export function guess(x: any) { x.step() }\nexport class C { step() {} }\nexport function sure() { new C().step() }\n")]);
+    let (t, ..) = p.calls("C.step", In, 1, 1).unwrap();
+    assert_eq!(t.children[0].label, "sure");
+}

@@ -2,7 +2,7 @@
 
 use crate::check::{Checked, Col, Having};
 use crate::fast::{self, Step};
-use crate::plan::{Plan, Set};
+use crate::plan::{Plan, Set, Test};
 use crate::relation::{Database, Link, Val};
 use crate::sets::Bits;
 use crate::syntax::{Problem, wrong};
@@ -85,6 +85,19 @@ pub fn named(q: &Checked, w: &dyn World) -> Result<Vec<Problem>> {
     Ok(out)
 }
 
+/// A pattern without a `/` is one of names. Where files could stand as well, it
+/// is said if it would fit some.
+fn read_as_names(q: &Checked, w: &dyn World) -> Result<Vec<String>> {
+    let mut out = vec![];
+    for n in q.named.iter().filter(|n| n.files && !n.path && n.within.is_none() && n.text.contains('*')) {
+        let glob = format!("**/{}", n.text);
+        let files = Set::from("things", vec![(1, Test::Is(Val::text("file"))), (4, Test::Like { glob: glob.clone(), path: true })], 0);
+        let many = fast::run(&Plan::find(files), w.db())?.rows.len();
+        if many > 0 { out.push(format!("\"{}\" stands for names of functions, types and other symbols. For the {many} file{} that it fits, write \"{glob}\".", n.text, if many == 1 { "" } else { "s" })); }
+    }
+    Ok(out)
+}
+
 /// How a value that nobody knows is shown.
 const UNKNOWN: &str = "unknown";
 fn number(v: &Value) -> f64 { v.as_f64().or_else(|| v.as_array().and_then(|a| a.first()?.as_f64())).unwrap_or(f64::MIN) }
@@ -145,13 +158,13 @@ pub fn answer(q: &Checked, w: &dyn World, then: Option<&Keys>, near: Option<&Key
             things: q.items.iter().zip(r).map(|((n, _), i)| (n.clone(), w.thing(*i))).collect(),
             trail: match paths.as_mut() { Some(p) => p.to(*r.last().unwrap())?.into_iter().map(|(i, s)| (w.thing(i), s)).filter(|t| !t.0.label.is_empty()).collect(), None => vec![] },
         })).collect::<Result<_>>()? };
-        return Ok(Table { columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: v, sure, more, guesses: left, steps: got.steps, notes: w.notes(), found, since: None });
+        return Ok(Table { columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: v, sure, more, guesses: left, steps: got.steps, notes: { let mut n = read_as_names(q, w)?; n.extend(w.notes()); n }, found, since: None });
     } else { (groups(q, w, &rows, &mut paths)?, q.sort.iter().map(|s| s.1).collect()) };
     out.sort_by(|a, b| by(&a.2, &b.2, &sort));
     let more = out.len().saturating_sub(limit);
     out.truncate(limit);
     let sure = out.iter().map(|r| Sure::of(r.1)).collect();
-    Ok(Table { columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: out.into_iter().map(|r| r.0).collect(), sure, more, guesses: 0, steps: got.steps, notes: w.notes(), found: vec![], since: None })
+    Ok(Table { columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: out.into_iter().map(|r| r.0).collect(), sure, more, guesses: 0, steps: got.steps, notes: { let mut n = read_as_names(q, w)?; n.extend(w.notes()); n }, found: vec![], since: None })
 }
 fn by(a: &[Value], b: &[Value], down: &[bool]) -> Ordering { a.iter().zip(b).zip(down).map(|((a, b), d)| match (a.as_str() == Some(UNKNOWN), b.as_str() == Some(UNKNOWN)) { (true, false) => Ordering::Greater, (false, true) => Ordering::Less, _ => if *d { compare(b, a) } else { compare(a, b) } }).find(|o| o.is_ne()).unwrap_or(Ordering::Equal) }
 

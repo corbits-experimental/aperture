@@ -35,7 +35,8 @@ pub struct Checked {
 }
 /// Something in quotes, and where its like could be found.
 #[derive(Clone, Debug)]
-pub struct Name { pub at: At, pub text: String, /// The file it is said to be in.
+pub struct Name { pub at: At, pub text: String, /// Files too could stand here.
+    pub files: bool, /// The file it is said to be in.
     pub within: Option<String>, /// The property that this is a value of.
     pub of: Option<String>, pub path: bool, pub set: Set, pub near: Vec<(String, Vec<(usize, Test)>, usize)> }
 type P<T> = Result<T, Problem>;
@@ -115,6 +116,8 @@ pub fn check(q: &Query, src: &str, w: &Words, now: i64) -> Result<Checked, Vec<P
 }
 
 /// What `x.function` and `x.file` give, and what leads there.
+/// A commit, say, stands in no file.
+fn stands(t: &[Type], w: &str, at: At) -> P<()> { if t == ["directory"] || t.iter().any(|t| ["commit", "person"].contains(t)) { Err(wrong(at, format!("{} stands in no {w}", a(t)))) } else { Ok(()) } }
 fn around(w: &str) -> (Type, &'static str) { if w == "file" { ("file", "aroundfile") } else { ("function", "aroundfunction") } }
 /// Where `$hole` of `code` is written.
 fn held(code: &str, of: &str, hole: &str) -> Source { Source { rel: "held".into(), key: 3, col: 4, with: vec![(0, Val::text(code)), (1, Val::text(of)), (2, Val::text(hole))] } }
@@ -204,7 +207,7 @@ impl Check<'_> {
             }
             SetX::Around(of, w) => {
                 let (x, t) = self.set(of)?;
-                if t == ["directory"] || t.iter().any(|t| ["commit", "person"].contains(t)) { return Err(wrong(s.at, format!("{} stands in no {w}", a(&t)))); }
+                stands(&t, w, s.at)?;
                 (x.step(around(w).1), vec![around(w).0])
             }
             SetX::Or(v) => {
@@ -317,12 +320,12 @@ impl Check<'_> {
             for c in n.cols { let s = Set::from(n.rel, there.iter().cloned().chain([(*c, Test::Is(Val::text(name)))]).collect(), 0); set = Some(match set { Some(o) => o.or(s), None => s }); near.push((n.rel.to_string(), there.clone(), *c)); }
         }
         let set = set.ok_or_else(|| wrong(at, "nothing here goes by a name in quotes"))?;
-        self.named.push(Name { at, of: None, text: name.into(), within: Some(file.into()), path: false, set: set.clone(), near });
+        self.named.push(Name { at, files: false, of: None, text: name.into(), within: Some(file.into()), path: false, set: set.clone(), near });
         Ok((set, types))
     }
     fn name(&mut self, t: &str, at: At, path: bool, set: Set) {
         let near = self.w.named.iter().filter(|n| n.path == path).map(|n| (n.rel.to_string(), n.with.clone(), n.cols[0])).collect();
-        self.named.push(Name { at, of: None, text: t.into(), within: None, path, set, near });
+        self.named.push(Name { at, files: false, of: None, text: t.into(), within: None, path, set, near });
     }
 
     fn cond(&mut self, c: &C) -> P<Cond> {
@@ -380,6 +383,7 @@ impl Check<'_> {
         let some = |of: &dyn Fn(&Verb) -> &'static [Type]| self.w.kinds_of("anything").map(|k| k.1).filter(|k| all.iter().any(|n| !both(k, of(n)).is_empty())).unwrap_or_default();
         let (mut x, mut t) = if any_s { (None, some(&|v| v.of)) } else { let (x, t) = self.set(s)?; (Some(x), t) };
         let (y, u) = if any_o { (None, some(&|v| v.to)) } else { let (y, u) = self.set(o)?; (Some(y), u) };
+        if matches!(o.x, SetX::Text(_)) && all.iter().any(|v| v.chain.is_none() && v.to.contains(&"file")) && let Some(n) = self.named.last_mut() { n.files = true; }
         // `calls "src/db"`: anything in it.
         let place = |t: &[Type]| !t.is_empty() && t.iter().all(|t| ["file", "directory"].contains(t));
         let (y, u) = match y { Some(y) if !many && place(&u) && all.iter().filter(|v| v.chain.is_none()).all(|v| both(&u, v.to).is_empty()) => (Some(y.link("inside", true)), vec!["function", "type", "symbol"]), y => (y, u) };
@@ -545,7 +549,7 @@ impl Check<'_> {
                     if sort == Sort::Choice {
                         let with = |s: &Source| s.with.iter().map(|(c, v)| (*c, Test::Is(v.clone()))).collect::<Vec<_>>();
                         let one = |f: &Source| Set::from(&f.rel, with(f).into_iter().chain([(f.col, Test::Is(Val::text(s)))]).collect(), f.key);
-                        if let Some(set) = from.iter().map(one).reduce(Set::or) { m.named.push(Name { at: y.at, of: Some(word.clone()), within: None, text: s.clone(), path: false, set, near: from.iter().map(|f| (f.rel.clone(), with(f), f.col)).collect() }); }
+                        if let Some(set) = from.iter().map(one).reduce(Set::or) { m.named.push(Name { files: false, at: y.at, of: Some(word.clone()), within: None, text: s.clone(), path: false, set, near: from.iter().map(|f| (f.rel.clone(), with(f), f.col)).collect() }); }
                     }
                     Val::text(if sort == Sort::Path { s.trim_start_matches("./").trim_end_matches('/') } else { s })
                 }
@@ -578,6 +582,7 @@ impl Check<'_> {
                 let (mut base, mut via) = (of, vec![]);
                 while let SetX::Around(s, w) = &base.x { via.insert(0, Source::new(around(w).1, 1)); base = s; }
                 let i = self.position(base)?;
+                if let SetX::Around(_, w) = &of.x { stands(&self.scope[i].types.clone(), w, of.at)?; }
                 if grouped && word == "function" && rev.is_none() { via.push(Source::new(around(word).1, 1)); return Ok(Col::Near { of: i, via }); }
                 let types = if let SetX::Around(_, w) = &of.x { vec![around(w).0] } else { self.scope[i].types.clone() };
                 let (from, sort) = self.prop(word, &types, rev.as_deref(), e.at)?;

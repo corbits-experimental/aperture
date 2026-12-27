@@ -198,6 +198,19 @@ fn a_directory_was_touched_by_what_changed_in_it() {
     assert_eq!(ask("src/new/moved.ts"), ["edit in old", "move", "start"]);
     assert_eq!(ask("src/new"), ["edit what goes", "move", "start"]);
     assert_eq!(ask("src/old"), ["edit in old", "move", "start"]);
+    // A pattern of names says so where files could be meant, and what to write for them.
+    let run = |q: &str| ap.analyze("ask", serde_json::json!({ "query": q }).as_object().unwrap());
+    let notes = |q: &str| run(q).unwrap().notes.join("\n");
+    std::fs::write(r.join("src/new/named.ts"), "export function movedBy() { return 1; }\n").unwrap();
+    git(r, "ann", &["add", "-A"]);
+    git(r, "ann", &["commit", "-qm", "named"]);
+    ap.refresh().unwrap();
+    assert!(notes("find commits c where c touches \"moved*\"").contains("For the 1 file that it fits, write \"**/moved*\""));
+    assert_eq!(ask("**/moved*"), ["edit in old", "move", "start"]);
+    assert!(!notes("find functions f where f calls \"moved*\"").contains("fits"), "only code is called");
+    // A commit has a name, and stands in no file.
+    assert!(run("find commits c show c.file.path").unwrap_err().to_string().contains("stands in no file"));
+    assert!(run("find commits c show c.hash").unwrap_err().to_string().contains("show c.name"));
 }
 
 /// What moved is neither gone nor new, however much was done to it, and what
