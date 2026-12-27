@@ -15,7 +15,7 @@ Paste this into your agent, in the project you want it to know:
 Install Aperture, a code intelligence tool, and learn to use it:
 
 1. Run `cargo install --locked aperture-code`. It installs a program named `aperture` and takes several minutes, so run it in the background or with a long timeout. It needs Rust 1.91 or newer and a C++ compiler; if one is missing, ask me before you install it.
-2. Save https://raw.githubusercontent.com/corbits-experimental/aperture/main/skills/aperture/SKILL.md, unchanged, as `aperture/SKILL.md` in your folder for personal skills: `~/.claude/skills/` for Claude Code, `~/.codex/skills/` for Codex. If you have no such folder, save it as `.aperture-skill.md` in this project and add a line to AGENTS.md that says to read it before answering questions about the code.
+2. Run `curl -fsSL --create-dirs -o SKILLS/aperture/SKILL.md https://raw.githubusercontent.com/corbits-experimental/aperture/main/skills/aperture/SKILL.md`, where SKILLS is your folder for personal skills: `~/.claude/skills` for Claude Code, `~/.codex/skills` for Codex. If you have no such folder, save it as `.aperture-skill.md` in this project instead, and add a line to AGENTS.md that says to read it before answering questions about the code.
 3. In this project, run `aperture index`. It reads the code in seconds and then the Git history, which can take minutes, so run it in the background or with a long timeout too. If it is stopped, run it again: it goes on from there.
 4. Read the file from step 2, then run `aperture analyze architecture -f text` and tell me in a few sentences what it says.
 ```
