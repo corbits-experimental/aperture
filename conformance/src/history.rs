@@ -8,10 +8,12 @@ use aperture_lib::{Aperture, model::*};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// Without Git's own maintenance: it runs in the background and removes empty
+/// folders of objects while the next commit writes into them.
 pub fn git(root: &Path, args: &[&str], who: &str, when: usize) -> String {
     let mail = format!("{}@example.com", who.to_lowercase());
     let at = format!("{} +0000", 1_700_000_000 + when * 86_400);
-    let o = Command::new("git").args(["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]).args(args).current_dir(root)
+    let o = Command::new("git").args(["-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "-c", "core.hooksPath=/dev/null"]).args(args).current_dir(root)
         .env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_SYSTEM", "/dev/null")
         .envs([("GIT_AUTHOR_NAME", who), ("GIT_COMMITTER_NAME", who), ("GIT_AUTHOR_EMAIL", &mail), ("GIT_COMMITTER_EMAIL", &mail), ("GIT_AUTHOR_DATE", &at), ("GIT_COMMITTER_DATE", &at)]).output().unwrap();
     assert!(o.status.success(), "git {args:?}: {}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));

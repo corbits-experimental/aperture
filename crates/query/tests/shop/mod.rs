@@ -8,7 +8,7 @@ use std::process::Command;
 const HISTORY: &str = include_str!("history.txt");
 fn git(root: &Path, args: &[&str], who: &str, days: i64) {
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64 - days * 86_400;
-    let o = Command::new("git").arg("-C").arg(root).args(["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "init.defaultBranch=main"]).args(args)
+    let o = Command::new("git").arg("-C").arg(root).args(["-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "-c", "core.hooksPath=/dev/null", "-c", "init.defaultBranch=main"]).args(args)
         .envs([("GIT_AUTHOR_NAME", who), ("GIT_COMMITTER_NAME", who), ("GIT_AUTHOR_EMAIL", "shop@example.com"), ("GIT_COMMITTER_EMAIL", "shop@example.com"), ("GIT_CONFIG_GLOBAL", "/dev/null")])
         .envs([("GIT_AUTHOR_DATE", format!("{at} +0000")), ("GIT_COMMITTER_DATE", format!("{at} +0000"))]).output().unwrap();
     assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));

@@ -5,7 +5,7 @@ description: Answers questions about a codebase with the `aperture` command, fro
 
 # Aperture
 
-This page only says how to ask: nothing is running yet. `aperture` is an installed program: run it by that name, in the project, and answer from what it prints. A project needs `aperture index` once, which can take minutes: if a command says that there is no index, run that in the background or with a long timeout, and again if it was stopped. After that, each command updates the index by itself. Add `-f text`, because the default is long JSON. Use only commands, options and properties that you see here or in `--help`, and write an `ask` query only if nothing else below fits.
+`aperture` is an installed program. Loading this page has not run it: run it yourself, in the project, and answer from what it prints. If it says that there is no index, run `aperture index` once, in the background or with a long timeout because it can take minutes, and again if it was stopped. Later commands update the index. Add `-f text`, because the default is long JSON. Use only commands, options and properties that you see here or in `--help`, and write an `ask` query only if nothing else below fits.
 
 ## About some code
 
@@ -88,7 +88,7 @@ Run `aperture analyze NAME`:
 
 ## Anything else: `ask`
 
-`aperture ask 'QUERY'` finds things with certain properties, or a way from one thing to another. Name what you look for, then speak of it by that name:
+`aperture ask 'QUERY'` finds things by their properties, or a way from one thing to another:
 
 | To find | QUERY |
 |---|---|
@@ -118,11 +118,11 @@ Run `aperture analyze NAME`:
 - Text is compared with `=` or `like "*part*"`. Mixing `and` with `or` needs parentheses.
 - `show` all that is asked for: who, when, which file. If the question is whether something holds for each, `show` a `count(…)` of it: as a condition it would leave the others out.
 
-**If your question is unlike all of these**, read `aperture ask` alone first: it prints the whole language with every property. `aperture ask "data paths"` explains one part of it. If a query is refused, the message marks the mistake and explains that part: correct it by that, and do not send the same query again.
+**If your question is unlike all of these**, read `aperture ask` alone first: it prints the whole language with every property. `aperture ask "data paths"` explains one part. If a query is refused, correct it by what the message says, and do not send the same one again.
 
 ## The answer
 
 - `possibly`, `guessed`, `heuristic` and a `?` in a path mean it is not certain. Read that code before you tell it as a fact, or say that it is unconfirmed.
-- It tells what and where. If you were asked how or why, read the code at the places it names before you answer.
+- If you were asked how or why, read the code at the places it lists before you answer.
 - `next:` is the command that goes one step further.
 - A cut-off list says how many are missing: add `-n 500`, or `limit 500` in a query.

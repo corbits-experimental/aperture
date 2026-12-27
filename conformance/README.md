@@ -1,21 +1,34 @@
 # Conformance
 
-Microscopic programs, one for each thing Aperture has to understand, checked
-against what a compiler, a module system or Git says about them. Not a test of
-our own expectations: nobody writes an expected answer by hand.
+These tests check Aperture against tiny programs, one for each thing it has to
+understand. The expected answers come from a compiler, a module system or Git.
+Never write one by hand.
 
 ```bash
 cargo test --release -p aperture-conformance              # the gate, a few seconds
-cargo run --release -p aperture-conformance               # the table of features, TABLE.md
-cargo run --release -p aperture-conformance -- gaps rust  # what is not right yet, and what is said instead
+cargo run --release -p aperture-conformance               # writes the table of features, TABLE.md
+cargo run --release -p aperture-conformance -- gaps rust  # lists what is not right yet
 ```
 
-## How it works
+## Fix a fault
 
-- `features.txt` lists every feature we hunt and the languages that have it. A
-  feature without a case for a language stands in the table as **no case**.
-- `cases/<language>/*.txt` holds the cases. The first line of each is its name,
-  its feature, and any more tags:
+1. Cut the real code that failed down to the fewest lines that still fail, and
+   add them as a case.
+2. Ask the oracle, which is the compiler or tool that knows the answer:
+   `cargo run --release -p aperture-conformance -- ask rust`.
+3. Run the gate and see it fail. Then fix the fault and see it pass.
+4. If that closed a known gap, run `-- accept rust` and look at the diff of
+   `known/`: lines may only go away.
+
+For TypeScript, set `APERTURE_TEST_TYPESCRIPT` to the folder of the `typescript`
+package. Python has to be 3.14 or newer; `PYTHON` chooses which one runs.
+
+## Files
+
+- `features.txt` lists the features and the languages that have them. The table
+  shows **no case** where a language still needs one.
+- `cases/<language>/*.txt` contains the cases. The first line gives the name, the
+  feature and any tags:
 
   ```
   @ use_renamed modules.rename
@@ -27,49 +40,37 @@ cargo run --release -p aperture-conformance -- gaps rust  # what is not right ye
   pub fn greet() {}
   ```
 
-  All cases of a language are laid out as folders of one project, so that they
-  are read at once. `CASE` stands for the case's name; the tag `alone` gives a
-  case a project of its own. A line after `!! ` is broken code: oracles get an
-  empty line there, and so say what all around it must still be.
-- `oracles/` asks the authority about every name in every case:
+  All cases of a language are folders of one project, because reading them
+  together is faster. `CASE` stands for the case's name, and the tag `alone`
+  gives a case a separate project. Start a line with `!! ` to mark broken code;
+  oracles see an empty line there.
+- `oracles/` asks about every name in every case:
 
   | Language | Oracle |
   |---|---|
   | TypeScript | the TypeScript compiler's checker and module resolution |
   | Go | `go list` and `go/types` |
   | Rust | rustdoc's links, rustc's MIR, and what rustc rejects when a definition is renamed |
-  | Python | Python itself: the case is run with every name wrapped |
+  | Python | Python itself, running the case with every name wrapped |
   | Git | `git log -L`, `git log --follow`, `git blame` |
 
-  Three kinds of facts come about in another way. Cases of the features `flow.…`
-  are run, and tell at each `sink(x)` whether `x` has what `source()` gave
-  (`src/flow.rs` adds the two). Who calls what, what is unused and which files
-  import each other in a circle follow from what the oracle said of every name
-  (`src/derive.rs`). And what a commit did to a function is told by comparing
-  its text before and after.
+  Data flow cases (`flow.…`) are run to see which values arrive (`src/flow.rs`).
+  Callers, unused code and import cycles are derived from what the oracle said
+  about each name (`src/derive.rs`).
+- `expected/` contains the oracles' answers, so the gate needs no compiler.
+- `known/<language>.tsv` lists the known gaps. The gate fails if anything else is
+  not right, **and** if a known gap has become right, so that no fix is lost.
 
-  All answers are kept in `expected/`, so the gate needs no compiler.
-- `known/<language>.tsv` lists the gaps we know. The gate fails when anything
-  else is not right, **and** when a known gap is right, so that a fix is kept.
+## Results
 
-An answer is *right*, *guess* (right, but Aperture says it is not sure),
-*missing*, *wrong-guess*, or *wrong* (and said to be certain, the worst).
+| Result | Meaning |
+|---|---|
+| *right* | correct |
+| *guess* | correct, but Aperture says that it isn't sure |
+| *missing* | no answer |
+| *wrong-guess* | wrong, and Aperture says that it isn't sure |
+| *wrong* | wrong but given as certain, which is the worst |
 
-## Changing things
-
-- **Every fix comes with a case.** Cut the real code that failed down to the
-  fewest lines that still fail, `ask` the oracle, and see the gate fail. Then fix
-  it, and see the gate pass. Never write the expected answer by hand.
-- **A case was added or changed:** `cargo run --release -p aperture-conformance -- ask rust`.
-  TypeScript needs `APERTURE_TEST_TYPESCRIPT` to be the folder of the
-  `typescript` package, Python at least 3.14 (`PYTHON` names another one).
-- **A gap was closed:** `-- accept rust`, and look at the diff of `known/`: lines
-  may only go away.
-
-Builds may differ: where the compiler finds a name here in one build and outside
-the project in another, the oracle adds `either`, and an answer that Aperture
-calls certain is then wrong; it must be a guess, and a guess is *right*. The
-same holds for a Python import that is only tried, a method of a parameter whose
-type nothing says, and wherever all that the oracle says is `maybe`. An answer `path:file` is a file
-where a function was asked for, which would otherwise pass for what stands on
-its first line.
+Sometimes even the oracle can't be certain, for example when a name leads to
+different places in two builds. It then answers `either` or `maybe`, and only a
+guess counts as *right*.

@@ -29,7 +29,7 @@ impl P {
         serde_json::from_str(&o).unwrap_or_else(|x| panic!("{args:?}: {x}: {o}"))
     }
     fn git(&self, args: &[&str]) {
-        let o = Command::new("git").arg("-C").arg(self.root()).args(["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]).args(args).output().unwrap();
+        let o = Command::new("git").arg("-C").arg(self.root()).args(["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"]).args(args).output().unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     }
     fn commit(&self, m: &str) { self.git(&["add", "-A", "--", ".", ":!.aperture"]); self.git(&["commit", "-qm", m]); }

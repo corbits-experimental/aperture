@@ -50,7 +50,7 @@ export function open() { return new Stream(\"a\"); }
 ];
 fn git(root: &Path, who: &str, args: &[&str]) {
     let mail = format!("user.email={who}@example.com");
-    let o = Command::new("git").current_dir(root).args(["-c", &format!("user.name={who}"), "-c", &mail, "-c", "commit.gpgsign=false"]).args(args).output().unwrap();
+    let o = Command::new("git").current_dir(root).args(["-c", &format!("user.name={who}"), "-c", &mail, "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"]).args(args).output().unwrap();
     assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
 }
 fn project() -> &'static (tempfile::TempDir, Aperture) {
@@ -219,7 +219,7 @@ fn a_directory_was_touched_by_what_changed_in_it() {
 fn moves_are_followed_between_versions() {
     let d = tempfile::tempdir().unwrap();
     let r = d.path();
-    let git = |a: &[&str]| assert!(Command::new("git").args(["-c", "user.name=a", "-c", "user.email=a@b", "-c", "commit.gpgsign=false"]).args(a).current_dir(r).output().unwrap().status.success());
+    let git = |a: &[&str]| assert!(Command::new("git").args(["-c", "user.name=a", "-c", "user.email=a@b", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"]).args(a).current_dir(r).output().unwrap().status.success());
     let write = |p: &str, t: &str| { let p = r.join(p); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, t).unwrap(); };
     let long = |extra: &str| format!("export function long(a: number[]) {{\n  let total = 0;\n  for (const x of a) {{ if (x > 1) {{ total += x; }} }}\n{extra}  console.log(total, a.length, a[0]);\n  return total;\n}}\n");
     write("src/a.ts", &format!("export const tiny = () => 1;\n{}export function lost() {{ return [1, 2, 3].map((x) => x + 4); }}\n", long("")));
