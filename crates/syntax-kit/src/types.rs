@@ -158,6 +158,11 @@ impl Reader {
         self.now = def.or(within);
         // Definitions read their own types at once, so they look ahead; for
         // anything else it is early enough when the walk gets there.
+        // `func (q *Queue[T]) Peek() T` names what its type is made for.
+        if self.y.dialect == Dialect::Go && kind == "method_declaration" && let Some(r) = n.child_by_field_name("receiver") {
+            let end = n.end_byte() as u32;
+            for name in text(r, src).split_once('[').and_then(|x| x.1.split_once(']')).into_iter().flat_map(|x| x.0.split(',')).map(str::trim).filter(|x| plain(x)) { self.generics.push(Generic { name: name.into(), end, bound: None }); }
+        }
         if self.y.generics.contains(&kind) { if let Some(p) = at.parent(n) { self.generic_names(n, src, p.end_byte() as u32); } }
         else if def.is_some() || self.y.functions.contains(&kind) || self.y.aliases.iter().any(|a| a.0 == kind) {
             for c in children(n).filter(|c| self.y.generics.contains(&c.kind())) { self.generic_names(c, src, end); }
@@ -370,6 +375,14 @@ impl Reader {
             // `x as const` says nothing new.
             if t.is_empty() && n.named_child_count() == 1 { return next(n.named_child(0)?); }
             let t = part(n, t)?;
+            // `New[string](3)`: `New` may be a function just as well as a type.
+            if y.dialect == Dialect::Go && kind == "type_conversion_expression" && t.kind() == "generic_type" {
+                let (of, made) = (t.child_by_field_name("type")?, t.child_by_field_name("type_arguments")?);
+                // `all[k](3)` calls an element of what is known here.
+                if t.child_by_field_name("type").is_some_and(|t| t.kind() == "type_identifier") && let Some(v) = self.holds(text(of, src), of.start_byte() as u32, seen).filter(|v| v != text(of, src)) { return self.short(format!("{v}[*]()")); }
+                let made = children(made).map(|c| self.typed(text(c, src)).unwrap_or("?".into())).collect::<Vec<_>>().join(",");
+                return self.short(format!("{}<{made}>()", text(of, src)));
+            }
             let made = n.child_by_field_name("type_arguments").map_or("", |a| text(a, src));
             return self.short(format!(":{}", self.typed(&format!("{}{made}", text(t, src)))?));
         }
@@ -405,6 +418,8 @@ impl Reader {
             return self.short(format!("{of}{sep}{m}"));
         }
         if kind == "generic_function" { return next(n.child_by_field_name("function")?); }
+        // `New[K, V]`, which cannot be an element of anything.
+        if kind == "type_instantiation_expression" { return next(n.named_child(0)?); }
         if kind.ends_with("identifier") || kind == "crate" || kind == "super" { return self.holds(text(n, src), n.start_byte() as u32, seen); }
         None
     }
@@ -420,7 +435,11 @@ impl Reader {
         }
         let made = n.child_by_field_name("type_arguments").or_else(|| f.child_by_field_name("type_arguments")).map(|a| text(a, src));
         let made = made.and_then(|t| self.typed(&format!("T{}", t.trim_start_matches("::")))).map(|t| t[1..].to_string()).unwrap_or_default();
-        let callee = self.read(f, src, seen, depth + 1)?;
+        let mut callee = self.read(f, src, seen, depth + 1)?;
+        // `New[string](3)`: whoever knows whether `New` is a function can tell
+        // whether that is a type.
+        if y.dialect == Dialect::Go && f.kind() == "index_expression" && let Some(of) = callee.strip_suffix("[*]")
+            && let Some(t) = f.child_by_field_name("index").filter(|i| i.kind() == "identifier" || i.kind().ends_with("_type")).and_then(|i| self.typed(text(i, src))) { callee = format!("{of}[{t}]"); }
         // `Store::default()`: it does not say so itself.
         if let Some((t, name)) = callee.rsplit_once("::") && y.gives.contains(&name) && !callee.contains(['(', '.']) { return Some(format!(":{}", t.replace("::", "/"))); }
         let back = given.iter().enumerate().find_map(|(i, a)| {

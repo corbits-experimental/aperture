@@ -90,3 +90,62 @@ fn from_outside() {
     got.sort();
     assert_eq!(got, ["__str__ possibly", "fmt possibly", "gone possibly", "gone2 yes", "lost yes"]);
 }
+/// What a package of others offers is none of ours, whatever its name; what
+/// comes from nowhere may be.
+#[test]
+fn outside() {
+    let got = calls(&[("go.mod", "module x.y/z\n\ngo 1.22\n"), ("a.go", r#"package z
+import (
+	"errors"
+	"x.y/z/gen"
+)
+type List struct{}
+func New() *List { return nil }
+func Make() {}
+func fails() error { return errors.New("no") }
+func builds() { gen.Make() }
+"#)]);
+    has(&got, &["?builds > Make"], &["fails > New"]);
+    let got = calls(&[("a.ts", "import { render } from 'react-dom'
+import { draw } from './generated'
+import * as fs from 'fs'
+render(); draw(); fs.open('x')
+export function go() { render(); draw(); fs.open('x') }
+"), ("b.ts", "export function render() {}\nexport function draw() {}\nexport class Door { open(x: string) {} }\n")]);
+    has(&got, &["?go > draw"], &["go > render", "go > Door.open"]);
+    let got = calls(&[("a.py", "import json\nfrom .gone import load\ndef go():\n    json.dump(1)\n    load()\n"), ("b.py", "def dump(x): pass\ndef load(): pass\n")]);
+    has(&got, &["?go > load"], &["go > dump"]);
+    let got = calls(&[("Cargo.toml", "[package]\nname = \"p\"\n[dependencies]\nserde_json = \"1\"\n"), ("src/lib.rs", "pub struct Door;\nimpl Door { pub fn from_str(_: &str) {} }\nfn go() { let _ = serde_json::from_str(\"1\"); }\n")]);
+    has(&got, &[], &["go > Door.from_str"]);
+}
+/// Certain rows are not hidden behind those that only have a name in common.
+#[test]
+fn few_guesses() {
+    let mut many = String::from("export function low() {}\nexport class Real { step() { low() } }\nexport function sure() { new Real().step() }\n");
+    // Too many have the name for any of them to be a good guess.
+    for i in 0..5 { many.push_str(&format!("export class Other{i} {{ step() {{}} }}\n")); }
+    for i in 0..60 { many.push_str(&format!("export function g{i}(x: any) {{ x.step() }}\n")); }
+    let (_d, a) = project(&[("a.ts", &many)]);
+    let ask = |limit: u64, q: &str| serde_json::to_value(a.analyze("ask", serde_json::json!({ "query": q, "limit": limit }).as_object().unwrap()).unwrap()).unwrap();
+    let q = "find functions f where f calls+ \"low\" show f.name";
+    let r = ask(0, q);
+    let rows = r["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 22, "{r:#}");
+    assert!(rows[..2].iter().all(|r| r[1] == "yes") && rows[2..].iter().all(|r| r[1] == "possibly"), "{r:#}");
+    assert!(r["notes"].to_string().contains("40 more rows rest only on a name"), "{r:#}");
+    assert_eq!((ask(0, &format!("{q} limit 1000"))["rows"].as_array().unwrap().len(), ask(500, q)["rows"].as_array().unwrap().len()), (62, 62));
+    // Those that no name is needed for all stay.
+    let mut many = String::from("export interface Wire { send(): void }\nexport class Net implements Wire { send() {} }\n");
+    for i in 0..5 { many.push_str(&format!("export class Other{i} {{ send(a: number) {{}} }}\n")); }
+    for i in 0..40 { many.push_str(&format!("export function t{i}(w: Wire) {{ w.send() }}\nexport function u{i}(x: any) {{ x.send() }}\n")); }
+    let (_d, b) = project(&[("a.ts", &many)]);
+    let r = serde_json::to_value(b.analyze("ask", serde_json::json!({ "query": "find functions f where f calls \"Net.send\" show f.name" }).as_object().unwrap()).unwrap()).unwrap();
+    let names: Vec<&str> = r["rows"].as_array().unwrap().iter().map(|r| r[0].as_str().unwrap()).collect();
+    assert!(names[..40].iter().all(|n| n.starts_with('t')) && names[40..].iter().all(|n| n.starts_with('u')) && names.len() == 60, "{names:?}");
+}
+/// Who sees no more must not take what is shown for all.
+#[test]
+fn callers_say_if_there_are_more() {
+    let (_d, a) = project(&[("a.ts", "export function a() {}\nexport function b() { a() }\nexport function c() { b() }\nexport function d() { c() }\n")]);
+    assert_eq!([1, 2, 3].map(|n| a.calls("a", aperture_lib::store_api::Direction::In, n, 100).unwrap().2), [1, 1, 0]);
+}

@@ -26,16 +26,37 @@ impl Unlinked {
         let mut names: FxHashMap<(&str, &str), u32> = FxHashMap::default();
         let mut named: Vec<(u32, u32)> = g.symbols().map(|(i, n)| { let next = names.len() as u32; (*names.entry((n.lang(), n.name())).or_insert(next), i as u32) }).collect();
         let files: Vec<(u32, &str, &str)> = g.files().map(|(i, n)| (i as u32, n.path(), n.lang())).collect();
+        // What a project offers itself under the name of a package may be
+        // missing only because it was not built.
+        let ours: Vec<String> = view.packages().into_iter().map(|p| p.name).filter(|n| !n.is_empty()).collect();
+        // `lib/dist/format` where there is a directory `lib`.
+        let tops: FxHashSet<&str> = files.iter().filter_map(|f| Some(f.1.split_once('/')?.0)).collect();
+        let own = |n: &str| tops.contains(n.split(['/', '.', ':']).next().unwrap_or(n)) || ours.iter().any(|o| n.strip_prefix(o.as_str()).is_some_and(|r| r.is_empty() || r.starts_with(['/', '.', ':'])));
+        let foreign: FxHashSet<&str> = g.nodes().filter(|(_, n)| n.kind == NodeKind::Package && !own(n.name())).map(|(_, n)| n.name()).collect();
         type Told = (Vec<Use>, Option<(u32, Vec<Span>)>, Vec<u32>);
         let told: Vec<Told> = files.par_iter().with_max_len(16).filter_map(|(i, path, lang)| {
             let f = view.facts(path)?;
             let done: FxHashSet<u32> = g.written_in(path).filter(|e| e.best()).map(|e| e.start).collect();
             let star = f.imports.iter().any(|m| m.names.iter().any(|n| n.name == "*" && n.alias.is_empty()));
+            // Imports that lead to packages of others, and to nothing here.
+            let (mut away, mut here): (FxHashSet<u32>, FxHashSet<u32>) = Default::default();
+            for (e, j) in g.out(*i as usize).filter(|(e, _)| e.kind == EdgeKind::Imports) { if g.at(j).kind == NodeKind::Package && foreign.contains(g.at(j).name()) { away.insert(e.start); } else { here.insert(e.start); } }
+            let gone = |m: &ImportFact| away.contains(&m.span.start) && !here.contains(&m.span.start);
+            // `errors.New` is none of ours if `errors` is a package of others.
+            // What is worked out from something of ours may be.
+            let outside = |q: &str| -> bool {
+                if q.contains(['[', '@', '=']) { return false; }
+                let first = q.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$'))).next().unwrap_or("");
+                let mut of = f.imports.iter().filter(|m| m.names.iter().any(|n| n.alias == first)).peekable();
+                if of.peek().is_none() { return *lang == "rust" && q.starts_with(&format!("{first}::")) && foreign.contains(first); }
+                of.all(gone)
+            };
             let imported = |x: &str| f.imports.iter().any(|m| m.names.iter().any(|n| n.alias == x));
             // `b` in `a.b` is a member of something, unless `a` was imported
             // and may be a module; and in `Promise.b` of nothing here.
             let fits = |q: Option<&str>| -> (bool, bool) {
                 let Some(q) = q else { return (false, true) };
+                if outside(q) { return (false, false); }
                 if q.contains("::") { return (true, true); }
                 // `Cart` of `Cart.total`, `:Cart` or `Cart()[]`.
                 let first = q.trim_start_matches([':', '\'']).split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$' | '?'))).next().unwrap_or(q);
@@ -46,9 +67,13 @@ impl Unlinked {
                 let (member, other) = fits();
                 if member || other { uses.push(Use { from: around.of(path, at).unwrap_or(*i), name: *name, member, other, kind }); }
             };
-            for r in &f.refs { may(f.name(r.name), r.span, &|| fits((r.qualifier != NONE).then(|| f.name(r.qualifier))), Some(r.kind as u8)); }
+            for r in &f.refs {
+                // `render()`, which was imported from a package.
+                if r.qualifier == NONE && outside(f.name(r.name)) { continue; }
+                may(f.name(r.name), r.span, &|| fits((r.qualifier != NONE).then(|| f.name(r.qualifier))), Some(r.kind as u8));
+            }
             // It may go by another name here.
-            for (a, b, x) in &f.import_sites { if let Some(m) = f.imports.get(*a as usize) && let Some(n) = m.names.get(*b as usize) && n.alias != n.name { may(&n.name, *x, &|| (true, true), None); } }
+            for (a, b, x) in &f.import_sites { if let Some(m) = f.imports.get(*a as usize) && let Some(n) = m.names.get(*b as usize) && n.alias != n.name && !gone(m) { may(&n.name, *x, &|| (true, true), None); } }
             uses.sort_unstable();
             uses.dedup();
             let inert = view.vocabulary(path).map_or(&[][..], |v| v.inert);
@@ -67,6 +92,8 @@ impl Unlinked {
         foreign.dedup();
         Unlinked { uses, named, names: count, offers, foreign }
     }
+    /// The same without what is guessed from a name alone.
+    pub fn without_names(&self) -> Unlinked { Unlinked { uses: vec![], named: vec![], names: 0, offers: self.offers.clone(), foreign: self.foreign.clone() } }
     /// Methods that code outside of the project may call, each with the type
     /// or the file that offers it: those of a type with a foreign supertype,
     /// those that a framework or the language itself runs by name.

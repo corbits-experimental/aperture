@@ -120,6 +120,6 @@ Run `aperture analyze NAME`:
 
 ## The answer
 
-- `possibly`, `guessed` and `heuristic` mean it is not certain, so check the code.
+- `possibly`, `guessed`, `heuristic` and a `?` in a path mean it is not certain. Read that code before you tell it as a fact, or say that it is unconfirmed.
 - `next:` is the command that goes one step further.
 - A cut-off list says how many are missing: add `-n 500`, or `limit 500` in a query.

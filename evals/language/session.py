@@ -35,13 +35,14 @@ def session(said, model, d, env, more=()):
     t = time.time()
     try: p = subprocess.run(['claude', '-p', said, '--model', model, '--output-format', 'stream-json', '--verbose', '--setting-sources', 'project', '--strict-mcp-config', '--no-session-persistence', '--max-turns', str(o.turns), '--tools', 'Bash,Read,Grep,Glob,Skill', '--allowedTools', ','.join(SEE + list(more))], cwd=d, env=env, capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL).stdout
     except subprocess.TimeoutExpired: p = ''
-    end, used = {}, 0
+    end, used, ran = {}, 0, []
     for l in p.split('\n'):
         try: e = json.loads(l)
         except ValueError: continue
         if e.get('type') == 'result': end = e
+        if e.get('type') == 'assistant': ran += [b['input'].get('command') or b['name'] + ' ' + json.dumps(b['input']) for b in e['message']['content'] if isinstance(b, dict) and b.get('type') == 'tool_use']
         if e.get('type') == 'assistant': used += sum(b.get('type') == 'tool_use' and bool(re.search(r'\baperture\b', b['input'].get('command', ''))) for b in e['message']['content'] if isinstance(b, dict))
-    return dict(answer=end.get('result') or '', cost=end.get('total_cost_usd') or 0, turns=end.get('num_turns') or 0, s=time.time() - t, used=used)
+    return dict(answer=end.get('result') or '', cost=end.get('total_cost_usd') or 0, turns=end.get('num_turns') or 0, s=time.time() - t, used=used, ran=ran)
 JUDGE = """Someone asked this about the code base in this directory:
 
 %s

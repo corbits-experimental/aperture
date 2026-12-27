@@ -212,9 +212,11 @@ impl Service {
             "calls" => {
                 let (t, d, n) = (a.need("target")?, dir(a.opt("direction")?, Direction::In)?, a.opt("depth")?.unwrap_or(3));
                 a.done()?;
-                let (tree, cut) = e.calls(&t, d, n, take)?;
+                let (tree, cut, open) = e.calls(&t, d, n, take)?;
                 let mut r = Report::new(if d == Direction::In { "Callers" } else { "Callees" }, Shape::Tree { root: tree });
                 if cut { r = r.note("Cut at the limit; raise `limit` for more."); }
+                // Who sees no more takes this for all.
+                if open > 0 { r = r.note(format!("Not all: {open} of these {} on. `depth`, now {n}, says how many levels are shown.", match (d == Direction::In, open) { (true, 1) => "has callers further", (true, _) => "have callers further", (_, 1) => "calls more further", _ => "call more further" })); }
                 Ok(Out::One(js(r)?))
             }
             "deps" => { let (t, on, d, n, m) = (a.need("target")?, a.opt::<String>("on")?, dir(a.opt("direction")?, Direction::Out)?, a.opt("depth")?.unwrap_or(1), a.opt::<String>("mechanism")?);

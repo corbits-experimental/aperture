@@ -295,35 +295,40 @@ impl Engine {
         Ok(Refs { symbol: (&n).into(), total, by_confidence: by, references, caution })
     }
 
-    /// Callers (`In`) or callees (`Out`) as a tree of at most `depth` levels.
-    pub fn calls(&self, target: &str, dir: Direction, depth: u32, limit: usize) -> Result<(TreeNode, bool)> {
+    /// Callers (`In`) or callees (`Out`) as a tree of at most `depth` levels;
+    /// whether `limit` cut it, and how many of its ends go on further down.
+    pub fn calls(&self, target: &str, dir: Direction, depth: u32, limit: usize) -> Result<(TreeNode, bool, usize)> {
         let n = self.select(target)?;
         let g = self.code_graph()?;
         let v = self.kept(&g).index.get("dispatch", || Ok(Dispatch::new(&g)))?;
         let label = |r: &Node<'_>| if r.qname().is_empty() { r.name() } else { r.qname() }.to_string();
         let mut left = limit;
-        struct Cx<'a> { g: &'a CodeGraph, v: &'a Dispatch, dir: Direction, path: Vec<usize>, seen: FxHashSet<usize> }
+        struct Cx<'a> { g: &'a CodeGraph, v: &'a Dispatch, dir: Direction, path: Vec<usize>, seen: FxHashSet<usize>, open: usize }
         fn go(cx: &mut Cx, i: usize, depth: u32, left: &mut usize, label: &dyn Fn(&Node<'_>) -> String) -> TreeNode {
             let r = &cx.g.at(i);
             let mut t = TreeNode { label: label(r), size: 1.0, color: 0.0, at: Some(Location { id: Some(r.id), path: r.path().to_string(), line: r.line }), children: vec![] };
             if cx.path.contains(&i) { t.label.push_str(" (recursive)"); return t; }
             if !cx.seen.insert(i) { t.label.push_str(" (shown above)"); return t; }
-            if depth == 0 { return t; }
-            let callers = |i: usize| cx.g.inc(i).filter(|e| e.0.kind == EdgeKind::Calls).map(|e| e.1);
-            let mut next: Vec<(usize, bool)> = match cx.dir {
-                Direction::In => callers(i).map(|j| (j, false)).chain(cx.v.above(i).flat_map(callers).map(|j| (j, true))).collect(),
-                Direction::Out => cx.g.out(i).filter(|e| e.0.kind == EdgeKind::Calls).flat_map(|e| std::iter::once((e.1, false)).chain(cx.v.below(e.1).map(|o| (o, true)))).collect(),
+            // How a call is known: linked, by dynamic dispatch, or guessed from a name.
+            let told = |e: &Edge<'_>| if e.confidence() > Confidence::Heuristic { "" } else { " (a guess from the name)" };
+            const BY_TYPE: &str = " (dynamic dispatch)";
+            let callers = |i: usize| cx.g.inc(i).filter(|e| e.0.kind == EdgeKind::Calls);
+            let mut next: Vec<(usize, &str)> = match cx.dir {
+                Direction::In => callers(i).map(|(e, j)| (j, told(&e))).chain(cx.v.above(i).flat_map(callers).map(|(_, j)| (j, BY_TYPE))).collect(),
+                Direction::Out => cx.g.out(i).filter(|e| e.0.kind == EdgeKind::Calls).flat_map(|(e, j)| std::iter::once((j, told(&e))).chain(cx.v.below(j).map(|o| (o, BY_TYPE)))).collect(),
             };
+            if depth == 0 { cx.open += usize::from(next.iter().any(|n| n.0 != i)); return t; }
             next.sort_by_key(|(j, may)| (cx.g.at(*j).path().to_string(), cx.g.at(*j).start, *j, *may));
             next.dedup_by_key(|x| x.0);
             cx.path.push(i);
-            for (j, may) in next { if *left == 0 { break; } *left -= 1; let mut c = go(cx, j, depth - 1, left, label); if may { c.label.push_str(" (dynamic dispatch)"); } t.children.push(c); }
+            for (j, may) in next { if *left == 0 { break; } *left -= 1; let mut c = go(cx, j, depth - 1, left, label); c.label.push_str(may); t.children.push(c); }
             cx.path.pop();
             t
         }
         let i = g.idx(n.id).ok_or_else(|| Error::not_found("symbol in graph"))?;
-        let t = go(&mut Cx { g: &g, v: &v, dir, path: vec![], seen: Default::default() }, i, depth.min(32), &mut left, &label);
-        Ok((t, left == 0))
+        let mut cx = Cx { g: &g, v: &v, dir, path: vec![], seen: Default::default(), open: 0 };
+        let t = go(&mut cx, i, depth.min(32), &mut left, &label);
+        Ok((t, left == 0, cx.open))
     }
 
     /// Import edges from (`Out`) or into (`In`) a file or package, transitively up to `depth`.

@@ -11,7 +11,7 @@ pub struct Go;
 struct GoRules;
 impl LanguageModule for Go {
     fn id(&self) -> &'static str { "go" }
-    fn version(&self) -> u32 { 5 }
+    fn version(&self) -> u32 { 6 }
     fn extension(&self, name: &str) -> Option<&'static str> { (name == "go").then_some("go") }
     fn matches(&self, path: &str) -> bool { path.ends_with(".go") }
     fn config_files(&self) -> &[&'static str] { &["go.mod"] }
@@ -149,7 +149,16 @@ impl Rules for GoRules {
     fn is_use<'t>(&self, at: Path<'_, 't>, n: Node<'t>) -> bool { n.kind() == "type_identifier" && embedded(at, n) }
     fn reference<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref> {
         let p = at.parent(n)?;
-        let callee = |x: Node| at.parent(x).is_some_and(|g| g.kind() == "call_expression" && g.child_by_field_name("function").is_some_and(|f| f.id() == x.id()));
+        let called = |x: Node| at.parent(x).is_some_and(|g| g.kind() == "call_expression" && g.child_by_field_name("function").is_some_and(|f| f.id() == x.id()));
+        // Also `New[string](3)`. In `all[i](3)` it is an element that is called.
+        let made_for = |x: Node| at.parent(x).is_some_and(|g| called(g) && match g.kind() {
+            "type_instantiation_expression" => g.named_child(0) == Some(x),
+            "index_expression" => g.child_by_field_name("operand") == Some(x) && g.child_by_field_name("index").is_some_and(|i| type_argument(i, src)),
+            _ => false,
+        });
+        let callee = |x: Node| called(x) || made_for(x);
+        // The grammar takes `New[string](3)` for a conversion, too.
+        let converts = |x: Node| at.parent(x).is_some_and(|g| g.kind() == "generic_type" && g.child_by_field_name("type") == Some(x) && at.parent(g).is_some_and(|c| c.kind() == "type_conversion_expression" && c.child_by_field_name("type") == Some(g)));
         match (n.kind(), p.kind()) {
             ("package_identifier", _) | (_, "package_clause") => None,
             // `Store{db: x}` names a field, `map[string]int{key: 1}` a value.
@@ -163,10 +172,22 @@ impl Rules for GoRules {
                 Some(Ref { kind: if callee(p) { RefKind::Call } else { RefKind::Read }, qualifier: Some(q) })
             }
             ("field_identifier", _) => None,
+            ("type_identifier", "qualified_type") if converts(p) => Some(Ref { kind: RefKind::Call, qualifier: p.child_by_field_name("package").map(|x| kit::text(x, src).to_string()) }),
+            ("type_identifier", _) if converts(n) => Some(Ref { kind: RefKind::Call, qualifier: None }),
             ("type_identifier", "qualified_type") => Some(Ref { kind: if embedded(at, n) { RefKind::Extends } else { RefKind::Type }, qualifier: p.child_by_field_name("package").map(|x| kit::text(x, src).to_string()) }),
             ("type_identifier", _) => Some(Ref { kind: if embedded(at, n) { RefKind::Extends } else { RefKind::Type }, qualifier: None }),
             _ => Some(Ref { kind: if callee(n) { RefKind::Call } else { RefKind::Read }, qualifier: None }),
         }
+    }
+}
+/// Whether what stands in `[ ]` before a call is a type, which the grammar
+/// does not tell: `string`, `db.Row` or `Row`, but not `i` or `len(x) - 1`.
+fn type_argument(n: Node, src: &str) -> bool {
+    const BASIC: &[&str] = &["any", "bool", "byte", "comparable", "error", "float32", "float64", "int", "int8", "int16", "int32", "int64", "rune", "string", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "complex64", "complex128"];
+    match n.kind() {
+        "identifier" => { let t = kit::text(n, src); BASIC.contains(&t) || t.starts_with(char::is_uppercase) || t.len() > 2 && t.ends_with("Type") }
+        "selector_expression" => n.child_by_field_name("field").is_some_and(|f| kit::text(f, src).starts_with(char::is_uppercase)),
+        k => k.ends_with("_type") || k == "unary_expression" && kit::text(n, src).starts_with('*'),
     }
 }
 /// The name in `Store`, `*db.Store` and `Store[T]`.

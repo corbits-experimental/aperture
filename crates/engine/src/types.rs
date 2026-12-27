@@ -172,9 +172,15 @@ impl Project {
             } else if s.starts_with('[') {
                 let n = closing(s);
                 let k = &s[1..n];
+                // `New[string](3)` in Go: what the function is made for.
+                if s[n + 1..].starts_with('(') && let Val::Path(p) = v && self.path(at, p, depth).iter().any(|x| matches!(x, Found::Def(f, d) if self.def(*f, *d).kind.is_callable())) {
+                    if k != "*" { args = Ty::several(&mut &*format!("<{k}>"), &mut |n, a| self.type_called(at, n, a, depth + 1)); }
+                    s = &s[n + 1..];
+                    continue;
+                }
                 let of = self.settle(at, v, depth);
                 s = &s[n + 1..];
-                v = Val::Is(match k.parse::<usize>() { Ok(i) => self.nth(&of, i, depth), _ => self.element(&of, if k == "*" { "[*]" } else { "[]" }, depth) });
+                v = Val::Is(match k.parse::<usize>() { Ok(i) => self.nth(&of, i, depth), _ => self.element(&of, if k.is_empty() { "[]" } else { "[*]" }, depth) });
             } else if let Some(r) = s.strip_prefix('?') {
                 let of = self.settle(at, v, depth);
                 s = r;
@@ -222,6 +228,8 @@ impl Project {
                 k if k.is_type() => Ty::Def(Kind { file: f, def: d }, args.to_vec()),
                 k @ (SymbolKind::Constructor | SymbolKind::EnumMember) => parent(k).unwrap_or(Ty::Unknown),
                 _ => match self.held(f, d, "") {
+                    // `New[Row]()` says what the function is made for.
+                    Some(h) if !args.is_empty() => { let mut all = self.made(Kind { file: f, def: d }, args); all.extend_from_slice(made); self.value(At { file: f, def: d, made: &all }, h, depth + 1) }
                     Some(h) => self.value(At { file: f, def: d, made }, h, depth + 1),
                     // Something that holds a function.
                     None => match self.held(f, def.parent.unwrap_or(NONE), def.name).map(|h| self.value(At { file: f, def: def.parent.unwrap_or(NONE), made }, h, depth + 1)) { Some(Ty::Fn(_, r)) => *r, _ => Ty::Unknown },

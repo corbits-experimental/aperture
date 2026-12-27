@@ -79,10 +79,12 @@ fn now() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EP
 
 impl Ask {
     /// Do something with the facts of `rev`, or of now.
-    fn at<T: Send + 'static>(&self, cx: &AnalysisContext, rev: Option<&str>, renamed: Option<Arc<Renames>>, commits: usize, now: i64, f: impl FnOnce(&dyn World) -> Result<T> + Send + 'static) -> Result<T> {
+    fn at<T: Send + 'static>(&self, cx: &AnalysisContext, rev: Option<&str>, renamed: Option<Arc<Renames>>, commits: usize, now: i64, f: impl FnOnce(&dyn World) -> Result<T> + Send + 'static) -> Result<T> { self.at_with(cx, rev, renamed, commits, now, true, f) }
+    fn at_with<T: Send + 'static>(&self, cx: &AnalysisContext, rev: Option<&str>, renamed: Option<Arc<Renames>>, commits: usize, now: i64, by_name: bool, f: impl FnOnce(&dyn World) -> Result<T> + Send + 'static) -> Result<T> {
         let all = self.suppliers.clone();
         let there = move |cx: &AnalysisContext, history: bool| -> Result<T> {
-            let s = Setting::new(cx, commits, now, history)?;
+            let mut s = Setting::new(cx, commits, now, history)?;
+            s.by_name = by_name;
             let db = s.database(&all);
             f(&Shown { setting: &s, db, renamed })
         };
@@ -113,10 +115,11 @@ impl Ask {
         let from = src.find(code)?;
         let v = vec![Problem { at: At { from, to: from + code.len() }, say: format!("this {}", say.split_once(BAD).map(|x| format!("{BAD}{}", x.1))?), instead: None }];
         let (w, src, now) = (Words { limits: cx.config.limits.clone(), ..words(&self.suppliers) }, src.to_string(), now());
-        self.at(cx, None, None, commits, now, move |there| Ok(refused(&src, &v, &w, now, &|q| match named(q, there) { Ok(v) if v.is_empty() => answer(q, there, None, 1, false).err().map(|e| Problem { at: At { from: 0, to: 0 }, say: e.to_string(), instead: None }).into_iter().collect(), Ok(v) => v, Err(_) => vec![] }))).ok()
+        self.at(cx, None, None, commits, now, move |there| Ok(refused(&src, &v, &w, now, &|q| match named(q, there) { Ok(v) if v.is_empty() => answer(q, there, None, None, 1, None, false).err().map(|e| Problem { at: At { from: 0, to: 0 }, say: e.to_string(), instead: None }).into_iter().collect(), Ok(v) => v, Err(_) => vec![] }))).ok()
     }
     fn answered(&self, cx: &AnalysisContext, src: &str, limit: usize, commits: usize, places: bool) -> Result<Table> {
         let now = now();
+        let (limit, guesses) = if limit == 0 { (100, Some(cx.config.limits.size(&GUESSED))) } else { (limit, None) };
         let w = Words { limits: cx.config.limits.clone(), ..words(&self.suppliers) };
         let w = Arc::new(w);
         let q = match understood(src, &w, now) {
@@ -137,10 +140,16 @@ impl Ask {
         let since = q.new.clone().or(q.gone.clone());
         if let Some(rev) = &q.gone {
             let then = self.at(cx, None, None, commits, now, move |w| keys(&a, w))?;
-            return self.at(cx, Some(rev), Some(Arc::new(Renames::since(cx, &version(&Setting::new(cx, commits, now, true)?, rev, false)?)?)), commits, now, move |w| { known(w)?; answer(&b, w, Some(&then), limit, places) }).map(|t| Table { since, ..t });
+            return self.at(cx, Some(rev), Some(Arc::new(Renames::since(cx, &version(&Setting::new(cx, commits, now, true)?, rev, false)?)?)), commits, now, move |w| { known(w)?; answer(&b, w, Some(&then), None, limit, guesses, places) }).map(|t| Table { since, ..t });
         }
         let then = match &q.new { Some(rev) => Some(self.at(cx, Some(rev), if q.at.is_none() { Some(Arc::new(Renames::since(cx, &version(&Setting::new(cx, commits, now, true)?, rev, false)?)?)) } else { None }, commits, now, move |w| keys(&a, w))?), None => None };
-        let mut t = self.at(cx, q.at.as_deref(), None, commits, now, move |w| { known(w)?; answer(&b, w, then.as_ref(), limit, places) }).map(|t| Table { since, ..t })?;
+        let mut t = self.at(cx, q.at.as_deref(), None, commits, now, move |w| { known(w)?; answer(&b, w, then.as_ref(), None, limit, guesses, places) }).map(|t| Table { since, ..t })?;
+        // Guesses that need more than a name to be wrong are no noise.
+        if t.guesses > 0 && q.new.is_none() {
+            let (a, b) = (q.clone(), q.clone());
+            let near = self.at_with(cx, q.at.as_deref(), None, commits, now, false, move |w| keys(&a, w))?;
+            t = Table { since: t.since, ..self.at(cx, q.at.as_deref(), None, commits, now, move |w| answer(&b, w, None, Some(&near), limit, guesses, places))? };
+        }
         if t.rows.is_empty() && !places && q.new.is_none() && let Some(why) = self.why_nothing(cx, src, &w, now, commits) { t.notes.insert(0, why); }
         Ok(t)
     }
@@ -187,20 +196,24 @@ fn both_ways(columns: &[String], rows: &[Vec<Value>]) -> Option<String> {
     (!all.is_empty() && name(a) && name(b) && all.iter().all(|(x, y)| x != y && all.contains(&(y.clone(), x.clone())))).then(|| format!("Each pair is here twice, once each way round. For each pair once, add `and {a}.path < {b}.path`."))
 }
 pub(crate) const SECONDS: Limit = Limit::new("query_seconds", 0, "Seconds that one query may take, also as part of a report; 0 is no limit.").within(0, 1_000_000);
+pub(crate) const GUESSED: Limit = Limit::new("guessed_rows", 20, "Rows of an answer that rest only on a name that is the same, if the question sets no limit itself.").within(0, 1_000_000);
 pub(crate) const WHY: Limit = Limit::new("query_why_seconds", 5, "Seconds to spend on telling which condition of a query that finds nothing leaves nothing; 0 is not to tell.").within(0, 1_000_000);
 /// Stack for one level of a query, more than a build without optimization takes.
 const LEVEL: usize = 160 << 10;
+/// `a → b? → c` in a row.
+fn guessed_step(r: &Report) -> bool { matches!(&r.shape, Shape::Table { rows, .. } if rows.iter().flatten().any(|v| v.as_str().is_some_and(|s| s.contains("? → ") || s.contains(" → ") && s.ends_with('?')))) }
 impl Analysis for Ask {
     fn manifest(&self) -> Manifest {
         Manifest::new("ask", "Answers a question in Aperture's own query language (experimental); without a query, explains the language").group("search").words("query,language,data flow,call path,chain of calls,any question,filter,longer than,more than")
             .param("query", "such as: find functions f where f.complexity > 15 and not tests calls+ f", "").about().param("explain", "also list the steps taken", false)
-            .param("commits", "how much history to know", 20_000u64).param("limit", "rows, if the query sets no limit", 100u64)
+            .param("commits", "how much history to know", 20_000u64).param("limit", "rows, if the query sets no limit; 0 is 100, of which few rest only on a name that is the same", 0u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let src = cx.params.str("query");
         if src.trim().is_empty() { return Ok(Report::new("Query language", Shape::Table { columns: vec![], rows: vec![] }).note(page(&words(&self.suppliers)))); }
         if let Some(r) = plain(cx, src, &words(&self.suppliers)) { return Ok(r); }
-        let t = self.answer(cx, src, cx.params.usize("limit"), cx.params.usize("commits"), false)?;
+        let limit = cx.params.usize("limit");
+        let t = self.answer(cx, src, limit, cx.params.usize("commits"), false)?;
         // What came and went was perhaps only moved. Git does not read dates
         // the way a query does.
         let since = t.since.filter(|r| cx.vcs.is_some_and(|v| v.position(r).is_ok()));
@@ -215,7 +228,9 @@ impl Analysis for Ask {
         let mut r = Report::new("Answer", Shape::Table { columns, rows });
         r.omitted = t.more as u64;
         if n == 0 { r = r.note("Nothing matches."); }
-        if unsure > 0 { r = r.note(format!("{unsure} of these {n} rows rest on something that could not be told for certain.")); }
+        if unsure > 0 { r = r.note(format!("{unsure} of these {n} rows are possible, but not certain: check them in the code before you rely on them.")); }
+        if t.guesses > 0 { r = r.note(format!("{} more rows rest only on a name that is the same, and are left out. With `limit 1000` in the query they are shown too.", t.guesses)); }
+        if unsure > 0 && guessed_step(&r) { r = r.note("A step with `?` is a guess. If it is wrong, there is no such path."); }
         for n in t.notes { r = r.note(n); }
         if let Some(p) = twice { r = r.note(p); }
         if ranges { r = r.note("`2 to 5` means: certainly 2, possibly up to 5."); }
