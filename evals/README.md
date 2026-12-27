@@ -36,6 +36,9 @@ Queries that agents wrote and Aperture refused are in
   answered and lets it try again; `--answers FILE` grades queries written
   elsewhere. `--skill FILE` gives the model the skill instead of the page, and
   `--claude MODEL` asks a model through Claude Code. Tune on `dev.txt` only; of `held.txt` look at the totals.
+  `fresh.py` writes new questions about any public project. `session.py` asks
+  whole Claude Code sessions, with Aperture and without, and has a judge that
+  has no Aperture check both answers against the code.
 - `references/truth_surface*`: what a package makes public, according to the
   compiler, `go doc`, Python itself or rustdoc.
 - `speed.py PROJECT BINARY…`: instructions, time and peak memory of builds on

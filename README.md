@@ -58,7 +58,7 @@ cargo run --release -p aperture-code -- outline crates/cli/src/main.rs
 
 ## What it does
 
-There is no setup step: the first command builds the index in `.aperture/`, and later ones update it. Output is JSON, or `text`, `markdown`, `csv`, `mermaid`, `dot`, `svg` or `sarif` with `-f`; `ask` answers in `compact`, plain rows for agents.
+`aperture index` builds the index in `.aperture/`, once; every later command brings it up to date before it answers. Output is JSON, or `text`, `markdown`, `csv`, `mermaid`, `dot`, `svg` or `sarif` with `-f`; `ask` answers in `compact`, plain rows for agents.
 
 | To | Use |
 |---|---|
