@@ -46,7 +46,7 @@ def text(rev, path, cache={}):
 def body(facts, i, rev): d = facts.defs[i]; return '\n'.join(text(rev, d[FILE])[d[LINE] - 1:d[END]])
 here = lambda p: p.startswith(o.within) if o.within else True
 folder = lambda p: p.rsplit('/', 1)[0] if '/' in p else '.'
-FUN = 'path/to/file#name, with Type.name for a method'
+FUN = 'path/to/file#name for a function and path/to/file#Type.name for a method'
 out = G(list)
 def ask(kind, q, answer, form):
     answer = sorted(set(answer)); out[kind].append(dict(kind=kind, ask=f'{q} Give every one, as {form}.', answer=answer))
