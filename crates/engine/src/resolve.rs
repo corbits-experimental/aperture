@@ -49,6 +49,8 @@ pub(crate) struct Project {
     /// Tells this project from others once all tables are complete.
     ready: u64,
     resolvers: Vec<Arc<dyn ImportResolver>>,
+    /// The rules of each language, by its number.
+    semantics: Vec<&'static Semantics>,
     root: std::path::PathBuf,
     paths: Vec<String>,
     pub configs: Vec<String>,
@@ -214,7 +216,7 @@ impl Project {
         let configs = view.read.into_inner().unwrap().into_iter().collect::<Vec<_>>();
         let configs = if configs.is_empty() { prev.map(|p| p.configs.clone()).unwrap_or_default() } else { configs };
         let l = |l| e.config.limits.size(l);
-        let mut p = Project { ready: 0, rounds: l(&ROUNDS), guesses: l(&GUESSES), deep: l(&super::types::DEEP) as u8, memo: (0..64).map(|_| Default::default()).collect(), within: Default::default(), declared: Default::default(), blanket: vec![], stand_ins: Default::default(), configs, files, index, members: Default::default(), owned: Default::default(), holders: Default::default(), bases: Default::default(), libraries: e.modules.languages.iter().map(|l| Library::new(l.library())).collect(), methods: Default::default(), monikers: Default::default(), shared, for_all: Default::default(), modules: Default::default(), resolvers, root: e.root().into(), paths };
+        let mut p = Project { ready: 0, semantics: e.modules.languages.iter().map(|l| l.semantics()).collect(), rounds: l(&ROUNDS), guesses: l(&GUESSES), deep: l(&super::types::DEEP) as u8, memo: (0..64).map(|_| Default::default()).collect(), within: Default::default(), declared: Default::default(), blanket: vec![], stand_ins: Default::default(), configs, files, index, members: Default::default(), owned: Default::default(), holders: Default::default(), bases: Default::default(), libraries: e.modules.languages.iter().map(|l| Library::new(l.library())).collect(), methods: Default::default(), monikers: Default::default(), shared, for_all: Default::default(), modules: Default::default(), resolvers, root: e.root().into(), paths };
         p.link_tables();
         p.link_declared();
         p.link_within();
@@ -380,7 +382,7 @@ impl Project {
             let f = f as u32;
             self.blanket.extend(blanket);
             // `interface Row` written twice is one, and so are a class and an interface.
-            if let Some(x) = self.files[f as usize].facts.clone() && x.lang() != "rust" {
+            if let Some(x) = self.files[f as usize].facts.clone() && self.semantics(f).declarations_merge {
                 for (i, d) in x.defs().filter(|(_, d)| d.kind == SymbolKind::Interface) {
                     for j in self.named(f, d.name).filter(|j| { let o = x.def(*j); *j != i && o.parent == d.parent && matches!(o.kind, SymbolKind::Interface | SymbolKind::Class) }).collect::<Vec<_>>() {
                         let k = Kind { file: f, def: j };
@@ -607,7 +609,7 @@ impl Project {
         }
         let mut out = vec![];
         if name != "*" {
-            let stem = |p: &str| { let s = p.rsplit('/').next().unwrap_or(p).split('.').next().unwrap_or("").to_string(); if s == "__init__" || s == "mod" { p.rsplit('/').nth(1).unwrap_or("").to_string() } else { s } };
+            let stem = |p: &str| { let s = p.rsplit('/').next().unwrap_or(p).split('.').next().unwrap_or("").to_string(); if self.semantics(f).index_files.contains(&s.as_str()) { p.rsplit('/').nth(1).unwrap_or("").to_string() } else { s } };
             out.extend(self.target_files(f, i).filter(|t| stem(&self.files[*t as usize].path) == name).map(Found::Module));
         }
         // `use a_crate as x`: the name is the target itself.
@@ -650,7 +652,7 @@ impl Project {
     fn around(&self, f: u32, x: &Outline, name: &str, chain: &[u32]) -> Option<(usize, Vec<Found>)> {
         let mut best: Option<(usize, Vec<Found>)> = None;
         // `enum Size { Big, Large = Big + 1 }`.
-        let bare = |p: u32| chain.contains(&p) && self.files[f as usize].lang.is_some_and(|l| self.resolvers.get(l).is_some_and(|r| !r.separate_names()));
+        let bare = |p: u32| chain.contains(&p) && !self.semantics(f).separate_names;
         for d in self.named(f, name) {
             let q = x.def(d);
             let (part, variant) = (q.kind.is_member(), q.kind == SymbolKind::EnumMember);
@@ -763,7 +765,7 @@ impl Project {
             if !v.is_empty() { return v; }
         }
         if depth == 0 { return vec![]; }
-        let order = if depth == 6 { self.files[k.file as usize].lang.and_then(|l| self.resolvers.get(l)).map_or(Ancestors::Deep, |r| r.order()) } else { Ancestors::Deep };
+        let order = if depth == 6 { self.semantics(k.file).ancestors } else { Ancestors::Deep };
         if order != Ancestors::Deep && self.heirs(k).len() > 1 {
             return self.heirs(k)[1..].iter().map(|b| self.inherited(*b, name, want, 0, false)).find(|v| !v.is_empty()).unwrap_or_default();
         }
@@ -772,8 +774,7 @@ impl Project {
 
     /// A type and all its ancestors, in the order in which they are asked.
     fn heirs(&self, k: Kind) -> Vec<Kind> {
-        let near = self.files[k.file as usize].lang.and_then(|l| self.resolvers.get(l)).is_some_and(|r| r.order() == Ancestors::Near);
-        if near {
+        if self.semantics(k.file).ancestors == Ancestors::Near {
             let (mut all, mut at) = (vec![k], 0);
             while at < all.len() && all.len() < 64 { for b in self.bases(all[at]) { if !all.contains(b) { all.push(*b); } } at += 1; }
             return all;
@@ -799,13 +800,13 @@ impl Project {
     pub fn resolve_ref(&self, f: u32, x: &FileFacts, r: &RefFact) -> (Vec<Found>, Confidence) {
         let (mut v, c) = self.resolve(f, r, x.name(r.name), (r.qualifier != NONE).then(|| x.name(r.qualifier)), 0);
         // `self.done()`, where `done` holds a function: that one, if it is known.
-        if r.kind == RefKind::Call && r.qualifier != NONE && v.iter().any(|t| matches!(t, Found::Def(f, d) if self.def(*f, *d).kind == SymbolKind::Property)) && self.files[f as usize].lang.is_some_and(|l| !self.resolvers[l].parts_are_called()) {
+        if r.kind == RefKind::Call && r.qualifier != NONE && v.iter().any(|t| matches!(t, Found::Def(f, d) if self.def(*f, *d).kind == SymbolKind::Property)) && !self.semantics(f).parts_are_called {
             v = v.into_iter().map(|t| match t { Found::Def(f, d) if self.def(f, d).kind == SymbolKind::Property => self.run_by(f, d).unwrap_or(t), t => t }).collect();
         }
         // `Cup.open = open_it` does not use what it puts there.
         if r.kind == RefKind::Write && r.qualifier != NONE && v.iter().any(|t| matches!(t, Found::Def(f, d) if { let d = self.def(*f, *d); d.kind == SymbolKind::Function && d.parent.is_none() })) && !self.is_module(f, r, x) { v.clear(); }
         // A type and a function of one name: what is meant shows in the use.
-        if v.len() > 1 && self.files[f as usize].lang.is_some_and(|l| self.resolvers[l].separate_names()) {
+        if v.len() > 1 && self.semantics(f).separate_names {
             let is_type = |t: &Found| match t { Found::Module(_) => true, Found::Def(f, d) => { let k = self.def(*f, *d).kind; k.is_type() || k == SymbolKind::Module } };
             let want = matches!(r.kind, RefKind::Type | RefKind::Extends | RefKind::Implements) || x.refs.iter().any(|q| q.qualifier != NONE && q.span.start == r.span.end + 2);
             if v.iter().any(|t| is_type(t) == want) { v.retain(|t| is_type(t) == want); }
@@ -817,22 +818,24 @@ impl Project {
     /// project, `strings` or `JSON`, and nothing of ours is handed to it.
     fn outside(&self, f: u32, in_def: u32, e: &str) -> bool {
         let root = &e[..e.find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$'))).unwrap_or(e.len())];
-        if root.is_empty() || matches!(root, "this" | "self" | "Self" | "cls" | "super" | "crate") || e.contains(['[', '@', '=']) || !self.scope(f, root, in_def).is_empty() { return false; }
+        if root.is_empty() || root == "this" || self.semantics(f).is_reserved(root) || e.contains(['[', '@', '=']) || !self.scope(f, root, in_def).is_empty() { return false; }
         let Some(x) = self.facts(f) else { return false };
         x.imports().enumerate().filter(|(_, i)| i.names().any(|n| n.is_known_as(root))).all(|(i, _)| self.files[f as usize].targets.get(i).is_some_and(|t| !t.is_empty() && t.iter().all(|t| matches!(t, ImportTarget::Package { .. }))))
     }
     fn resolve(&self, f: u32, r: &RefFact, name: &str, q: Option<&str>, depth: u8) -> (Vec<Found>, Confidence) {
         let Some(q) = q else {
             let mut v = self.scope(f, name, r.in_def);
-            if self.files[f as usize].lang.is_some_and(|l| self.resolvers[l].separate_names()) { v.retain(|t| !self.is_macro(t)); }
+            if self.semantics(f).separate_names { v.retain(|t| !self.is_macro(t)); }
             return (v, Confidence::Scoped);
         };
         if q == MACROS { return (self.macros(f, name, r.in_def), Confidence::Scoped); }
         let defs = |v: Vec<(u32, u32)>| v.into_iter().map(|(f, d)| Found::Def(f, d)).collect::<Vec<_>>();
         let want = if r.kind == RefKind::Call { Want::Call } else { Want::Value };
-        if matches!(q, "this" | "self" | "Self" | "cls" | "super" | "super()") && let Some((o, _)) = self.enclosing_type(f, r.in_def) {
-            let v = match self.this_type(f, r.in_def) { Some(k) => self.inherited(k, name, want, 6, q.starts_with("super")), None => self.member(&o, name, f) };
-            if !v.is_empty() || q != "super" && q != "self" && self.this_type(f, r.in_def).is_none() { return (defs(v), Confidence::Scoped); }
+        let rules = self.semantics(f);
+        let parent = rules.parent.contains(&q);
+        if (q == "this" || parent || rules.is_receiver(q)) && let Some((o, _)) = self.enclosing_type(f, r.in_def) {
+            let v = match self.this_type(f, r.in_def) { Some(k) => self.inherited(k, name, want, 6, parent), None => self.member(&o, name, f) };
+            if !v.is_empty() || !rules.roots.contains(&q) && self.this_type(f, r.in_def).is_none() { return (defs(v), Confidence::Scoped); }
         }
         // A module that was promised, `(await p).greet()`, is that module.
         let q = q.strip_suffix('?').filter(|p| !p.is_empty()).and_then(|p| self.scope(f, p, r.in_def).iter().find_map(|x| match x { Found::Def(g, d) if *g == f => self.held(f, NONE, self.def(f, *d).name)?.strip_suffix('~').filter(|h| h.starts_with("import$")), _ => None })).unwrap_or(q);
@@ -902,7 +905,8 @@ impl Project {
         let x = self.facts(f)?;
         let segs: Vec<&str> = q.split(['.', ':']).filter(|s| !s.is_empty()).collect();
         let first = segs.first()?;
-        let mut cur = if matches!(*first, "crate" | "self" | "super" | "$crate") { vec![] } else { self.scope(f, first, in_def) };
+        let rules = self.semantics(f);
+        let mut cur = if rules.roots.contains(first) { vec![] } else { self.scope(f, first, in_def) };
         let mut rest = &segs[1..];
         // Dotted module names bind whole (`import a.b` then `a.b.c()`).
         if cur.is_empty() && segs.len() > 1 { cur = self.scope(f, q, in_def); if !cur.is_empty() { rest = &[]; } }
@@ -910,8 +914,8 @@ impl Project {
         if !v.is_empty() { return Some(v); }
         // `import a.b`: `a.b` is one name.
         if !q.contains(':') && x.imports().any(|i| i.names().any(|n| n.alias().strip_prefix(q).and_then(|r| r.strip_prefix('.')) == Some(name))) { return Some(self.scope(f, &format!("{q}.{name}"), in_def)); }
-        if !(q.contains("::") || x.lang() == "rust" && !q.contains('.')) { return None; }
-        if *first == "Self" { return None; }
+        if rules.separator != "::" || !q.contains("::") && q.contains('.') { return None; }
+        if rules.class.contains(first) { return None; }
         // `f64::from_key(x)` by an `impl Key for f64`.
         if segs.len() == 1 { let v = self.member(first, name, f); if !v.is_empty() { return Some(v.into_iter().map(|(f, d)| Found::Def(f, d)).collect()); } }
         let l = self.files[f as usize].lang?;
@@ -974,9 +978,8 @@ impl Project {
     /// True for files that share a namespace with others (Go packages).
     pub fn has_scope(&self, f: u32) -> bool { self.shared.of[f as usize] != NONE }
     pub fn lookup(&self, f: u32, name: &str) -> Vec<Found> { self.scope(f, name, NONE) }
-    /// See [`ImportResolver::sees_through`].
-    pub fn sees_through(&self, f: u32) -> bool { self.files[f as usize].lang.is_some_and(|l| self.resolvers[l].sees_through()) }
-    pub fn modules_are_values(&self, f: u32) -> bool { self.files[f as usize].lang.is_none_or(|l| self.resolvers[l].modules_are_values()) }
+    /// The rules of the language that a file is written in.
+    pub fn semantics(&self, f: u32) -> &'static Semantics { self.files[f as usize].lang.and_then(|l| self.semantics.get(l)).copied().unwrap_or(&Semantics::DEFAULT) }
     pub fn import_name(&self, f: u32, i: usize, name: &str) -> Vec<Found> { self.imported(f, i, name, &mut Seen::default()) }
 
     /// Files whose rows may differ from `old`. A reference can only change

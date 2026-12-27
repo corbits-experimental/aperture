@@ -529,7 +529,7 @@ impl Parser<'_> {
             let at = self.here();
             self.next();
             let g = self.letter(&set);
-            let path = crate::check::is_path(&s);
+            let path = self.w.is_path(&s);
             self.old(at, if path { "a path is compared, or stands alone where a set is needed" } else { "a name is compared" });
             let of = word(at, &g);
             cond = Some(C { at, x: CondX::Compare(E { at, x: ExprX::Prop { of, word: if path { "path" } else { "name" }.into(), rev: None } }, Op::Eq, E { at, x: ExprX::Text(s) }) });
@@ -899,7 +899,7 @@ impl Parser<'_> {
                 let c = C { at: end(self), x: CondX::Is(s, How::Same, o) };
                 return Ok(if x == "=" { c } else { denied(c.at, c) });
             }
-            if let T::Text(t) = self.after(1) { return Err(wrong(self.here(), "compare one of its properties, not the thing itself").or(format!("{}.{} {x} {}", self.text(s.at), if crate::check::is_path(t) { "path" } else { "name" }, quote(t)))); }
+            if let T::Text(t) = self.after(1) { return Err(wrong(self.here(), "compare one of its properties, not the thing itself").or(format!("{}.{} {x} {}", self.text(s.at), if self.w.is_path(t) { "path" } else { "name" }, quote(t)))); }
         }
         // `$X = null` and the like, without a predicate.
         if matches!(self.peek(), T::Sign("=" | "!=" | "<" | ">" | "<=" | ">=")) { return Err(wrong(self.here(), "compare one of its properties, not the thing itself").or(format!("{}.name {} …", self.text(s.at), self.text(self.here())))); }

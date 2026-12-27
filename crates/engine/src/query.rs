@@ -302,7 +302,7 @@ impl Engine {
     pub fn calls(&self, target: &str, dir: Direction, depth: u32, limit: usize) -> Result<(TreeNode, bool, usize)> {
         let n = self.select(target)?;
         let g = self.code_graph()?;
-        let v = self.kept(&g).index.get("dispatch", || Ok(Dispatch::new(&g)))?;
+        let v = self.kept(&g).index.get("dispatch", || Ok(Dispatch::new(&g, &|l| self.semantics(l))))?;
         let start = g.idx(n.id).ok_or_else(|| Error::not_found("symbol in graph"))?;
         let mut tree = CallTree::new(&g, &v, dir, start);
         let (cut, open) = tree.grow(depth, limit);

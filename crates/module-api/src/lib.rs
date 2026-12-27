@@ -58,24 +58,9 @@ pub trait ImportResolver: Send + Sync {
     /// Is what an import calls `name` the file at `path` itself, and not
     /// something of that name in it? `from package import module`.
     fn names_file(&self, _from: &str, _specifier: &str, _name: &str, _path: &str) -> bool { false }
-    /// May a type and a function, or a macro, have one name and nothing to do
-    /// with each other?
-    fn separate_names(&self) -> bool { false }
-    /// Whether an import depends on where a name is defined rather than on the
-    /// module that passes it on. True where that module is not run for it.
-    fn sees_through(&self) -> bool { false }
-    /// May a module stand for itself, as after `import * as m`? Where it only
-    /// comes before what is in it (`m::run`), a name that stands alone is
-    /// something else.
-    fn modules_are_values(&self) -> bool { true }
     /// Does code in `inner` see what `outer` keeps to itself, when it takes
     /// all that `outer` has?
     fn within(&self, _outer: &str, _inner: &str) -> bool { true }
-    /// Which of several ancestors a member is taken from.
-    fn order(&self) -> Ancestors { Ancestors::Deep }
-    /// Whether a call of `x.name()` is one of the part `name`, whatever that
-    /// holds. Where parts are not declared, only the function in it counts.
-    fn parts_are_called(&self) -> bool { true }
     /// Whether all other files see what this one defines without importing it.
     /// Asked only of files that import and export nothing.
     fn for_all(&self, _path: &str) -> bool { false }
@@ -85,17 +70,6 @@ pub trait ImportResolver: Send + Sync {
     }
 }
 
-/// The order in which the ancestors of a type are asked for a member.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Ancestors {
-    /// All above the first one, then the next.
-    Deep,
-    /// By C3 linearization: none before those that extend it.
-    Linear,
-    /// The nearest, by the number of steps.
-    Near,
-}
-
 /// Shared by whatever walks syntax trees while the index is made.
 pub const NESTING: Limit = Limit::new("nesting", 500, "Levels of a syntax tree that the index and patterns look at. Code nested deeper counts as a parse error.").within(20, 20_000).indexed();
 pub const LIMITS: &[&Limit] = &[&NESTING];
@@ -103,7 +77,9 @@ pub const LIMITS: &[&Limit] = &[&NESTING];
 pub trait LanguageModule: Send + Sync {
     fn id(&self) -> &'static str;
     fn version(&self) -> u32;
-    fn matches(&self, path: &str) -> bool;
+    /// Of the files that it reads, without the dot.
+    fn extensions(&self) -> &'static [&'static str];
+    fn matches(&self, path: &str) -> bool { path.rsplit_once('.').is_some_and(|(_, e)| self.extensions().contains(&e)) }
     /// Files whose change invalidates import resolution, by file name.
     fn config_files(&self) -> &[&'static str] {
         &[]
@@ -153,9 +129,8 @@ pub trait LanguageModule: Send + Sync {
     /// The packages written here and where others enter them. `project` knows
     /// its files, not what is imported in them.
     fn packages(&self, _project: &dyn ProjectView) -> Vec<Package> { vec![] }
-    /// What code may name without an import, and which imports say nothing
-    /// about the running program.
-    fn naming(&self) -> Naming { Naming::default() }
+    /// The rules of the language, as far as they matter beyond its files.
+    fn semantics(&self) -> &'static Semantics;
     /// Grammar-specific vocabulary for syntax analyses.
     fn vocabulary(&self) -> &'static Vocabulary;
 }
@@ -181,19 +156,6 @@ pub struct Entry {
     pub file: String,
     /// All that it imports is offered on, not only what it says so of.
     pub all_imports: bool,
-}
-
-/// See [`LanguageModule::naming`].
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Naming {
-    /// Files of one directory see each other's names without an import.
-    pub shared: bool,
-    /// Types are gone when the program runs, and what only imports them too.
-    pub types_vanish: bool,
-    /// Names that begin so are not for others: Python's `_`.
-    pub hidden: Option<char>,
-    /// Words before a definition that only say who may reach it.
-    pub visibility: &'static [&'static str],
 }
 
 /// How generic analyses read a grammar without knowing the language.
@@ -520,8 +482,8 @@ pub trait FactsView: Sync {
     fn extension(&self, language: &str) -> Result<&'static str>;
     /// See [`LanguageModule::vocabulary`].
     fn vocabulary(&self, _path: &str) -> Option<&'static Vocabulary> { None }
-    /// See [`LanguageModule::naming`]; of a language by its name.
-    fn naming(&self, _language: &str) -> Naming { Naming::default() }
+    /// See [`LanguageModule::semantics`]; of a language by its name.
+    fn semantics(&self, _language: &str) -> &'static Semantics { &Semantics::DEFAULT }
     /// All that can be read, whether the project has any of it or not.
     fn languages(&self) -> Vec<&'static str> { vec![] }
     /// See [`LanguageModule::packages`]; those of all languages.
@@ -544,7 +506,7 @@ impl AnalysisContext<'_> {
     /// file alone. Whoever uses it must check that the text is the same.
     pub fn kept_by_content<T: std::any::Any + Send + Sync + Default>(&self, key: &str) -> Result<Arc<T>> { (self.load_kept)()?.content.get(key, || Ok(T::default())) }
     /// See [`Dispatch`].
-    pub fn dispatch(&self) -> Result<Arc<Dispatch>> { self.kept("dispatch", || Ok(Dispatch::new(&*self.graph()?))) }
+    pub fn dispatch(&self) -> Result<Arc<Dispatch>> { self.kept("dispatch", || Ok(Dispatch::new(&*self.graph()?, &|l| self.files.semantics(l)))) }
     /// Tests paths against a glob or a directory; empty means everywhere.
     pub fn within(&self, p: &str) -> Result<impl Fn(&str) -> bool + use<>> { within(p) }
     /// Matches the shared `path` parameter: a glob or a directory. Generated

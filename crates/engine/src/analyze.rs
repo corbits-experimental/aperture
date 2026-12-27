@@ -27,7 +27,7 @@ impl FactsView for Facts<'_> {
     fn frames(&self, path: &str) -> &'static [(&'static str, &'static str)] { self.0.language(path).map_or(&[], |l| l.frames()) }
     fn opaque(&self, path: &str) -> Option<(&'static str, &'static [(&'static str, &'static str)])> { self.0.language(path)?.opaque() }
     fn vocabulary(&self, path: &str) -> Option<&'static aperture_module_api::Vocabulary> { Some(self.0.language(path)?.vocabulary()) }
-    fn naming(&self, language: &str) -> Naming { self.0.modules.languages.iter().find(|l| l.id() == language).map_or(Naming::default(), |l| l.naming()) }
+    fn semantics(&self, language: &str) -> &'static Semantics { self.0.semantics(language) }
     fn languages(&self) -> Vec<&'static str> { self.0.modules.languages.iter().map(|l| l.id()).collect() }
     fn packages(&self) -> Vec<Package> {
         let paths = self.0.paths();

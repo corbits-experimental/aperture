@@ -92,12 +92,21 @@ pub fn query_page() -> String { aperture_query::ask::page(&aperture_query::vocab
 pub fn query_words() -> Vec<Arc<dyn aperture_query::vocabulary::Supplier>> {
     let mut all = aperture_query::vocabulary::suppliers();
     all.extend(aperture_query_flow::suppliers());
+    all.push(Arc::new(Extensions(languages().iter().flat_map(|l| l.extensions()).copied().collect())));
     all
+}
+/// Tells the query language which files there are.
+struct Extensions(Vec<&'static str>);
+impl aperture_query::vocabulary::Supplier for Extensions {
+    fn words(&self) -> aperture_query::words::Words { aperture_query::words::Words { extensions: self.0.clone(), ..Default::default() } }
+    fn relations<'a>(&self, _: &'a aperture_query::vocabulary::Setting<'a>, _: &mut aperture_query::relation::Database<'a>) {}
 }
 
 pub use aperture_analysis_reported::read as read_sarif;
 fn ask() -> aperture_query::Ask { aperture_query::Ask { suppliers: query_words() } }
 
+/// Every built-in language.
+pub fn languages() -> Vec<Arc<dyn aperture_module_api::LanguageModule>> { vec![Arc::new(aperture_lang_typescript::TypeScript), Arc::new(aperture_lang_rust::Rust), Arc::new(aperture_lang_python::Python), Arc::new(aperture_lang_go::Go)] }
 /// Every built-in module. Embedders can add to or remove from the result.
 pub fn modules() -> Modules {
     use aperture_analysis_centrality as centrality;
@@ -110,7 +119,7 @@ pub fn modules() -> Modules {
     use aperture_analysis_risk as risk;
     use aperture_analysis_structure as structure;
     Modules {
-        languages: vec![Arc::new(aperture_lang_typescript::TypeScript), Arc::new(aperture_lang_rust::Rust), Arc::new(aperture_lang_python::Python), Arc::new(aperture_lang_go::Go)],
+        languages: languages(),
         syntax: vec![Arc::new(aperture_analysis_complexity::ComplexityMetrics), Arc::new(aperture_analysis_allocation::AllocationSites)],
         views: vec![Arc::new(aperture_view_scip::Scip), Arc::new(aperture_view_stack_graphs::StackGraphs)],
         analyses: vec![

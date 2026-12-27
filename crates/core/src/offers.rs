@@ -98,7 +98,7 @@ out.list.push(Offer { package, private: s.packages[w.package as usize].private, 
 /// A symbol by itself, with its parameters if asked for.
 fn offer(cx: &AnalysisContext, g: &CodeGraph, i: usize, detailed: bool) -> Offer {
     let n = g.at(i);
-    let words = cx.files.language(n.path()).map_or(&[][..], |l| cx.files.naming(l).visibility);
+    let words = cx.files.language(n.path()).map_or(&[][..], |l| cx.files.semantics(l).visibility);
     let mut signature = n.signature();
     while let Some((w, rest)) = signature.split_once(' ') && words.contains(&w) { signature = rest; }
     // The value of a constant is not what it is to others.
@@ -168,7 +168,7 @@ fn may_lose(cx: &AnalysisContext, c: &Change) -> Result<bool> {
     for f in &c.all.files {
         let old = f.old_path.as_deref().unwrap_or(&f.path);
         // Packages say of themselves what they offer.
-        if cx.files.language(old).is_none() { if past::decides(old) && !old.ends_with("-lock.json") { return Ok(true); } continue; }
+        if cx.files.language(old).is_none() { if past::decides(cx, old) && !old.ends_with("-lock.json") { return Ok(true); } continue; }
         let Some(was) = f.old_blob else { continue };
         let Some(is) = f.new_blob.filter(|_| old == f.path) else { return Ok(true) };
         let v = cx.files.historical(&f.path, &[was, is])?;

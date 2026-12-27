@@ -185,7 +185,7 @@ The index takes 96 MB on disk for 0.9M lines, 692 MB for 5M and 892 MB for 6.5M.
 
 | Trait | Responsibility |
 |---|---|
-| `LanguageModule` | grammar, extraction, import resolution, extra language commands |
+| `LanguageModule` | grammar, extraction, import resolution, extra language commands, and `Semantics`: the rules of the language as data, such as its words for `this` and how its types are related. Shared code asks for a rule and never for a language by name; `cargo xtask layers` checks that. |
 | `ViewProvider` | produces facts from a source: tree-sitter, SCIP, stack-graphs |
 | `Analysis` | computes metrics or reports from facts and graph |
 | `Renderer` | turns a report into an output format |

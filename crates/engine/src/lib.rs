@@ -49,6 +49,11 @@ pub struct Modules {
     /// See [`AnalysisContext::open`](aperture_module_api::AnalysisContext::open).
     pub open: Option<Opener>,
 }
+impl Modules {
+    /// The rules of a language, by any name that a module knows it by: one
+    /// module reads both `typescript` and `javascript`.
+    pub fn semantics(&self, language: &str) -> &'static Semantics { self.languages.iter().find(|l| l.id() == language || l.extension(language).is_some()).map_or(&Semantics::DEFAULT, |l| l.semantics()) }
+}
 const NEAR: Limit = Limit::new("lookup_symbols", 256, "Symbols whose uses are looked up in the store one by one; for more the whole graph is loaded.");
 pub const LIMITS: &[&Limit] = &[&NEAR, &state::FILE, &state::HOLD, &state::WALK_ANYWAY, &types::DEEP, &resolve::ROUNDS, &resolve::GUESSES, &history::MOVES, &query::LINE];
 pub struct Stores {
@@ -104,6 +109,7 @@ impl Engine {
     pub fn config(&self) -> &Config { &self.config }
     pub fn modules(&self) -> &Modules { &self.modules }
     pub fn stores(&self) -> &Stores { &self.stores }
+    pub(crate) fn semantics(&self, language: &str) -> &'static Semantics { self.modules.semantics(language) }
 
     /// The whole graph. Cached until the index changes.
     pub fn code_graph(&self) -> Result<Arc<CodeGraph>> {

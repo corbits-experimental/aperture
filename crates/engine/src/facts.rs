@@ -23,7 +23,7 @@ pub(crate) struct Outline { of: Arc<Part<u32>>, at: Range<usize>, head: Head }
 struct Head {
     bytes: u32,
     /// About how many rows the file has.
-    rows: u32, lang: Text,
+    rows: u32,
     defs: u32, holds: u32, bases: u32, imports: u32, names: u32, says: u32, text: u32,
 }
 /// A place in the text; at `NONE` if there is none. Every name is there once.
@@ -135,9 +135,8 @@ impl Outline {
         let mut says: Vec<u32> = f.names.iter().flat_map(|n| std::iter::once(said(n)).chain(words(n).filter(|w| w.len() < n.len()).map(said))).collect();
         says.sort_unstable();
         says.dedup();
-        let lang = put(&f.lang);
         let n = |n: usize| n as u32;
-        let head = Head { bytes: f.bytes, rows: n(1 + f.refs.len() + f.defs.len()), lang, defs: n(defs.len()), holds: n(holds.len()), bases: n(bases.len()), imports: n(imports.len()), names: n(names.len()), says: n(says.len()), text: n(text.len()) };
+        let head = Head { bytes: f.bytes, rows: n(1 + f.refs.len() + f.defs.len()), defs: n(defs.len()), holds: n(holds.len()), bases: n(bases.len()), imports: n(imports.len()), names: n(names.len()), says: n(says.len()), text: n(text.len()) };
         let mut text = text.into_bytes();
         text.resize(text.len().next_multiple_of(4), 0);
         // The text may lie anywhere, so it is not cast but put together.
@@ -165,7 +164,6 @@ impl Outline {
     fn text(&self, t: Text) -> &str { std::str::from_utf8(self.bytes_of(t)).unwrap_or_default() }
     fn maybe(&self, t: Text) -> Option<&str> { (t != NO_TEXT).then(|| self.text(t)) }
 
-    pub fn lang(&self) -> &str { self.text(self.head.lang) }
     pub fn bytes(&self) -> u32 { self.head.bytes }
     pub fn rows(&self) -> usize { self.head.rows as usize }
     pub fn len(&self) -> usize { self.head.defs as usize }
@@ -350,9 +348,9 @@ mod tests {
         let (a, b, c) = (Outline::write(&empty), Outline::write(&f), Outline::write(&empty));
         let all = Arc::new(Part::from([a.clone(), b.clone(), c.clone()].concat()));
         let read = |at| Outline::read(&all, at).unwrap();
-        for e in [read(0), read(a.len() + b.len())] { assert_eq!((e.lang(), e.len(), e.imports().count(), e.named("x").count()), ("go", 0, 0, 0)); }
+        for e in [read(0), read(a.len() + b.len())] { assert_eq!((e.len(), e.imports().count(), e.named("x").count()), (0, 0, 0)); }
         for o in [read(a.len()), Outline::of(&f)] {
-            assert_eq!((o.lang(), o.bytes(), o.len()), ("typescript", 1_234, 4));
+            assert_eq!((o.bytes(), o.len()), (1_234, 4));
             for (i, d) in o.defs() {
                 let was = &f.defs[i as usize];
                 assert_eq!((d.name, d.kind, d.name_span, d.parent, d.owner, d.params_hash), (&*was.name, was.kind, was.name_span, was.parent, was.owner.as_deref(), was.params_hash));

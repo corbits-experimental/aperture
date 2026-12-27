@@ -10,6 +10,7 @@ pub mod limits;
 pub mod names;
 pub use names::nearest;
 pub mod report;
+pub mod semantics;
 pub mod sheet;
 mod signatures;
 pub mod progress;
@@ -22,6 +23,7 @@ pub use graph::*;
 pub use id::*;
 pub use limits::{Limit, Limits};
 pub use report::*;
+pub use semantics::*;
 pub use progress::Progress;
 
 #[derive(Debug, thiserror::Error)]

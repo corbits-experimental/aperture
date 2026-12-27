@@ -54,7 +54,7 @@ struct Draft { /// Imports of each kind, the ways they are written, and the firs
 pub(crate) fn ties(g: &CodeGraph, tests: &Tests, files: &dyn FactsView) -> Vec<Tie> {
     let by_path: FxHashMap<&str, usize> = g.files().map(|(i, n)| (n.path(), i)).collect();
     let inner = InnerTests::new(g, tests);
-    let naming: FxHashMap<&str, Naming> = g.files().map(|(_, n)| n.lang()).collect::<BTreeSet<_>>().into_iter().map(|l| (l, files.naming(l))).collect();
+    let rules: FxHashMap<&str, &Semantics> = g.files().map(|(_, n)| n.lang()).collect::<BTreeSet<_>>().into_iter().map(|l| (l, files.semantics(l))).collect();
     let dir = |p: &str| p.rsplit_once('/').map_or(0, |x| x.0.len());
     let mut all: BTreeMap<(u32, u32), Draft> = Default::default();
     for (i, n) in g.nodes() {
@@ -78,7 +78,7 @@ pub(crate) fn ties(g: &CodeGraph, tests: &Tests, files: &dyn FactsView) -> Vec<T
             if !test { t.tenths += tenths(e.confidence()); }
             let of = SymbolKind::parse(to.sub());
             if of.is_some_and(|k| k.is_member()) { continue; }
-            let how = naming.get(n.lang()).copied().unwrap_or_default();
+            let how = rules.get(n.lang()).copied().unwrap_or(&Semantics::DEFAULT);
             let kind = if test { Kind::Tests }
                 else if how.types_vanish && (e.kind == EdgeKind::HasType || matches!(of, Some(SymbolKind::Interface | SymbolKind::TypeAlias))) { Kind::Types }
                 else if how.shared && dir(n.path()) == dir(to.path()) && n.path()[..dir(n.path())] == to.path()[..dir(to.path())] { Kind::Mates }

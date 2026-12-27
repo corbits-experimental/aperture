@@ -185,8 +185,8 @@ impl Rows<'_> {
         let (p, x) = (self.p, self.x);
         let mut used: FxHashSet<u32> = FxHashSet::default();
         // Where a name stands behind a path.
-        let behind: Option<FxHashSet<u32>> = (!p.modules_are_values(self.i)).then(|| x.refs.iter().filter(|r| r.qualifier != NONE).map(|r| r.span.start).collect());
-        let mut importing: Vec<Span> = if p.sees_through(self.i) { x.imports.iter().map(|i| i.span).collect() } else { vec![] };
+        let behind: Option<FxHashSet<u32>> = (!p.semantics(self.i).modules_are_values).then(|| x.refs.iter().filter(|r| r.qualifier != NONE).map(|r| r.span.start).collect());
+        let mut importing: Vec<Span> = if p.semantics(self.i).sees_through { x.imports.iter().map(|i| i.span).collect() } else { vec![] };
         importing.sort();
         for r in &x.refs {
             let (mut found, conf) = p.resolve_ref(self.i, x, r);
@@ -214,7 +214,7 @@ impl Rows<'_> {
         let (p, f, me) = (self.p, self.f, self.i);
         let mut names: Vec<&str> = imp.names.iter().map(|n| n.name.as_str()).filter(|n| *n != MACROS).collect();
         let detail = |names: &[&str]| format!("{}:{}", imp.mechanism.as_str(), names.join(","));
-        if p.sees_through(me) {
+        if p.semantics(me).sees_through {
             // A facade that only passes a name on is not what is needed.
             let mut from: std::collections::BTreeMap<u32, Vec<&str>> = Default::default();
             names.retain(|n| {
@@ -249,7 +249,7 @@ impl Rows<'_> {
         if imp.names.iter().any(|n| n.name == "*") { found.extend(p.import_name(me, i, "*").into_iter().filter(|t| matches!(t, Found::Def(..))).map(|t| (t, imp.span))); }
         for (k, n) in imp.names.iter().enumerate().filter(|(_, n)| n.name != "*" && n.name != MACROS) {
             let site = self.x.import_site(i, k);
-            let modules = p.modules_are_values(me) && site != imp.span;
+            let modules = p.semantics(me).modules_are_values && site != imp.span;
             found.extend(p.import_name(me, i, &n.name).into_iter().filter(|t| modules || matches!(t, Found::Def(..))).map(|t| (t, site)));
         }
         for (t, site) in found { self.edge(self.f.id, p.found_id(t), EdgeKind::References, site, "import", (ViewId::Syntax, p.trust_import(me, i, imp.in_def, t), self.f.views.is_empty())); }
