@@ -77,7 +77,7 @@ impl Analysis for CopiesRemoved {
             let g = cx.graph()?;
             let place = |f: &Form| (f.node.path().to_string(), f.node.qname().to_string());
             let (gone, rest): (Vec<Form>, Vec<Form>) = forms(cx, &g, least, |n| !cx.tests.symbol(n)).into_iter().partition(|f| gone.contains(&place(f)));
-            Ok(gone.iter().filter_map(|f| Some((place(f), place(closest(f, &rest, ALIKE)?.1)))).collect())
+            Ok(gone.iter().filter_map(|f| Some((place(f), place(closest(cx, f, &rest, ALIKE)?.1)))).collect())
         })? };
         let now: BTreeMap<Place, Place> = c.all.symbols.iter().filter(|s| s.change != "removed").map(|s| ((s.old_path.clone().unwrap_or_else(|| s.path.clone()), s.old_name.clone().unwrap_or_else(|| s.name.clone())), (s.path.clone(), s.name.clone()))).collect();
         let mut rows: Vec<Vec<Value>> = was.into_iter().map(|((p, n), like)| { let (at, kept) = now.get(&like).unwrap_or(&like); vec![json!(n), json!(p), json!(kept), json!(at)] }).collect();

@@ -53,7 +53,7 @@ fn copies(cx: &AnalysisContext, g: &CodeGraph, c: &Change, least: usize) -> Vec<
     let added: BTreeSet<NodeId> = c.all.symbols.iter().filter(|s| s.change == "added" && SymbolKind::parse(&s.kind).is_some_and(|k| k.is_callable())).filter_map(|s| s.id).collect();
     if !added.iter().any(|i| g.node(*i).is_some_and(|n| !t.symbol(&n))) { return vec![]; }
     let (new, old): (Vec<Form>, Vec<Form>) = forms(cx, g, least, |n| !t.symbol(n)).into_iter().partition(|f| added.contains(&f.node.id));
-    let mut out: Vec<_> = new.iter().filter_map(|f| Some((f, closest(f, &old, ALIKE)?))).collect();
+    let mut out: Vec<_> = new.iter().filter_map(|f| Some((f, closest(cx, f, &old, ALIKE)?))).collect();
     out.sort_by_key(|(f, _)| (f.node.path(), f.node.start));
     out.into_iter().map(|(f, (like, o))| {
         let (n, o) = (&f.node, &o.node);
