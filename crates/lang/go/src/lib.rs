@@ -11,7 +11,7 @@ pub struct Go;
 struct GoRules;
 impl LanguageModule for Go {
     fn id(&self) -> &'static str { "go" }
-    fn version(&self) -> u32 { 10 }
+    fn version(&self) -> u32 { 11 }
     fn extension(&self, name: &str) -> Option<&'static str> { (name == "go").then_some("go") }
     fn matches(&self, path: &str) -> bool { path.ends_with(".go") }
     fn config_files(&self) -> &[&'static str] { &["go.mod"] }
@@ -88,7 +88,14 @@ impl Rules for GoRules {
     fn is_literal(&self, k: &str) -> bool {
         matches!(k, "int_literal" | "float_literal" | "imaginary_literal" | "rune_literal" | "true" | "false" | "nil") || k.contains("string_literal")
     }
-    fn takes_over(&self, d: &Def) -> usize { d.body.filter(|b| b.kind() == "interface_type").map_or(0, |b| children(b).filter(|c| c.kind() == "type_elem").count()) }
+    fn takes_over(&self, d: &Def) -> usize {
+        d.body.map_or(0, |b| match b.kind() {
+            "interface_type" => children(b).filter(|c| c.kind() == "type_elem").count(),
+            // An embedded field has a type and no name.
+            "struct_type" => children(b).filter(|c| c.kind() == "field_declaration_list").flat_map(children).filter(|c| c.kind() == "field_declaration" && c.child_by_field_name("name").is_none()).count(),
+            _ => 0,
+        })
+    }
     fn defs<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, parent: Option<SymbolKind>, out: &mut Vec<Def<'t>>) {
         let f = |x: &str| n.child_by_field_name(x);
         if !matches!(n.kind(), "function_declaration" | "method_declaration" | "type_spec" | "type_alias" | "const_spec" | "var_spec" | "field_declaration" | "method_elem" | "method_spec") { return; }

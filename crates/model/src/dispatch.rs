@@ -23,7 +23,8 @@ impl Pairs {
 
 #[derive(Default)]
 pub struct Dispatch { below: Pairs, above: Pairs, holds: Pairs, held: Pairs, /// See `fits`.
-    fits: Vec<(u32, u32, bool)> }
+    fits: Vec<(u32, u32, bool)>, /// See `open`.
+    open: Vec<u32> }
 
 fn kind(g: &CodeGraph, i: usize) -> SymbolKind { SymbolKind::parse(g.at(i).sub()).unwrap_or(SymbolKind::Other) }
 fn contract(k: SymbolKind) -> bool { matches!(k, SymbolKind::Interface | SymbolKind::Trait) }
@@ -171,6 +172,10 @@ impl Dispatch {
     /// saying that they are one, and if that is certain.
     pub fn fits(&self) -> impl Iterator<Item = (usize, usize, bool)> + '_ { self.fits.iter().map(|x| (x.0 as usize, x.1 as usize, x.2)) }
 
+    /// Types of Go that embed something from outside the project: which methods
+    /// they have from there is not known.
+    pub fn open(&self) -> &[u32] { &self.open }
+
     pub fn new(g: &CodeGraph) -> Dispatch {
         let folder = |i: usize| g.at(i).path().rsplit_once('/').map_or("", |p| p.0);
         let inside = |i: usize| g.out(i).filter(|(e, _)| e.kind == EdgeKind::Contains).map(|x| x.1);
@@ -261,6 +266,8 @@ impl Dispatch {
         let fits = |asked: usize, has: usize| {
             let (a, b) = (g.at(asked), g.at(has));
             if go(asked) {
+                // A field is no method there, whatever its type.
+                if !kind(g, has).is_callable() { return false; }
                 // Only the same package can have a method that is not exported.
                 if a.name().starts_with(|c: char| !c.is_uppercase()) && folder(asked) != folder(has) { return false; }
                 if equal(asked, has) == Some(false) { return false; }
@@ -297,11 +304,12 @@ impl Dispatch {
         // What an interface takes over from outside is not known.
         // `type List[T any]` has type parameters, `type Bytes []byte` has none.
         let generic = |i: usize| { let n = g.at(i); n.signature().split_once(n.name()).is_some_and(|x| x.1.starts_with('[')) };
-        let whole = |i: usize| {
-            let n = g.at(i);
-            let embeds = n.attrs().split_once("\"embeds\":").map_or(0, |x| x.1.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or(0));
-            go(i) && !generic(i) && t.ups.get(&i).map_or(0, |v| v.len()) >= embeds
+        let known = |i: usize| {
+            let embeds = g.at(i).attrs().split_once("\"embeds\":").map_or(0, |x| x.1.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or(0));
+            t.ups.get(&i).map_or(0, |v| v.len()) >= embeds
         };
+        let whole = |i: usize| go(i) && !generic(i) && known(i);
+        let open = types.iter().filter(|i| go(**i) && kind(g, **i) == SymbolKind::Struct && !known(**i)).map(|i| *i as u32).collect();
         let mut fitting: Vec<(u32, u32, bool)> = found.par_iter().flat_map_iter(|(i, (_, like))| {
             let ups = |i: usize| { let mut v = vec![i]; let mut n = 0; while n < v.len() { for u in t.ups.get(&v[n]).into_iter().flatten() { if !v.contains(u) { v.push(*u); } } n += 1; } v };
             let firm = ups(*i).into_iter().all(whole);
@@ -333,7 +341,7 @@ impl Dispatch {
             for (_, ty) in g.out(*holder as usize).filter(|(e, _)| e.kind == EdgeKind::HasType) { below.extend(t.all(ty).into_iter().filter(|m| linked(*m, *o as usize)).map(|m| (m as u32, *o))); }
         }
         let turned = |v: &[(u32, u32)]| v.iter().map(|(a, b)| (*b, *a)).collect();
-        Dispatch { above: Pairs::new(turned(&below)), below: Pairs::new(below), holds: Pairs::new(turned(&held)), held: Pairs::new(held), fits: fitting }
+        Dispatch { above: Pairs::new(turned(&below)), below: Pairs::new(below), holds: Pairs::new(turned(&held)), held: Pairs::new(held), fits: fitting, open }
     }
 }
 

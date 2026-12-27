@@ -346,10 +346,17 @@ impl Supplier for Links {
             let there = above(b).filter(|d| !above(a).any(|x| x == *d)).map(|d| (i as u32, directory(s, d))).collect::<Vec<_>>();
             there.into_iter().chain(above(a).filter(|d| !above(b).any(|x| x == *d)).map(|d| (directory(s, d), j as u32)).collect::<Vec<_>>())
         })))));
-        db.add(Linked::new("supertypes", ["type", "supertype"], move || Ok(Draft::guessed(g.nodes().filter(|(_, n)| is_type(n) || n.sub() == "impl").flat_map(|(i, n)| {
+        db.add(Linked::new("supertypes", ["type", "supertype"], move || {
+            let d = s.cx.dispatch()?;
+            if let Some(i) = d.open().first() {
+                let (n, k) = (g.at(*i as usize), d.open().len());
+                s.note(format!("{k} {} something from outside the project, such as `{}` in {}. Which methods {} from there is not known, so an `implements` that rests on them is missing here.", if k == 1 { "type embeds" } else { "types embed" }, n.name(), n.path(), if k == 1 { "it has" } else { "they have" }));
+            }
+            Ok(Draft::guessed(g.nodes().filter(|(_, n)| is_type(n) || n.sub() == "impl").flat_map(|(i, n)| {
             // An `impl` block speaks for the type it is of.
             let me: Vec<usize> = if n.sub() == "impl" { g.out(i).filter(|(e, j)| e.kind.is_use() && is_type(&g.at(*j)) && g.at(*j).name() == n.name()).map(|x| x.1).collect() } else { vec![i] };
             g.out(i).filter(|(e, j)| matches!(e.kind, EdgeKind::Extends | EdgeKind::Implements) && is_type(&g.at(*j))).flat_map(|(e, j)| me.iter().filter(|m| **m != j).map(|m| (*m as u32, j as u32, e.confidence() > Confidence::Heuristic)).collect::<Vec<_>>()).collect::<Vec<_>>()
-        }).chain(s.cx.dispatch()?.fits().map(|(t, i, sure)| (t as u32, i as u32, sure)))))));
+        }).chain(d.fits().map(|(t, i, sure)| (t as u32, i as u32, sure)))))
+        }));
     }
 }

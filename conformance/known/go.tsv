@@ -1,4 +1,5 @@
 flow_collections	flow	flow_collections/main.go:18	sink	guess
+interface_method_from_outside	implements	interface_method_from_outside/a.go:4:page	page	missing
 interface_with_outside	implements	interface_with_outside/a.go:10:some	-	wrong-guess
 interface_with_outside	implements	interface_with_outside/a.go:7:all	all	guess
 interface_with_outside	runs	interface_with_outside/a.go:5	gives	wrong-guess

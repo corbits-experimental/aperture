@@ -262,6 +262,24 @@ func (w word) word() []byte { return w }
 type other []byte
 func (o other) word() string { return "" }
 func use(s spells) { s.word() }
+@ interface_method_from_outside dispatch.interface
+=== a.go
+package a
+import "bytes"
+type sized interface{ Len() int }
+type page struct{ *bytes.Buffer }
+type row struct{ cells []int }
+func (r row) Len() int { return len(r.cells) }
+func use(s sized) { s.Len() }
+@ interface_method_is_a_field dispatch.interface
+=== a.go
+package a
+type lister interface{ items() []int }
+type kept struct{ items []int }
+type made struct{ items func() []int }
+type real struct{ all []int }
+func (r real) items() []int { return r.all }
+func use(l lister, k kept, m made) { l.items(); m.items(); _ = k.items }
 @ interface_wider dispatch.interface
 === a.go
 package a

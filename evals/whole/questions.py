@@ -14,7 +14,7 @@ o = a.parse_args(); G = collections.defaultdict
 FILE, LINE, END, NAME, KIND, EXPORTED, TEST = range(7)
 class Facts:
     def __init__(s, path):
-        d = json.load(open(path)); s.defs = d['defs']; s.imports = d['imports']; s.implements = d['implements']
+        d = json.load(open(path)); s.defs = d['defs']; s.imports = d['imports']; s.implements = d['implements']; s.mixed = set(d.get('mixed', []))
         s.calls, s.uses, s.loose = G(set), G(set), G(set); s.via = G(set)
         for name, to in (('calls', s.calls), ('uses', s.uses)):
             for e in d[name]:
@@ -67,10 +67,10 @@ for i in now.fn:
 # What fits an interface.
 fits = G(set)
 for t, i in now.implements:
-    if not defs[t][TEST]: fits[i].add(t)
+    if not defs[t][TEST] and t not in now.mixed: fits[i].add(t)
 for i, ts in fits.items():
     if 5 <= len(ts) <= 25 and not defs[i][TEST] and len({folder(defs[t][FILE]) for t in ts}) >= 2:
-        ask('implements', f'Which types of this project implement the interface `{defs[i][NAME]}` of {defs[i][FILE]}, with a value or a pointer receiver, also by embedding? Leave out test files, interfaces, generic types, and types that embed something from another module.', map(now.show, ts), 'path/to/file#Type')
+        ask('implements', f'Which types of this project implement the interface `{defs[i][NAME]}` of {defs[i][FILE]}, with a value or a pointer receiver, also by embedding? Leave out test files, interfaces, generic types, and types that embed something that is not of this project, such as of the standard library.', map(now.show, ts), 'path/to/file#Type')
 # What nobody uses.
 idle = G(set)
 for i in now.fn:
