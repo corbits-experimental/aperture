@@ -222,7 +222,7 @@ fn run(mut cli: Cli) -> Result<u8, Error> {
             aperture_mcp::run(&c, std::io::stdin().lock(), std::io::stdout())?;
             return Ok(0);
         }
-        Cmd::Ask { query, .. } if query.join(" ").trim().is_empty() => { print!("{}", aperture_lib::query_page()); return Ok(0); }
+        Cmd::Ask { query, .. } if query.join(" ").trim().is_empty() => { print!("{}", aperture_lib::query_page(&aperture_lib::read_config(&root).unwrap_or_default())); return Ok(0); }
         _ => {}
     }
     let (op, mut args) = asked(&cli, &root)?;

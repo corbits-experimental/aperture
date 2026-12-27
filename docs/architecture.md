@@ -235,6 +235,7 @@ A report doesn't list its parts, and a score doesn't list its signals. Each part
 | An architecture smell | an analysis with `part_of: smells` | `smells` |
 | A risk measure | a `FileSignal` or `ChangeSignal`, or `[[signal]]` over any analysis | `risk`, `change-risk` |
 | A number to compare versions by | a `ProjectMeasure`, or `[[measure]]` with a query whose rows are counted | `measures`, `review` |
+| A property in the query language | `[[fact]]` over any analysis that returns a ranking | every query, rule, check and measure |
 | Any of these in another language | a plugin; see `examples/plugins` | the same places |
 
 A project chooses in `aperture.toml`, without code:
@@ -260,6 +261,14 @@ of = "file"
 analysis = "centrality"
 weight = 0.5
 
+[[fact]]                         # any ranking can become a word of queries:
+word = "team"                    # find files f where f.team = "nobody"
+of = "file"                      # or function
+type = "text"                    # or number, which is rounded to a whole one
+analysis = "code-owners"         # here a plugin: examples/plugins/code_owners.py
+field = "team"                   # in `extra`; without it, the ranked value
+otherwise = "nobody"             # what is not ranked; without it, unknown
+
 [compose.monday]                 # a report of its own: `aperture analyze monday`
 question = "What needs attention this week?"
 parts = ["risk", "smells", "untested"]
@@ -273,6 +282,8 @@ paths = ["qa/**"]
 [history]                        # how messages tell a fix; replaces the usual words
 fix_words = ["fix", "behebt"]
 ```
+
+A `[[fact]]` is worked out only when a query uses it, once for all rules of a check. Its analysis finds each file by `path`, or a function by the `id` that plugins get with `symbols`. It describes the project as it is now, so a query about an older version refuses it. `aperture ask` lists the word with the built-in ones.
 
 A check that can't run appears as an error finding, so it never looks like a pass. A signal that fails is left out of the score, and the report says so.
 

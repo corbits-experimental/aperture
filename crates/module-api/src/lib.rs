@@ -684,6 +684,8 @@ pub mod toml_value {
         pub signals: Vec<Signal>,
         #[serde(rename = "measure")]
         pub measures: Vec<Measure>,
+        #[serde(rename = "fact")]
+        pub facts: Vec<Fact>,
         /// SARIF files that other tools write, relative to the project.
         pub reports: Vec<String>,
         /// lcov files that say which lines ran in tests, relative to the
@@ -720,6 +722,28 @@ pub mod toml_value {
         /// lower or higher, if one of them is an improvement
         #[serde(default)]
         pub better: String,
+    }
+    /// Makes a property in the query language of what an analysis ranks.
+    #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Fact {
+        pub word: String,
+        /// file or function
+        pub of: String,
+        /// number or text
+        #[serde(rename = "type")]
+        pub sort: String,
+        pub analysis: String,
+        #[serde(default)]
+        pub params: serde_json::Map<String, serde_json::Value>,
+        /// Which of the `extra` values of an item it is; without it, the value
+        /// that the analysis ranks by.
+        #[serde(default)]
+        pub field: String,
+        /// The value of whatever the analysis does not list. Without it that is
+        /// unknown, and may match.
+        #[serde(default)]
+        pub otherwise: Option<serde_json::Value>,
     }
     /// Makes a signal of what an analysis ranks.
     #[derive(Clone, Debug, Default, Serialize, Deserialize)]

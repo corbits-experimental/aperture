@@ -92,8 +92,12 @@ pub fn index_dir(root: &Path, c: &Config) -> Result<PathBuf> {
     }
 }
 
-/// The query language on one page.
-pub fn query_page() -> String { aperture_query::ask::page(&aperture_query::vocabulary::words(&query_words())) }
+/// The query language on one page, with the words that the project adds.
+pub fn query_page(c: &Config) -> String {
+    let mut all = query_words();
+    all.push(Arc::new(aperture_query::vocabulary::declared::Declared(c.facts.clone())));
+    aperture_query::ask::page(&aperture_query::vocabulary::words(&all))
+}
 /// What the query language can speak of. Embedders can add to it.
 pub fn query_words() -> Vec<Arc<dyn aperture_query::vocabulary::Supplier>> {
     let mut all = aperture_query::vocabulary::suppliers();
@@ -180,6 +184,7 @@ fn configure(m: &mut Modules, c: &Config) -> Result<()> {
         if m.measures.iter().any(|y| y.info(&c.limits).id == x.id) { return Err(Error::invalid(format!("[[measure]] {}: a measure of this name exists", x.id))); }
         m.measures.push(Arc::new(aperture_analysis_measures::Counted::new(x.clone())?));
     }
+    if !c.facts.is_empty() { aperture_query::vocabulary::declared::check(&c.facts, &aperture_query::vocabulary::words(&query_words()))?; }
     for x in &c.checks {
         if m.analyses.iter().any(|a| a.manifest().id == x.id) { return Err(Error::invalid(format!("check {}: an analysis of this name exists", x.id))); }
         m.analyses.push(Arc::new(aperture_analysis_checks::Check::new(x.clone())?));

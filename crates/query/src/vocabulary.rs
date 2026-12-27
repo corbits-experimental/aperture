@@ -7,6 +7,7 @@
 
 mod code;
 mod coverage;
+pub mod declared;
 mod graph;
 pub mod history;
 mod live;
