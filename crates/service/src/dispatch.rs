@@ -267,12 +267,12 @@ impl Service {
                 let within = aperture_lib::module_api::within(&path)?;
                 // What moved out of a directory is gone from there too: whoever
                 // asks for `removed` alone should hear of it.
-                let (v, other): (Vec<_>, Vec<_>) = e.semantic_diff(&f, t.as_deref())?.into_iter()
-                    .filter(|c| (within(&c.path) || c.old_path.as_deref().is_some_and(&within)) && (kind.as_ref().is_none_or(|k| c.kind == *k) || c.kind == "file" && !only.is_empty()))
-                    .partition(|c| (only.is_empty() || only.contains(&c.change.as_str())) && kind.as_ref().is_none_or(|k| c.kind == *k));
+                let (v, other): (Vec<_>, Vec<_>) = e.semantic_diff(&f, t.as_deref(), kind.as_ref().is_some_and(|k| k != "file"))?.into_iter()
+                    .filter(|c| (within(&c.path) || c.old_path.as_deref().is_some_and(&within)) && kind.as_ref().is_none_or(|k| c.kind == *k))
+                    .partition(|c| only.is_empty() || only.contains(&c.change.as_str()));
                 if only.iter().any(|w| matches!(*w, "added" | "removed")) {
                     let left: Vec<String> = ["moved", "renamed"].into_iter().flat_map(|w| [false, true].map(|file| (w, file))).filter_map(|(w, file)| { let k = other.iter().filter(|c| c.change == w && (c.kind == "file") == file).count(); (k > 0).then(|| format!("{k} {w}{}", match (file, k) { (true, 1) => " file", (true, _) => " files", _ => "" })) }).collect();
-                    if !left.is_empty() { a.told.lock().unwrap().push(format!("besides these there are {}: add `moved,renamed` to `only` to see them. A file that moved takes along all that is in it", left.join(", "))); }
+                    if !left.is_empty() { a.told.lock().unwrap().push(format!("besides these there are {}: add `moved,renamed` to `only` to see them", left.join(", "))); }
                 }
                 full(v)
             }

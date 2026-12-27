@@ -116,8 +116,9 @@ impl Engine {
 
     /// Symbols added, removed, moved, renamed or changed between two revisions.
     /// A file that moved takes what is in it along: that is one change, of
-    /// kind `file`, and what is in it is only listed if it changed besides.
-    pub fn semantic_diff(&self, from: &str, to: Option<&str>) -> Result<Vec<SymbolChange>> {
+    /// kind `file`, and what is in it is only listed if it changed besides, or
+    /// if `each` asks for it.
+    pub fn semantic_diff(&self, from: &str, to: Option<&str>, each: bool) -> Result<Vec<SymbolChange>> {
         let c = self.changes(from, to)?;
         let split = |p: &str| p.rsplit_once('/').map_or((String::new(), p.to_string()), |(d, n)| (d.into(), n.into()));
         let files = c.files.iter().filter(|f| self.language(&f.path).is_some()).filter_map(|f| {
@@ -125,7 +126,7 @@ impl Engine {
             let ((d, n), (e, m)) = (split(&f.path), split(old));
             Some(SymbolChange { change: if d == e { "renamed" } else { "moved" }.into(), kind: "file".into(), old_name: (n != m).then_some(m), name: n, path: f.path.clone(), old_path: Some(old.clone()), ..Default::default() })
         });
-        Ok(files.chain(c.symbols.iter().cloned()).collect())
+        Ok(files.chain(c.symbols.iter().cloned()).chain(c.along.iter().filter(|_| each).cloned()).collect())
     }
     /// Files that changed; without `to`, up to what is indexed now, which
     /// includes files Git does not track yet.
@@ -141,6 +142,8 @@ impl Engine {
         Ok(files)
     }
     pub fn changes(&self, from: &str, to: Option<&str>) -> Result<Changes> {
+        // Told from the others until the end.
+        const ALONG: &str = "moved along";
         let files = self.changed_files(from, to)?;
         let olds: Vec<Option<(String, BlobId)>> = files.iter().map(|c| Some((c.old_path.clone().unwrap_or_else(|| c.path.clone()), c.old_blob?))).collect();
         let news: Vec<Option<(String, BlobId)>> = files.iter().map(|c| Some((c.path.clone(), c.new_blob?))).collect();
@@ -170,7 +173,7 @@ impl Engine {
             let mut paired = vec![false; b.len()];
             for (x, t) in a.into_iter().zip(twin) {
                 let Some(y) = t.map(|j| { paired[j] = true; &b[j] }) else { gone.push(x); continue };
-                if x.d.signature != y.d.signature { out.push(mk("signature", Some(&x), Some(y))) } else if x.d.ast_hash != y.d.ast_hash { out.push(mk("modified", Some(&x), Some(y))) }
+                if x.d.signature != y.d.signature { out.push(mk("signature", Some(&x), Some(y))) } else if x.d.ast_hash != y.d.ast_hash { out.push(mk("modified", Some(&x), Some(y))) } else if x.path != y.path { out.push(mk(ALONG, Some(&x), Some(y))) }
             }
             fresh.extend(b.into_iter().zip(paired).filter(|(_, p)| !p).map(|(y, _)| y));
         }
@@ -234,7 +237,9 @@ impl Engine {
         }
         let mut out: Vec<SymbolChange> = out.into_iter().map(|c| c.0).collect();
         out.sort_by(|a, b| (&a.path, &a.name, &a.change).cmp(&(&b.path, &b.name, &b.change)));
-        Ok(Changes { files, symbols: out })
+        let (mut along, symbols): (Vec<_>, Vec<_>) = out.into_iter().partition(|c| c.change == ALONG);
+        for c in &mut along { c.change = "moved".into(); }
+        Ok(Changes { files, symbols, along })
     }
 
     /// Record per-file, per-symbol and repository metrics along first-parent

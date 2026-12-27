@@ -35,7 +35,7 @@ REV is the branch, tag or commit you were asked to compare with: for "since `v2`
 | Question | Command |
 |---|---|
 | Everything about the change | `aperture review REV` |
-| What was `added`, `removed`, `moved` or `renamed`, or got another `signature` | `aperture diff REV --only moved,renamed`; `-k function` and `-p DIR` narrow it. A moved file is one row and takes along what is in it |
+| What was `added`, `removed`, `moved` or `renamed`, or got another `signature` | `aperture diff REV --only moved,renamed`; `-p DIR` narrows it. A moved file is one row; `-k function` lists every function, those in moved files too |
 | Better or worse than before, in numbers | `aperture review REV --only measures` |
 | How risky it is | `aperture review REV --only change-risk` |
 | What breaks for users of the package | `aperture review REV --only api-changes` |
@@ -114,7 +114,7 @@ Run `aperture analyze NAME`:
 - Order: `find`, `where`, `group by`, `sort by` (greatest first), `limit`, `show`. At the end, `new since "main"` keeps only results that were not there then, and `gone since "main"` gives those that no longer are.
 - A kind with a condition is a set, in ( ), and can stand wherever a name can: `x in (functions f where …)`, `(functions g where …) calls f`. There is no `exists` or `any`.
 - Names, paths, dates and branches go in double quotes, code in backticks, the whole query in single quotes. In code, `$$$` is any arguments and `$X` any one part.
-- Leave out tests with `not f.is_test`, which files have too, and not by their path.
+- `f in "src"` takes all below `src`, `f.directory = "src"` only what is directly in it. Leave out tests with `not f.is_test`, which files have too, and not by their path.
 - Text is compared with `=` or `like "*part*"`. Mixing `and` with `or` needs parentheses.
 - `show` all that is asked for: who, when, which file. If the question is whether something holds for each, `show` a `count(…)` of it: as a condition it would leave the others out.
 

@@ -60,8 +60,11 @@ def grade(q, r):
     want, got = set(map(plain, q['answer'])), set(map(plain, said(r['answer']))); both = len(want & got)
     return dict(exact=want == got, found=both / len(want), right=both / len(got) if got else 0.0, missing=sorted(want - got), extra=sorted(got - want))
 jobs = [(q, arm) for q in questions for arm in arms]
+so_far = []
 def one(job):
     q, arm = job; r = session(q['ask'], arm); d = dict(id=q['id'], kind=q['kind'], ask=q['ask'], arm=arm, **r, **grade(q, r))
+    so_far.append(d)
+    if o.save: json.dump(so_far, open(o.save, 'w'))
     if o.print: print(f"{d['id']:14} {d['arm']:8} {'exact' if d['exact'] else '     '} found {d['found']:4.0%} right {d['right']:4.0%} ${d['cost']:.2f} {d['turns']:3} steps {d['s']:4.0f} s{'' if d['ended'] else ' NOT ENDED'}", flush=True)
     return d
 done = list(ThreadPoolExecutor(o.at_once).map(one, jobs))

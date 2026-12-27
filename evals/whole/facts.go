@@ -109,28 +109,6 @@ func embeds(t *types.Named, depth int) bool {
 	return false
 }
 
-// Has a part from outside the project, such as the standard library.
-func foreign(t types.Type) bool {
-	if p, ok := types.Unalias(t).(*types.Pointer); ok {
-		t = p.Elem()
-	}
-	n, ok := types.Unalias(t).(*types.Named)
-	if !ok {
-		return false
-	}
-	if f, _ := rel(n.Obj().Pos()); f == "" {
-		return true
-	}
-	if x, ok := n.Underlying().(*types.Struct); ok {
-		for i := 0; i < x.NumFields(); i++ {
-			if x.Field(i).Embedded() && foreign(x.Field(i).Type()) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 type def struct {
 	file      string
 	line, end int
@@ -355,17 +333,12 @@ func main() {
 				if !odd {
 					is = append(is, named{i, t})
 				}
-			} else if !embeds(t, 9) {
+			} else {
 				ts = append(ts, named{i, t})
 			}
 		}
 	}
-	implements, dispatch, mixed := [][2]int{}, [][2]int{}, []int{}
-	for _, t := range ts {
-		if foreign(t.t) {
-			mixed = append(mixed, t.i)
-		}
-	}
+	implements, dispatch := [][2]int{}, [][2]int{}
 	for _, i := range is {
 		x := i.t.Underlying().(*types.Interface)
 		for _, t := range ts {
@@ -373,7 +346,22 @@ func main() {
 			if !types.Implements(p, x) {
 				continue
 			}
-			implements = append(implements, [2]int{t.i, i.i})
+			// What a package gives that is not here would fit everything, so
+			// count only what has each method from the project itself.
+			own := true
+			for k := 0; k < x.NumMethods(); k++ {
+				o, _, _ := types.LookupFieldOrMethod(p, true, x.Method(k).Pkg(), x.Method(k).Name())
+				if f, ok := o.(*types.Func); !ok {
+					own = false
+				} else if at, _ := rel(f.Pos()); at == "" {
+					own = false
+				}
+			}
+			if own {
+				implements = append(implements, [2]int{t.i, i.i})
+			} else if embeds(t.t, 9) {
+				continue
+			}
 			for k := 0; k < x.NumMethods(); k++ {
 				o, _, _ := types.LookupFieldOrMethod(p, true, x.Method(k).Pkg(), x.Method(k).Name())
 				if a, b := find(x.Method(k).Pos()), -1; o != nil && a >= 0 {
@@ -396,5 +384,5 @@ func main() {
 	for _, d := range defs {
 		rows = append(rows, []any{d.file, d.line, d.end, d.name, d.kind, d.exported, d.test, d.here})
 	}
-	json.NewEncoder(os.Stdout).Encode(map[string]any{"defs": rows, "calls": list(calls), "uses": list(uses), "dispatch": dispatch, "implements": implements, "mixed": mixed, "imports": imports})
+	json.NewEncoder(os.Stdout).Encode(map[string]any{"defs": rows, "calls": list(calls), "uses": list(uses), "dispatch": dispatch, "implements": implements, "imports": imports})
 }

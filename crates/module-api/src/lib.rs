@@ -447,7 +447,8 @@ pub trait Opened: Send + Sync { fn ask(&self, work: Work) -> Result<()>; }
 /// already about the text of files. Whoever puts the modules together knows how.
 pub type Opener = fn(OtherFiles, &toml_value::Config, Arc<dyn aperture_store_api::FactStore>) -> Result<Arc<dyn Opened>>;
 #[derive(Clone, Debug, Default)]
-pub struct Changes { pub files: Vec<aperture_store_api::FileChange>, pub symbols: Vec<SymbolChange> }
+pub struct Changes { pub files: Vec<aperture_store_api::FileChange>, pub symbols: Vec<SymbolChange>, /// What is as it was, in a file that moved.
+    pub along: Vec<SymbolChange> }
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct SymbolChange {
     /// added, removed, moved, renamed, signature or modified

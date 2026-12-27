@@ -68,7 +68,7 @@ pub fn add(ap: &Aperture, g: &CodeGraph, out: &mut Facts) {
     for l in git(root, &["log", "--no-merges", "--format=%H %P|%s"], "Zoe", 0).lines() {
         let (h, subject) = l.split_once('|').unwrap();
         let Some((h, _)) = h.split_once(' ').filter(|p| !p.1.is_empty()) else { continue };
-        let changes = ap.semantic_diff(&format!("{h}^"), Some(h)).unwrap();
+        let changes = ap.semantic_diff(&format!("{h}^"), Some(h), false).unwrap();
         for c in changes.iter().filter(|c| c.kind == "file") { out.insert(("diff".into(), format!("{subject}:{}:file", c.path).replace(' ', "_")), said(vec![c.change.clone()])); }
         for c in changes.into_iter().filter(|c| SymbolKind::parse(&c.kind).is_some_and(|k| k.is_callable())) {
             out.entry(("diff".into(), format!("{subject}:{}:{}", c.path, c.name.rsplit('.').next().unwrap_or("")).replace(' ', "_"))).or_insert(said(vec![])).answers.insert(c.change);

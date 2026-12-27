@@ -101,7 +101,7 @@ enum Cmd {
     /// Symbols added, removed, moved or edited since a revision, as a plain
     /// list; `review` says what the change means
     Diff { from: String, to: Option<String>, /// Only what was added, removed, moved, renamed, or changed its signature, or was only modified, as in `--only moved,renamed`
-        #[arg(long)] only: Option<String>, /// Only this kind, such as function, method or struct
+        #[arg(long)] only: Option<String>, /// Only this kind, such as function, method, struct or file. A file that moved is one row, unless this asks for what is in it
         #[arg(short, long)] kind: Option<String>, /// Only in this directory, file or glob, now or before
         #[arg(short, long)] path: Option<String> },
     /// What a reviewer should know about a change: risk, what it breaks and
