@@ -202,12 +202,11 @@ fn waiting<T>(work: impl FnOnce(&Progress) -> T) -> T {
         r
     })
 }
-fn run(cli: Cli) -> Result<u8, Error> {
+fn run(mut cli: Cli) -> Result<u8, Error> {
+    if let Cmd::Ask { query, .. } = &mut cli.cmd && query.join(" ") == "-" { *query = vec![std::io::read_to_string(std::io::stdin())?]; }
     let root = cli.root.clone().unwrap_or_else(|| aperture_lib::find_root(&std::env::current_dir().unwrap_or_default()));
     let root = root.canonicalize().map_err(|e| Error::invalid(format!("{}: {e}", root.display())))?;
-    let p = |t: &str| from_here(&root, t);
-    let mut check = false;
-    let (op, args) = match &cli.cmd {
+    match &cli.cmd {
         Cmd::Trust { revoke } => {
             aperture_service::trust(&root, !revoke)?;
             let c = aperture_lib::read_config(&root)?;
@@ -223,6 +222,34 @@ fn run(cli: Cli) -> Result<u8, Error> {
             aperture_mcp::run(&c, std::io::stdin().lock(), std::io::stdout())?;
             return Ok(0);
         }
+        Cmd::Ask { query, .. } if query.join(" ").trim().is_empty() => { print!("{}", aperture_lib::query_page()); return Ok(0); }
+        _ => {}
+    }
+    let (op, mut args) = asked(&cli, &root)?;
+    if !matches!(op, "analyze" | "read") && let Some(l) = cli.limit { args.insert("limit".into(), l.into()); }
+    if let Some(c) = &cli.cursor { args.insert("cursor".into(), c.clone().into()); }
+    let c = if cli.ephemeral { Client::ephemeral(&root, cli.trust)? } else { Client::new(&root, false, cli.trust)?.auto_index(cli.auto_index) };
+    let r: Reply = waiting(|w| c.call_with(&Request::new(op, args), w))?;
+    if matches!(cli.cmd, Cmd::Index { .. }) && !cli.ephemeral {
+        eprintln!("The code is indexed and can be asked about. Now its history; to stop this loses nothing, and `aperture index` goes on from there.");
+        waiting(|w| c.call_with(&Request::new("read_history", Map::new()), w))?;
+    }
+    for w in &r.warnings { eprintln!("warning: {w}"); }
+    let check = matches!(cli.cmd, Cmd::Review { check: true, .. } | Cmd::Analyze { check: true, .. });
+    let code = if check && serde_json::from_value::<Report>(r.data.clone()).is_ok_and(|r| fails(&r)) { 4 } else { 0 };
+    let text = shown(&cli, op, r, &c)?;
+    // A closed pipe (`| head`) is not an error.
+    match std::io::stdout().write_all(text.as_bytes()) { Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => Err(e.into()), _ => Ok(code) }
+}
+/// Warnings and errors count; notes are advice, wherever they stand.
+fn fails(r: &Report) -> bool { match &r.shape { Shape::Findings { items } => items.iter().any(|i| i.severity != Severity::Note), Shape::Sections { sections } => sections.iter().any(fails), _ => false } }
+/// The operation that a command stands for, and its arguments.
+fn asked(cli: &Cli, root: &std::path::Path) -> Result<(&'static str, Map<String, Value>), Error> {
+    let p = |t: &str| from_here(root, t);
+    // Parameters of an analysis: those that were given, and the limit.
+    let given = |v: Vec<(&str, Value)>| -> Value { v.into_iter().chain([("limit", json!(cli.limit))]).filter(|x| !x.1.is_null()).map(|(k, v)| (k.to_string(), v)).collect::<Map<_, _>>().into() };
+    let (op, args) = match &cli.cmd {
+        Cmd::Trust { .. } | Cmd::Serve | Cmd::Mcp => unreachable!("done without a request"),
         Cmd::Index { rebuild } => (if *rebuild { "rebuild" } else { "refresh" }, json!({})),
         Cmd::Status => ("status", json!({})),
         Cmd::Outline { path } => ("outline", json!({ "path": p(path) })),
@@ -233,20 +260,13 @@ fn run(cli: Cli) -> Result<u8, Error> {
         Cmd::Search { query, kind } => ("search", json!({ "query": query, "kinds": kind })),
         Cmd::Similar { snippet, language, target, threshold, path } => {
             let s = if snippet.as_deref() == Some("-") { Some(std::io::read_to_string(std::io::stdin())?) } else { snippet.clone() };
-            let mut m = Map::new();
-            for (k, v) in [("snippet", json!(s)), ("language", json!(language)), ("target", json!(target)), ("threshold", json!(threshold)), ("path", json!(path)), ("limit", json!(cli.limit))] { if !v.is_null() { m.insert(k.into(), v); } }
-            ("analyze", json!({ "analysis": "similar", "params": m }))
+            ("analyze", json!({ "analysis": "similar", "params": given(vec![("snippet", json!(s)), ("language", json!(language)), ("target", json!(target)), ("threshold", json!(threshold)), ("path", json!(path))]) }))
         }
         Cmd::Pattern { pattern, language, path, inside, not_inside, has, not_has } => {
-            let mut m = Map::new();
-            for (k, v) in [("pattern", json!(pattern)), ("language", json!(language)), ("path", json!(path)), ("inside", json!(inside)), ("not_inside", json!(not_inside)), ("has", json!(has)), ("not_has", json!(not_has)), ("limit", json!(cli.limit))] { if !v.is_null() { m.insert(k.into(), v); } }
-            ("analyze", json!({ "analysis": "pattern", "params": m }))
+            ("analyze", json!({ "analysis": "pattern", "params": given(vec![("pattern", json!(pattern)), ("language", json!(language)), ("path", json!(path)), ("inside", json!(inside)), ("not_inside", json!(not_inside)), ("has", json!(has)), ("not_has", json!(not_has))]) }))
         }
-        Cmd::Review { from, to, only, check: c } => {
-            check = *c;
-            let mut m = Map::new();
-            for (k, v) in [("from", json!(from)), ("to", json!(to)), ("only", json!(only)), ("limit", json!(cli.limit))] { if !v.is_null() { m.insert(k.into(), v); } }
-            ("analyze", json!({ "analysis": "review", "params": m }))
+        Cmd::Review { from, to, only, .. } => {
+            ("analyze", json!({ "analysis": "review", "params": given(vec![("from", json!(from)), ("to", json!(to)), ("only", json!(only))]) }))
         }
         Cmd::Map { focus, budget, path } => ("analyze", json!({ "analysis": "map", "params": { "focus": focus.iter().map(|f| p(f)).collect::<Vec<_>>().join(","), "budget": budget, "path": path.clone().unwrap_or_default() } })),
         Cmd::Goto { at } => ("goto", json!({ "at": p(at) })),
@@ -270,17 +290,13 @@ fn run(cli: Cli) -> Result<u8, Error> {
         Cmd::Analyze { analysis: None, .. } => ("analyses", json!({})),
         Cmd::Analyze { analysis, help: true, .. } => ("catalogue", json!({ "name": analysis })),
         Cmd::Analyze { analysis: Some(a), params, .. } if a.contains(' ') && params.is_empty() => ("catalogue", json!({ "name": a })),
-        Cmd::Analyze { analysis, params, check: c, .. } => {
-            check = *c;
+        Cmd::Analyze { analysis, params, .. } => {
             let (about, mut m) = subject(params, &p)?;
             if let Some(l) = cli.limit { m.insert("limit".into(), l.into()); }
             ("analyze", json!({ "analysis": analysis, "subject": about, "params": m }))
         }
         Cmd::Ask { query, explain } => {
-            let mut q = query.join(" ");
-            if q == "-" { q = std::io::read_to_string(std::io::stdin())?; }
-            if q.trim().is_empty() { print!("{}", aperture_lib::query_page()); return Ok(0); }
-            let mut m = json!({ "query": q, "explain": explain }).as_object().unwrap().clone();
+            let mut m = json!({ "query": query.join(" "), "explain": explain }).as_object().unwrap().clone();
             if let Some(l) = cli.limit { m.insert("limit".into(), l.into()); }
             ("analyze", json!({ "analysis": "ask", "params": m }))
         }
@@ -290,20 +306,12 @@ fn run(cli: Cli) -> Result<u8, Error> {
         Cmd::Lang { language: Some(l), command: Some(c), params } => { let (about, m) = subject(params, &p)?; ("extension", json!({ "language": l, "command": c, "subject": about, "params": m })) }
         Cmd::Lang { .. } => ("extensions", json!({})),
     };
-    let mut args = args.as_object().unwrap().clone();
-    if !matches!(op, "analyze" | "read") && let Some(l) = cli.limit { args.insert("limit".into(), l.into()); }
-    if let Some(c) = &cli.cursor { args.insert("cursor".into(), c.clone().into()); }
-    let c = if cli.ephemeral { Client::ephemeral(&root, cli.trust)? } else { Client::new(&root, false, cli.trust)?.auto_index(cli.auto_index) };
-    let r: Reply = waiting(|w| c.call_with(&Request::new(op, args), w))?;
-    if matches!(cli.cmd, Cmd::Index { .. }) && !cli.ephemeral {
-        eprintln!("The code is indexed and can be asked about. Now its history; to stop this loses nothing, and `aperture index` goes on from there.");
-        waiting(|w| c.call_with(&Request::new("read_history", Map::new()), w))?;
-    }
-    for w in &r.warnings { eprintln!("warning: {w}"); }
-    // Warnings and errors count; notes are advice, wherever they stand.
-    fn fails(r: &Report) -> bool { match &r.shape { Shape::Findings { items } => items.iter().any(|i| i.severity != Severity::Note), Shape::Sections { sections } => sections.iter().any(fails), _ => false } }
-    let code = if check && serde_json::from_value::<Report>(r.data.clone()).is_ok_and(|r| fails(&r)) { 4 } else { 0 };
-    let text = match cli.format.as_deref().unwrap_or(if matches!(cli.cmd, Cmd::Ask { .. }) { "compact" } else { "json" }) {
+    let Value::Object(args) = args else { unreachable!("arguments are an object") };
+    Ok((op, args))
+}
+/// The answer in the format that was asked for.
+fn shown(cli: &Cli, op: &str, r: Reply, c: &Client) -> Result<String, Error> {
+    Ok(match cli.format.as_deref().unwrap_or(if matches!(cli.cmd, Cmd::Ask { .. }) { "compact" } else { "json" }) {
         _ if op == "catalogue" => {
             let t = r.data.as_str().unwrap_or("").to_string();
             if matches!(cli.cmd, Cmd::Analyze { analysis: None, .. }) { t + "Run one with `aperture analyze NAME [SUBJECT] [name=value …]`; `aperture analyze NAME --help` says what it takes.\n" } else { t }
@@ -316,9 +324,7 @@ fn run(cli: Cli) -> Result<u8, Error> {
             if r.truncated { rep.omitted = (r.total.unwrap_or(0) as u64).saturating_sub(cli.limit.unwrap_or(100)).max(1); }
             c.call(&Request::new("render", json!({ "report": rep, "format": f }).as_object().unwrap().clone()))?.data.as_str().unwrap_or("").to_string()
         }
-    };
-    // A closed pipe (`| head`) is not an error.
-    match std::io::stdout().write_all(text.as_bytes()) { Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => Err(e.into()), _ => Ok(code) }
+    })
 }
 /// What to do for whoever types only the name: questions, not 36 commands.
 const START: &str = "\

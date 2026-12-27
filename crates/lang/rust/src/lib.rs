@@ -128,74 +128,81 @@ fn type_name<'t>(n: Node<'t>) -> Option<Node<'t>> {
     }
 }
 
+/// Whether a name, or a path that ends in it, is what a call calls.
+fn is_called<'t>(at: Path<'_, 't>, n: Node<'t>) -> bool {
+    let n = at.parent(n).filter(|g| g.kind() == "generic_function").unwrap_or(n);
+    at.parent(n).is_some_and(|g| g.kind() == "call_expression" && g.child_by_field_name("function").is_some_and(|f| f.id() == n.id()))
+}
+fn call_or_read(call: bool) -> RefKind { if call { RefKind::Call } else { RefKind::Read } }
+/// Bounds and the trait of an impl are more than a use of a type.
+fn type_role<'t>(at: Path<'_, 't>, n: Node<'t>) -> RefKind {
+    let mut c = n;
+    while let Some(y) = at.parent(c) {
+        match y.kind() {
+            "scoped_type_identifier" | "generic_type" => c = y,
+            "impl_item" if y.child_by_field_name("trait").is_some_and(|t| t.id() == c.id()) => return RefKind::Implements,
+            "trait_bounds" if at.parent(y).is_some_and(|g| g.kind() == "trait_item") => return RefKind::Extends,
+            _ => break,
+        }
+    }
+    RefKind::Type
+}
+/// What stands before the last `::`.
+fn path_before(n: Node, src: &str) -> Option<String> {
+    let q = squash(kit::text(n.child_by_field_name("path")?, src)).replace("r#", "");
+    // `<Cup as Show>::show`: what the trait has.
+    let q = q.strip_prefix('<').map_or(q.as_str(), |r| { let r = r.trim_end_matches('>'); r.split_once(" as ").map_or(r, |x| x.1) });
+    Some(q.split('<').next().unwrap_or("").trim_end_matches(':').to_string()).filter(|q| !q.is_empty())
+}
+/// A field of what is written out or taken apart here.
+fn field_of<'t>(at: Path<'_, 't>, f: Node<'t>, src: &str) -> Option<Ref> {
+    let mut around = at.parent(f)?;
+    if around.kind() == "field_initializer_list" { around = at.parent(around)?; }
+    let of = around.child_by_field_name("name").or_else(|| around.child_by_field_name("type"))?;
+    Some(Ref { kind: RefKind::Read, qualifier: Some(format!(": {}", kit::text(of, src).replace("::<", "<"))) })
+}
+/// Inside macro arguments the grammar sees only tokens.
+fn in_tokens(n: Node, src: &str) -> Option<Ref> {
+    let (prev, next) = (n.prev_sibling(), n.next_sibling());
+    let kind = call_or_read(next.is_some_and(|s| s.kind() == "token_tree" && kit::text(s, src).starts_with('(')));
+    let after = next.map_or("", |s| kit::text(s, src));
+    match prev.map(|s| kit::text(s, src)) {
+        Some(".") => (after != "::").then(|| Ref { kind, qualifier: Some(before_dot(n, src)) }),
+        Some("::") => Some(Ref { kind, qualifier: prev.and_then(|s| s.prev_sibling()).map(|s| kit::text(s, src).to_string()) }),
+        _ if after == "!" => Some(Ref { kind: RefKind::Call, qualifier: Some(MACROS.into()) }),
+        _ => Some(Ref { kind, qualifier: None }),
+    }
+}
+fn identifier<'t>(at: Path<'_, 't>, n: Node<'t>, p: Node<'t>, src: &str) -> Option<Ref> {
+    match p.kind() {
+        "scoped_identifier" if p.child_by_field_name("name").is_some_and(|x| x.id() == n.id()) => Some(Ref { kind: call_or_read(is_called(at, p)), qualifier: path_before(p, src) }),
+        "scoped_identifier" => Some(Ref { kind: RefKind::Read, qualifier: None }),
+        "macro_invocation" => Some(Ref { kind: RefKind::Call, qualifier: Some(MACROS.into()) }),
+        "attribute" | "meta_item" | "lifetime" | "label" => None,
+        "token_tree" => in_tokens(n, src),
+        _ => (!binds(at, n, src)).then(|| Ref { kind: call_or_read(is_called(at, n)), qualifier: None }),
+    }
+}
+
 impl RustRules {
     fn named<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref> {
         let p = at.parent(n)?;
-        let callee = |x: Node| {
-            let mut x = x;
-            if let Some(g) = at.parent(x).filter(|g| g.kind() == "generic_function") { x = g; }
-            at.parent(x).is_some_and(|g| g.kind() == "call_expression" && g.child_by_field_name("function").is_some_and(|f| f.id() == x.id()))
-        };
-        // Bounds and the trait of an impl.
-        let role = |x: Node| {
-            let mut c = x;
-            while let Some(y) = at.parent(c) {
-                match y.kind() {
-                    "scoped_type_identifier" | "generic_type" => c = y,
-                    "impl_item" if y.child_by_field_name("trait").is_some_and(|t| t.id() == c.id()) => return RefKind::Implements,
-                    "trait_bounds" if at.parent(y).is_some_and(|g| g.kind() == "trait_item") => return RefKind::Extends,
-                    _ => break,
-                }
-            }
-            RefKind::Type
-        };
-        let path = |x: Node| x.child_by_field_name("path").map(|q| {
-            let q = squash(kit::text(q, src)).replace("r#", "");
-            // `<Cup as Show>::show`: what the trait has.
-            let q = q.strip_prefix('<').map_or(q.as_str(), |r| { let r = r.trim_end_matches('>'); r.split_once(" as ").map_or(r, |x| x.1) });
-            q.split('<').next().unwrap_or("").trim_end_matches(':').to_string()
-        }).filter(|q| !q.is_empty());
-        // A field of what is written out or taken apart here.
-        let field = |f: Node<'t>| {
-            let mut around = at.parent(f)?;
-            if around.kind() == "field_initializer_list" { around = at.parent(around)?; }
-            let of = around.child_by_field_name("name").or_else(|| around.child_by_field_name("type"))?;
-            Some(Ref { kind: RefKind::Read, qualifier: Some(format!(": {}", kit::text(of, src).replace("::<", "<"))) })
-        };
         match n.kind() {
-            "shorthand_field_identifier" => field(p),
-            "field_identifier" if matches!(p.kind(), "field_initializer" | "field_pattern") => field(p),
-            "field_identifier" => {
-                if p.kind() != "field_expression" { return None; }
-                let v = kit::text(p.child_by_field_name("value")?, src);
-                let q = if v.len() <= 80 && !v.starts_with(|c: char| c.is_ascii_digit()) && v.chars().all(|c| c.is_alphanumeric() || "_.".contains(c)) { v.to_string() } else { "?".into() };
-                Some(Ref { kind: if callee(p) { RefKind::Call } else { RefKind::Read }, qualifier: Some(q) })
-            }
+            "shorthand_field_identifier" => field_of(at, p, src),
+            "field_identifier" => match p.kind() {
+                "field_initializer" | "field_pattern" => field_of(at, p, src),
+                "field_expression" => {
+                    let v = kit::text(p.child_by_field_name("value")?, src);
+                    let q = if v.len() <= 80 && !v.starts_with(|c: char| c.is_ascii_digit()) && v.chars().all(|c| c.is_alphanumeric() || "_.".contains(c)) { v.to_string() } else { "?".into() };
+                    Some(Ref { kind: call_or_read(is_called(at, p)), qualifier: Some(q) })
+                }
+                _ => None,
+            },
             "type_identifier" => {
                 let scoped = p.kind() == "scoped_type_identifier" && p.child_by_field_name("name").is_some_and(|x| x.id() == n.id());
-                Some(Ref { kind: role(n), qualifier: if scoped { path(p) } else { None } })
+                Some(Ref { kind: type_role(at, n), qualifier: if scoped { path_before(p, src) } else { None } })
             }
-            "identifier" => match p.kind() {
-                "scoped_identifier" => {
-                    if p.child_by_field_name("name").is_some_and(|x| x.id() == n.id()) {
-                        Some(Ref { kind: if callee(p) { RefKind::Call } else { RefKind::Read }, qualifier: path(p) })
-                    } else { Some(Ref { kind: RefKind::Read, qualifier: None }) }
-                }
-                "macro_invocation" => Some(Ref { kind: RefKind::Call, qualifier: Some(MACROS.into()) }),
-                "attribute" | "meta_item" | "lifetime" | "label" => None,
-                // Inside macro arguments the grammar sees only tokens.
-                "token_tree" => {
-                    let next = n.next_sibling().map(|s| s.kind() == "token_tree" && kit::text(s, src).starts_with('('));
-                    let prev = n.prev_sibling().map(|s| kit::text(s, src));
-                    let after = n.next_sibling().map_or("", |s| kit::text(s, src));
-                    if prev == Some(".") { return (after != "::").then(|| Ref { kind: if next == Some(true) { RefKind::Call } else { RefKind::Read }, qualifier: Some(before_dot(n, src)) }); }
-                    if prev != Some("::") && after == "!" { return Some(Ref { kind: RefKind::Call, qualifier: Some(MACROS.into()) }); }
-                    let mut q = None;
-                    if prev == Some("::") { q = n.prev_sibling().and_then(|s| s.prev_sibling()).map(|s| kit::text(s, src).to_string()); }
-                    Some(Ref { kind: if next == Some(true) { RefKind::Call } else { RefKind::Read }, qualifier: q })
-                }
-                _ => (!binds(at, n, src)).then(|| Ref { kind: if callee(n) { RefKind::Call } else { RefKind::Read }, qualifier: None }),
-            },
+            "identifier" => identifier(at, n, p, src),
             _ => None,
         }
     }

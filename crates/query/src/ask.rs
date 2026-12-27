@@ -120,58 +120,18 @@ impl Ask {
     fn answered(&self, cx: &AnalysisContext, src: &str, limit: usize, commits: usize, places: bool) -> Result<Table> {
         let now = now();
         let (limit, guesses) = if limit == 0 { (100, Some(cx.config.limits.size(&GUESSED))) } else { (limit, None) };
-        let w = Words { limits: cx.config.limits.clone(), ..words(&self.suppliers) };
-        let w = Arc::new(w);
-        let q = match understood(src, &w, now) {
-            Ok(q) => q,
-            Err((t, v)) => {
-                // What is given back should run, so the project has to know the names in it.
-                let (t2, v2, w2) = (t.clone(), v.clone(), w.clone());
-                let e = self.at(cx, None, None, commits, now, move |there| Ok(refused(&t2, &v2, &w2, now, &|q| named(q, there).unwrap_or_default()))).unwrap_or_else(|_| refused(&t, &v, &w, now, &|_| vec![]));
-                return Err(made_up(cx, src, &w, e));
-            }
-        };
+        let w = Arc::new(Words { limits: cx.config.limits.clone(), ..words(&self.suppliers) });
+        let q = understood(src, &w, now).map_err(|(t, v)| {
+            // What is given back should run, so the project has to know the names in it.
+            let (t2, v2, w2) = (t.clone(), v.clone(), w.clone());
+            let e = self.at(cx, None, None, commits, now, move |there| Ok(refused(&t2, &v2, &w2, now, &|q| named(q, there).unwrap_or_default()))).unwrap_or_else(|_| refused(&t, &v, &w, now, &|_| vec![]));
+            made_up(cx, src, &w, e)
+        })?;
         if q.at.is_some() && q.gone.is_some() { return Err(Error::invalid("`gone since` compares with the project as it is now, so it cannot stand with `at`")); }
-        let known = { let (q, src, w) = (q.clone(), src.to_string(), w.clone()); move |there: &dyn World| -> Result<()> {
-            let bad = named(&q, there)?;
-            if bad.is_empty() { Ok(()) } else { Err(refused(&src, &bad, &w, now, &|q| named(q, there).unwrap_or_default())) }
-        } };
-        let (a, b) = (q.clone(), q.clone());
-        let since = q.new.clone().or(q.gone.clone());
-        if let Some(rev) = &q.gone {
-            let then = self.at(cx, None, None, commits, now, move |w| keys(&a, w))?;
-            return self.at(cx, Some(rev), Some(Arc::new(Renames::since(cx, &version(&Setting::new(cx, commits, now, true)?, rev, false)?)?)), commits, now, move |w| { known(w)?; answer(&b, w, Some(&then), None, limit, guesses, places) }).map(|t| Table { since, ..t });
-        }
-        let then = match &q.new { Some(rev) => Some(self.at(cx, Some(rev), if q.at.is_none() { Some(Arc::new(Renames::since(cx, &version(&Setting::new(cx, commits, now, true)?, rev, false)?)?)) } else { None }, commits, now, move |w| keys(&a, w))?), None => None };
-        let mut t = self.at(cx, q.at.as_deref(), None, commits, now, move |w| { known(w)?; answer(&b, w, then.as_ref(), None, limit, guesses, places) }).map(|t| Table { since, ..t })?;
-        // Guesses that need more than a name to be wrong are no noise.
-        if t.guesses > 0 && q.new.is_none() {
-            let (a, b) = (q.clone(), q.clone());
-            let near = self.at_with(cx, q.at.as_deref(), None, commits, now, false, move |w| keys(&a, w))?;
-            t = Table { since: t.since, ..self.at(cx, q.at.as_deref(), None, commits, now, move |w| answer(&b, w, None, Some(&near), limit, guesses, places))? };
-        }
-        // A chain of calls that only names hold together is most likely none.
-        // One wrong step takes all with it that lies behind, so a limit of
-        // one's own does not bring them back for `calls+`.
-        let steps = q.steps && q.way.is_none();
-        if q.new.is_none() && (steps && (t.more + t.guesses > 0 || t.sure.iter().any(|s| *s != Sure::Yes)) || guesses.is_some() && q.limit.is_none() && q.way.as_ref().is_some_and(|y| y.guess.is_none()) && t.sure.iter().any(|s| *s != Sure::Yes)) {
-            let (a, b) = (q.clone(), q.clone());
-            let all = self.at(cx, q.at.as_deref(), None, commits, now, move |w| keys(&a, w))?;
-            let known = self.at_with(cx, q.at.as_deref(), None, commits, now, false, move |w| answer(&b, w, None, None, limit, None, true))?;
-            // Without the names, `not … calls …` may seem more certain than it is.
-            let sure = if known.found.is_empty() { known.sure } else { known.found.iter().zip(&known.sure).map(|(f, s)| if *s == Sure::Yes && all.get(&f.things.iter().map(|t| t.1.key.clone()).collect::<Vec<_>>()) != Some(&true) { Sure::Possibly } else { *s }).collect() };
-            let left = if q.group.is_empty() { all.len().saturating_sub(known.rows.len() + known.more) } else { 0 };
-            t = Table { since: t.since, sure, found: if places { known.found } else { vec![] }, ..known };
-            if left > 0 && steps {
-                t.notes.push(format!("{left} more would fit if calls that could not be linked meant any function of the same name. Over several steps that is mostly wrong, so they are left out; `calls` without `+` shows such calls, marked `possibly`."));
-                return Ok(t);
-            }
-            if left > 0 {
-                t.notes.push(format!("{} would be reached if calls that could not be linked meant any function of the same name. With `limit 1000` in the query those are shown too.", if t.rows.is_empty() { format!("No known calls lead there. {left}") } else { format!("These paths follow known calls. {left} more") }));
-                return Ok(t);
-            }
-        }
-        if t.rows.is_empty() && !places && q.new.is_none() && let Some(why) = self.why_nothing(cx, src, &w, now, commits) { t.notes.insert(0, why); }
+        let a = Asked { ask: self, cx, q, src, words: w, now, commits, limit, guesses, places };
+        if a.q.gone.is_some() { return a.gone(); }
+        let (mut t, told) = a.without_leaps(a.first()?)?;
+        if t.rows.is_empty() && !places && a.q.new.is_none() && !told && let Some(why) = self.why_nothing(cx, src, &a.words, now, commits) { t.notes.insert(0, why); }
         Ok(t)
     }
     /// Which condition of a query that finds nothing is the one that does it:
@@ -207,6 +167,65 @@ impl Ask {
         // Of two conditions, the one that is left is the other by itself.
         let alone: Vec<String> = known.iter().filter(|k| k.2 == 0 && (!k.1 || parts.len() == 2)).map(|k| format!("- {}", said(if k.1 { 1 - k.0 } else { k.0 }))).collect();
         (!alone.is_empty()).then(|| format!("Nothing at all fits:\n{}", alone.join("\n")))
+    }
+}
+/// A query that can be read, with what is needed to answer it.
+struct Asked<'a, 'c> { ask: &'a Ask, cx: &'a AnalysisContext<'c>, q: Checked, src: &'a str, words: Arc<Words>, now: i64, commits: usize, limit: usize, guesses: Option<usize>, places: bool }
+impl Asked<'_, '_> {
+    /// Without `by_name`, calls that could not be linked lead nowhere.
+    fn run<T: Send + 'static>(&self, rev: Option<&str>, renamed: Option<Arc<Renames>>, by_name: bool, f: impl FnOnce(&Checked, &dyn World) -> Result<T> + Send + 'static) -> Result<T> {
+        let q = self.q.clone();
+        self.ask.at_with(self.cx, rev, renamed, self.commits, self.now, by_name, move |w| f(&q, w))
+    }
+    fn renames(&self, rev: &str) -> Result<Option<Arc<Renames>>> { Ok(Some(Arc::new(Renames::since(self.cx, &version(&Setting::new(self.cx, self.commits, self.now, true)?, rev, false)?)?))) }
+    /// Refuses names that the project does not have.
+    fn known(&self) -> impl FnOnce(&Checked, &dyn World) -> Result<()> + Send + 'static {
+        let (src, w, now) = (self.src.to_string(), self.words.clone(), self.now);
+        move |q, there| {
+            let bad = named(q, there)?;
+            if bad.is_empty() { Ok(()) } else { Err(refused(&src, &bad, &w, now, &|q| named(q, there).unwrap_or_default())) }
+        }
+    }
+    /// What `gone since` a revision was there, and is no longer.
+    fn gone(&self) -> Result<Table> {
+        let (rev, known, limit, guesses, places) = (self.q.gone.as_deref(), self.known(), self.limit, self.guesses, self.places);
+        let now = self.run(None, None, true, keys)?;
+        let t = self.run(rev, self.renames(rev.unwrap_or_default())?, true, move |q, w| { known(q, w)?; answer(q, w, Some(&now), None, limit, guesses, places) })?;
+        Ok(Table { since: self.q.gone.clone(), ..t })
+    }
+    fn first(&self) -> Result<Table> {
+        let (at, known, limit, guesses, places) = (self.q.at.as_deref(), self.known(), self.limit, self.guesses, self.places);
+        let then = match &self.q.new { Some(rev) => Some(self.run(Some(rev), if at.is_none() { self.renames(rev)? } else { None }, true, keys)?), None => None };
+        let t = self.run(at, None, true, move |q, w| { known(q, w)?; answer(q, w, then.as_ref(), None, limit, guesses, places) })?;
+        let since = self.q.new.clone();
+        // Guesses that need more than a name to be wrong are no noise.
+        if t.guesses == 0 || since.is_some() { return Ok(Table { since, ..t }); }
+        let near = self.run(at, None, false, keys)?;
+        self.run(at, None, true, move |q, w| answer(q, w, None, Some(&near), limit, guesses, places))
+    }
+    /// A chain of calls that only names hold together is most likely none.
+    /// One wrong step takes all with it that lies behind, so a limit of
+    /// one's own does not bring them back for `calls+`. Tells also whether
+    /// the answer now says that something was left out.
+    fn without_leaps(&self, t: Table) -> Result<(Table, bool)> {
+        let q = &self.q;
+        let unsure = t.sure.iter().any(|s| *s != Sure::Yes);
+        let steps = q.steps && q.way.is_none();
+        let path = self.guesses.is_some() && q.limit.is_none() && q.way.as_ref().is_some_and(|y| y.guess.is_none());
+        if q.new.is_some() || !(steps && (t.more + t.guesses > 0 || unsure) || path && unsure) { return Ok((t, false)); }
+        let (at, limit) = (q.at.as_deref(), self.limit);
+        let all = self.run(at, None, true, keys)?;
+        let known = self.run(at, None, false, move |q, w| answer(q, w, None, None, limit, None, true))?;
+        // Without the names, `not … calls …` may seem more certain than it is.
+        let sure = if known.found.is_empty() { known.sure } else { known.found.iter().zip(&known.sure).map(|(f, s)| if *s == Sure::Yes && all.get(&f.things.iter().map(|t| t.1.key.clone()).collect::<Vec<_>>()) != Some(&true) { Sure::Possibly } else { *s }).collect() };
+        let left = if q.group.is_empty() { all.len().saturating_sub(known.rows.len() + known.more) } else { 0 };
+        let mut t = Table { since: t.since, sure, found: if self.places { known.found } else { vec![] }, ..known };
+        if left > 0 && steps {
+            t.notes.push(format!("{left} more would fit if calls that could not be linked meant any function of the same name. Over several steps that is mostly wrong, so they are left out; `calls` without `+` shows such calls, marked `possibly`."));
+        } else if left > 0 {
+            t.notes.push(format!("{} would be reached if calls that could not be linked meant any function of the same name. With `limit 1000` in the query those are shown too.", if t.rows.is_empty() { format!("No known calls lead there. {left}") } else { format!("These paths follow known calls. {left} more") }));
+        }
+        Ok((t, left > 0))
     }
 }
 /// Pairs of which each is there both ways round: seldom what was asked for.
