@@ -5,6 +5,7 @@
 //! interface. The result over-approximates, so whoever shows such a link
 //! calls it possible, not certain.
 
+use crate::signatures::{arity, gives_same, types_of};
 use crate::*;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
@@ -52,92 +53,77 @@ fn role(g: &CodeGraph, m: usize) -> Role {
         None => Role::Unknown,
     }
 }
-/// What a function of Go takes and gives back, each as the last name of its
-/// type, for in Go a method only fits if all are the same. None if it cannot
-/// be read from the signature.
-/// What follows the name that a signature declares. A receiver before it can
-/// have the same: `func (w word) word()`.
-fn after<'a>(signature: &'a str, name: &str) -> Option<&'a str> {
-    let part = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
-    let whole = || signature.match_indices(name).map(|(i, _)| (&signature[..i], &signature[i + name.len()..])).filter(|(a, b)| !a.ends_with(part) && !b.starts_with(part)).map(|x| x.1);
-    whole().find(|r| r.trim_start().starts_with(['(', '[', '<'])).or_else(|| whole().next()).or_else(|| Some(&signature[signature.find(name)? + name.len()..]))
-}
-fn types_of(signature: &str, name: &str) -> Option<(Vec<String>, Vec<String>)> {
-    if signature.contains(['…', '`', '/']) { return None; }
-    let list = after(signature, name)?.trim_start();
-    let list = list.strip_prefix('(')?;
-    let mut open = 1;
-    let end = list.char_indices().find(|(_, c)| { match c { '(' => open += 1, ')' => open -= 1, _ => {} } open == 0 })?.0;
-    let gives = list[end + 1..].trim().trim_end_matches('{').trim();
-    let gives = gives.strip_prefix('(').and_then(|r| r.strip_suffix(')')).unwrap_or(gives);
-    let read = |s: &str| -> Option<Vec<String>> {
-        let (mut parts, mut open, mut from) = (vec![], 0i32, 0);
-        for (i, c) in s.char_indices() { match c { '(' | '[' | '{' => open += 1, ')' | ']' | '}' => open -= 1, ',' if open == 0 => { parts.push(s[from..i].trim()); from = i + 1; } _ => {} } }
-        parts.push(s[from..].trim());
-        parts.retain(|p| !p.is_empty());
-        // `a, b string`: a name stands before its type, or before the next.
-        fn named(p: &str) -> Option<&str> { p.split_once(char::is_whitespace).filter(|(n, _)| *n != "chan" && n.chars().all(|c| c.is_alphanumeric() || c == '_')).map(|x| x.1.trim()) }
-        let mut out: Vec<String> = vec![];
-        let any = parts.iter().any(|p| named(p).is_some());
-        let mut next = "";
-        for p in parts.iter().rev() {
-            if any { if let Some(t) = named(p) { next = t; } } else { next = p; }
-            // The names in the type of a function count for nothing, but differ.
-            if next.contains("func(") || next.contains("struct{") || next.contains("interface{") && next != "interface{}" { return None; }
-            let (mut t, mut word) = (String::new(), String::new());
-            for c in next.chars().chain([' ']) {
-                if c.is_alphanumeric() || c == '_' { word.push(c); continue; }
-                if c != '.' || word.is_empty() { t += match word.as_str() { "byte" => "uint8", "rune" => "int32", w => w }; if !c.is_whitespace() { t.push(c); } }
-                word.clear();
-            }
-            out.push(t.replace("interface{}", "any"));
-        }
-        out.reverse();
-        Some(out)
-    };
-    Some((read(&list[..end])?, read(gives)?))
-}
-/// Whether two functions of Go may give back the same: not if it is a
-/// different number of things, or `string` in one and `int` in the other.
-fn gives_same(a: &str, m: &str, b: &str, n: &str) -> bool {
-    const BASIC: &[&str] = &["bool", "error", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "float32", "float64", "complex64", "complex128"];
-    let all = |s: &str, name: &str| -> Option<Vec<String>> {
-        let list = after(s, name)?;
-        let list = &list[list.find('(')?..];
-        let mut open = 0;
-        let end = list.char_indices().find(|(_, c)| { match c { '(' => open += 1, ')' => open -= 1, _ => {} } open == 0 })?.0;
-        let r = list[end + 1..].trim().trim_end_matches('{').trim();
-        if r.contains(['…', '`', '/']) { return None; }
-        let r = r.strip_prefix('(').and_then(|r| r.strip_suffix(')')).unwrap_or(r);
-        if r.contains(['(', '[', '{']) { return None; }
-        Some(r.split(',').map(str::trim).filter(|p| !p.is_empty()).map(|p| match p.rsplit(' ').next().unwrap_or(p) { "byte" => "uint8", "rune" => "int32", t => t }.to_string()).collect())
-    };
-    let (Some(x), Some(y)) = (all(a, m), all(b, n)) else { return true };
-    let basic = |t: &String| BASIC.contains(&t.as_str());
-    x.len() == y.len() && x.iter().zip(&y).all(|(x, y)| x == y || !basic(x) || !basic(y))
-}
-/// How many parameters a signature lists after the name, if it has a list.
-fn arity(signature: &str, name: &str) -> Option<usize> {
-    let rest = after(signature, name)?;
-    let list = &rest[rest.find('(')?..];
-    let (mut deep, mut commas, mut any, mut before) = (0i32, 0, false, ' ');
-    for c in list.chars() {
-        match c {
-            '(' | '[' | '{' | '<' => deep += 1,
-            '>' if matches!(before, '=' | '-') => {}
-            ')' | ']' | '}' | '>' => { deep -= 1; if deep == 0 { return Some(if any { commas + 1 - (before == ',') as usize } else { 0 }); } }
-            ',' if deep == 1 => commas += 1,
-            c if deep >= 1 && !c.is_whitespace() => any = true,
-            _ => {}
-        }
-        if !c.is_whitespace() { before = c; }
-    }
-    None
+fn is_go(g: &CodeGraph, i: usize) -> bool { g.at(i).lang() == "go" }
+fn folder(g: &CodeGraph, i: usize) -> &str { g.at(i).path().rsplit_once('/').map_or("", |p| p.0) }
+fn holder_of(g: &CodeGraph, i: usize) -> Option<usize> { g.inc(i).find(|(e, _)| e.kind == EdgeKind::Contains).map(|x| x.1) }
+fn members(g: &CodeGraph, i: usize) -> impl Iterator<Item = usize> + '_ {
+    g.out(i).filter(|(e, _)| e.kind == EdgeKind::Contains).map(|x| x.1)
+        .filter(|m| { let k = kind(g, *m); k.is_callable() && k != SymbolKind::Constructor || matches!(k, SymbolKind::Property | SymbolKind::Field) })
 }
 
-struct Types<'g> { g: &'g CodeGraph, /// Members by type, those in other files too.
-    own: FxHashMap<usize, Vec<usize>>, ups: FxHashMap<usize, Vec<usize>> }
-impl Types<'_> {
+/// What the code says of types and what is in them.
+struct Hierarchy<'g> {
+    g: &'g CodeGraph,
+    symbols: Vec<(usize, SymbolKind)>,
+    types: Vec<usize>,
+    /// Members by type, those in other files too.
+    own: FxHashMap<usize, Vec<usize>>,
+    ups: FxHashMap<usize, Vec<usize>>,
+    /// Each type with those right under it, and the methods that count, if
+    /// not all do.
+    under: FxHashMap<usize, Vec<(usize, Option<Vec<usize>>)>>,
+    /// Functions in the value of a definition, and that definition.
+    held: Vec<(u32, u32)>,
+    /// Names are compared very often and seldom the same: a number tells most
+    /// of them apart. 0 says that it is not known.
+    keys: Vec<u32>,
+}
+impl<'g> Hierarchy<'g> {
+    fn declared(g: &'g CodeGraph) -> Self {
+        // One look at every symbol, on all cores; what follows goes in order.
+        let symbols: Vec<(usize, SymbolKind)> = g.par_nodes().filter(|(_, n)| n.kind == NodeKind::Symbol).filter_map(|(i, n)| SymbolKind::parse(n.sub()).filter(|k| k.is_type() || matches!(k, SymbolKind::Impl | SymbolKind::Method | SymbolKind::Property)).map(|k| (i, k))).collect();
+        let types: Vec<usize> = symbols.iter().filter(|x| x.1.is_type()).map(|x| x.0).collect();
+        let own = types.iter().map(|t| (*t, members(g, *t).collect())).collect();
+        let mut h = Hierarchy { g, symbols, types, own, ups: Default::default(), under: Default::default(), held: vec![], keys: vec![0; g.len()] };
+        h.add_methods();
+        h.add_subtypes();
+        for m in h.own.values().flatten() { let mut s = FxHasher::default(); g.at(*m).name().hash(&mut s); h.keys[*m] = (s.finish() >> 32) as u32 | 1; }
+        h
+    }
+    /// Methods that stand outside of their type or in no type at all.
+    fn add_methods(&mut self) {
+        let g = self.g;
+        // Of several with one name the first by place: rows have no fixed order.
+        let place = |i: usize| { let n = g.at(i); (n.path(), n.start) };
+        let mut by_name: FxHashMap<(&str, &str), usize> = FxHashMap::default();
+        for t in &self.types { by_name.entry((folder(g, *t), g.at(*t).name())).and_modify(|k| if place(*t) < place(*k) { *k = *t }).or_insert(*t); }
+        let methods: Vec<(usize, Option<usize>, Option<usize>)> = self.symbols.par_iter().filter(|x| x.1 == SymbolKind::Method).map(|(m, _)| {
+            // A method can be in another file than its type.
+            let of = g.at(*m).qname().rsplit_once('.').and_then(|(of, _)| by_name.get(&(folder(g, *m), of)).copied());
+            let owner = holder_of(g, *m).filter(|o| g.at(*o).kind == NodeKind::Symbol);
+            (*m, of, owner.filter(|o| !kind(g, *o).is_type() && kind(g, *o) != SymbolKind::Impl && !by_name.contains_key(&(folder(g, *m), g.at(*o).qname()))))
+        }).collect();
+        for (m, of, owner) in methods {
+            if let Some(v) = of.and_then(|x| self.own.get_mut(&x)) && !v.contains(&m) { v.push(m); }
+            if let Some(o) = owner { self.held.push((m as u32, o as u32)); }
+        }
+    }
+    fn add_subtypes(&mut self) {
+        let g = self.g;
+        // Implementation blocks by file, to find the one a link stands in.
+        let mut blocks: FxHashMap<&str, Vec<(u32, u32, usize)>> = FxHashMap::default();
+        for (m, _) in self.symbols.iter().filter(|x| x.1 == SymbolKind::Impl) { let n = g.at(*m); blocks.entry(n.path()).or_default().push((n.start, n.end, *m)); }
+        for u in &self.types {
+            for (e, k) in g.inc(*u).filter(|(e, k)| k != u && matches!(e.kind, EdgeKind::Extends | EdgeKind::Implements)) {
+                self.ups.entry(k).or_default().push(*u);
+                // Embedding a struct shares its methods but replaces none.
+                if is_go(g, k) && !contract(kind(g, *u)) { continue; }
+                // In `impl Trait for Type` they are in the block.
+                let block = blocks.get(e.path()).and_then(|v| v.iter().find(|b| b.0 <= e.start && e.end <= b.1)).map(|b| members(g, b.2).collect());
+                self.under.entry(*u).or_default().push((k, block));
+            }
+        }
+    }
     /// Its members and those it inherits, without what it replaces.
     fn all(&self, t: usize) -> Vec<usize> {
         let (mut out, mut names, mut seen, mut at) = (vec![], FxHashSet::default(), FxHashSet::from_iter([t]), vec![t]);
@@ -151,6 +137,157 @@ impl Types<'_> {
         }
         out
     }
+    /// It and all above it.
+    fn supertypes(&self, i: usize) -> Vec<usize> {
+        let (mut v, mut n) = (vec![i], 0);
+        while n < v.len() { for u in self.ups.get(&v[n]).into_iter().flatten() { if !v.contains(u) { v.push(*u); } } n += 1; }
+        v
+    }
+    /// Whether all that a type of Go embeds is in the project.
+    fn embeds_known(&self, i: usize) -> bool {
+        let embeds = self.g.at(i).attrs().split_once("\"embeds\":").map_or(0, |x| x.1.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or(0));
+        self.ups.get(&i).map_or(0, |v| v.len()) >= embeds
+    }
+    fn same_name(&self, a: usize, b: usize) -> bool { let k = &self.keys; (k[a] == k[b] || k[a] == 0 || k[b] == 0) && self.g.at(a).name() == self.g.at(b).name() }
+    fn replaces(&self, o: usize, m: usize) -> bool { o != m && self.same_name(o, m) && kind(self.g, o).is_callable() }
+    /// Each method of `top` with what can run in its place further down.
+    fn below(&self, top: usize) -> Vec<(u32, u32)> {
+        let mut below = vec![];
+        let mine = self.own.get(&top).map_or(&[][..], |v| v);
+        if mine.is_empty() { return below; }
+        let (mut todo, mut seen) = (vec![top], FxHashSet::from_iter([top]));
+        while let Some(k) = todo.pop() {
+            for (low, methods) in self.under.get(&k).into_iter().flatten() {
+                // What a class inherits can also be what the interface runs.
+                let has = match methods { Some(m) => m.clone(), None if contract(kind(self.g, top)) => self.all(*low), None => self.own.get(low).cloned().unwrap_or_default() };
+                for m in mine { below.extend(has.iter().filter(|o| self.replaces(**o, *m)).map(|o| (*m as u32, *o as u32))); }
+                if seen.insert(*low) { todo.push(*low); }
+            }
+        }
+        below
+    }
+}
+
+/// Structural subtypes: always in Go, elsewhere where none is declared, and
+/// always for objects, which declare nothing. In TypeScript an alias of an
+/// object type is as good as an interface.
+struct Structural<'h, 'g> {
+    g: &'g CodeGraph,
+    h: &'h Hierarchy<'g>,
+    /// What each interface or object type asks for.
+    asked: FxHashMap<usize, Vec<usize>>,
+    /// The functions in the value of a definition, by what they are asked
+    /// for: `{ stop, run: start }` runs `stop` and `start`.
+    objects: FxHashMap<usize, Vec<(&'g str, usize)>>,
+    /// Types and objects by language and what they have, if anyone asks for it.
+    with: FxHashMap<(&'g str, &'g str), Vec<usize>>,
+    /// `type A = B` in Go is the same type under another name.
+    alias: FxHashSet<&'g str>,
+}
+/// What fits an interface: methods with what an object has for them, and types
+/// with their members.
+#[derive(Default)]
+struct Fit { objects: Vec<(usize, usize)>, types: Vec<(usize, Vec<usize>)> }
+
+impl<'h, 'g> Structural<'h, 'g> {
+    fn new(h: &'h Hierarchy<'g>) -> Self {
+        let g = h.g;
+        let asked: FxHashMap<usize, Vec<usize>> = h.types.iter().copied().filter(|x| match kind(g, *x) { SymbolKind::Interface => true, SymbolKind::TypeAlias => !is_go(g, *x) && g.at(*x).lang() != "rust", _ => false })
+            .map(|i| (i, h.all(i))).filter(|x| !x.1.is_empty()).collect();
+        let names: FxHashSet<(&str, &str)> = asked.iter().flat_map(|(i, v)| v.iter().map(|m| (g.at(*i).lang(), g.at(*m).name()))).collect();
+        let objects = objects(h, &names);
+        let of: Vec<usize> = h.types.iter().copied().filter(|x| !contract(kind(g, *x)) && (is_go(g, *x) || kind(g, *x) != SymbolKind::TypeAlias)).collect();
+        let has: Vec<Vec<(&str, &str)>> = of.par_iter().map(|x| h.all(*x).into_iter().map(|m| (g.at(*x).lang(), g.at(m).name())).filter(|k| names.contains(k)).collect()).collect();
+        let mut with: FxHashMap<(&str, &str), Vec<usize>> = FxHashMap::default();
+        for (x, has) in of.iter().zip(has) { for k in has { with.entry(k).or_default().push(*x); } }
+        for (o, v) in &objects { for (n, _) in v { let k = (g.at(*o).lang(), *n); if names.contains(&k) { with.entry(k).or_default().push(*o); } } }
+        with.par_iter_mut().for_each(|(_, v)| { v.sort_unstable(); v.dedup(); });
+        let alias = h.types.iter().filter(|t| is_go(g, **t) && g.at(**t).signature().contains(" = ")).map(|t| g.at(*t).name()).collect();
+        Structural { g, h, asked, objects, with, alias }
+    }
+    fn role(&self, m: usize) -> Role { if is_go(self.g, m) { Role::Function } else { role(self.g, m) } }
+    fn is_optional(&self, m: usize) -> bool { let n = self.g.at(m); !is_go(self.g, m) && n.signature().find(n.name()).is_some_and(|i| n.signature()[i + n.name().len()..].starts_with('?')) }
+    /// Whether two methods of Go have the same type, if that can be told.
+    fn same_type(&self, a: usize, b: usize) -> Option<bool> {
+        let (m, n) = (self.g.at(a), self.g.at(b));
+        if m.signature() == n.signature() { return Some(true); }
+        let (x, y) = (types_of(m.signature(), m.name())?, types_of(n.signature(), n.name())?);
+        if x == y { return Some(true); }
+        let odd = |v: &[String]| v.iter().any(|t| t.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w.len() == 1 || self.alias.contains(w)));
+        if [&x.0, &x.1, &y.0, &y.1].iter().any(|v| odd(v)) { None } else { Some(false) }
+    }
+    /// Whether a member can be what is asked for, going by all but its name.
+    fn fits(&self, asked: usize, has: usize) -> bool {
+        let g = self.g;
+        let (a, b) = (g.at(asked), g.at(has));
+        if is_go(g, asked) {
+            // A field is no method there, whatever its type.
+            if !kind(g, has).is_callable() { return false; }
+            // Only the same package can have a method that is not exported.
+            if a.name().starts_with(|c: char| !c.is_uppercase()) && folder(g, asked) != folder(g, has) { return false; }
+            if self.same_type(asked, has) == Some(false) { return false; }
+        }
+        match (self.role(asked), self.role(has)) { (Role::Function, Role::Data | Role::Getter) | (Role::Data, Role::Function) => return false, (Role::Function, Role::Function) => {}, _ => return true }
+        match (arity(a.signature(), a.name()), arity(b.signature(), b.name())) { (Some(x), Some(y)) => if a.lang() == "go" { x == y && gives_same(a.signature(), a.name(), b.signature(), b.name()) } else { y <= x || b.signature().contains("...") || a.signature().contains("...") }, _ => true }
+    }
+    fn having(&self, i: usize, m: usize) -> &[usize] { self.with.get(&(self.g.at(i).lang(), self.g.at(m).name())).map_or(&[], |v| v) }
+    fn matches(&self) -> Vec<(usize, Fit)> { self.asked.par_iter().map(|(i, want)| (*i, self.fit(*i, want))).collect() }
+    fn fit(&self, i: usize, want: &[usize]) -> Fit {
+        let mut fit = Fit::default();
+        let needed: Vec<usize> = want.iter().copied().filter(|m| !self.is_optional(*m)).collect();
+        // The value of each member of an object that is wanted.
+        let values = |v: &[(&str, usize)]| -> Vec<(usize, usize)> { want.iter().filter_map(|m| Some((*m, v.iter().find(|x| x.0 == self.g.at(*m).name())?.1))).collect() };
+        // Where nothing is required, what has one of them will do.
+        if needed.is_empty() {
+            let some: FxHashSet<usize> = want.iter().flat_map(|m| self.having(i, *m)).copied().collect();
+            for v in some.iter().filter_map(|k| self.objects.get(k)) { let hit = values(v); if hit.iter().all(|(m, o)| self.fits(*m, *o)) { fit.objects.extend(hit); } }
+            return fit;
+        }
+        let mut all: Vec<&[usize]> = needed.iter().map(|m| self.having(i, *m)).collect();
+        all.sort_by_key(|v| v.len());
+        let Some((few, rest)) = all.split_first() else { return fit };
+        for k in few.iter().filter(|k| rest.iter().all(|v| v.binary_search(k).is_ok())) {
+            if let Some(v) = self.objects.get(k) {
+                let hit = values(v);
+                if needed.iter().all(|m| hit.iter().any(|(x, o)| x == m && self.fits(*m, *o))) { fit.objects.extend(hit); }
+                continue;
+            }
+            if !is_go(self.g, i) && self.h.under.contains_key(&i) { continue; }
+            let has = self.h.all(*k);
+            if needed.iter().all(|m| has.iter().any(|h| self.h.same_name(*h, *m) && self.fits(*m, *h))) { fit.types.push((*k, has)); }
+        }
+        fit
+    }
+    /// The types that fit, each with whether that is certain: so far only in
+    /// Go, if the types of all methods are known to be the same.
+    fn certain(&self, found: &[(usize, Fit)]) -> Vec<(u32, u32, bool)> {
+        // `type List[T any]` has type parameters, `type Bytes []byte` has none.
+        let generic = |i: usize| { let n = self.g.at(i); n.signature().split_once(n.name()).is_some_and(|x| x.1.starts_with('[')) };
+        // What an interface takes over from outside is not known.
+        let whole = |i: usize| is_go(self.g, i) && !generic(i) && self.h.embeds_known(i);
+        let mut out: Vec<(u32, u32, bool)> = found.par_iter().flat_map_iter(|(i, fit)| {
+            let firm = self.h.supertypes(*i).into_iter().all(whole);
+            let sure = |m: &usize, has: &[usize]| has.iter().any(|h| self.h.same_name(*h, *m) && self.same_type(*m, *h) == Some(true));
+            fit.types.iter().map(|(k, has)| (*k as u32, *i as u32, firm && !generic(*k) && self.asked[i].iter().all(|m| sure(m, has)))).collect::<Vec<_>>()
+        }).collect();
+        out.sort_unstable();
+        out
+    }
+}
+/// See `Structural::objects`; `names` are asked for by some type.
+fn objects<'g>(h: &Hierarchy<'g>, names: &FxHashSet<(&str, &str)>) -> FxHashMap<usize, Vec<(&'g str, usize)>> {
+    let g = h.g;
+    let mut out: FxHashMap<usize, Vec<(&str, usize)>> = FxHashMap::default();
+    for (f, o) in &h.held { out.entry(*o as usize).or_default().push((g.at(*f as usize).name(), *f as usize)); }
+    let properties: Vec<usize> = h.symbols.par_iter().filter(|x| x.1 == SymbolKind::Property).map(|x| x.0).filter(|p| { let n = g.at(*p); names.contains(&(n.lang(), n.name())) }).collect();
+    for p in &properties {
+        let n = g.at(*p);
+        let Some(o) = holder_of(g, *p).filter(|o| g.at(*o).kind == NodeKind::Symbol && !kind(g, *o).is_type()) else { continue };
+        if let Some((_, f)) = g.out(o).chain(g.out(*p)).find(|(e, f)| e.kind == EdgeKind::References && e.path() == n.path() && e.end == n.end && e.start >= n.start && kind(g, *f).is_callable()) { out.entry(o).or_default().push((n.name(), f)); }
+    }
+    // What it holds besides.
+    for p in properties { if let Some(v) = holder_of(g, p).and_then(|o| out.get_mut(&o)) && !v.iter().any(|x| x.0 == g.at(p).name()) { v.push((g.at(p).name(), p)); } }
+    out
 }
 
 impl Dispatch {
@@ -177,179 +314,22 @@ impl Dispatch {
     pub fn open(&self) -> &[u32] { &self.open }
 
     pub fn new(g: &CodeGraph) -> Dispatch {
-        let folder = |i: usize| g.at(i).path().rsplit_once('/').map_or("", |p| p.0);
-        let inside = |i: usize| g.out(i).filter(|(e, _)| e.kind == EdgeKind::Contains).map(|x| x.1);
-        let member = |m: &usize| { let k = kind(g, *m); k.is_callable() && k != SymbolKind::Constructor || matches!(k, SymbolKind::Property | SymbolKind::Field) };
-        // One look at every symbol, on all cores; what follows goes in order.
-        let some: Vec<(usize, SymbolKind)> = g.par_nodes().filter(|(_, n)| n.kind == NodeKind::Symbol).filter_map(|(i, n)| SymbolKind::parse(n.sub()).filter(|k| k.is_type() || matches!(k, SymbolKind::Impl | SymbolKind::Method | SymbolKind::Property)).map(|k| (i, k))).collect();
-        let types: Vec<usize> = some.iter().filter(|x| x.1.is_type()).map(|x| x.0).collect();
-        let mut t = Types { g, own: types.iter().map(|t| (*t, inside(*t).filter(member).collect())).collect(), ups: Default::default() };
-        // Of several with one name the first by place: rows have no fixed order.
-        let place = |i: usize| { let n = g.at(i); (n.path(), n.start) };
-        let mut by_name: FxHashMap<(&str, &str), usize> = FxHashMap::default();
-        for t in &types { by_name.entry((folder(*t), g.at(*t).name())).and_modify(|k| if place(*t) < place(*k) { *k = *t }).or_insert(*t); }
-        // Implementation blocks by file, to find the one a link stands in.
-        let mut blocks: FxHashMap<&str, Vec<(u32, u32, usize)>> = FxHashMap::default();
-        let mut held = vec![];
-        for (m, _) in some.iter().filter(|x| x.1 == SymbolKind::Impl) { let n = g.at(*m); blocks.entry(n.path()).or_default().push((n.start, n.end, *m)); }
-        let methods: Vec<(usize, Option<usize>, Option<usize>)> = some.par_iter().filter(|x| x.1 == SymbolKind::Method).map(|(m, _)| {
-            // A method can be in another file than its type.
-            let of = g.at(*m).qname().rsplit_once('.').and_then(|(of, _)| by_name.get(&(folder(*m), of)).copied());
-            let owner = g.inc(*m).find(|(e, _)| e.kind == EdgeKind::Contains).map(|x| x.1).filter(|o| g.at(*o).kind == NodeKind::Symbol);
-            (*m, of, owner.filter(|o| !kind(g, *o).is_type() && kind(g, *o) != SymbolKind::Impl && !by_name.contains_key(&(folder(*m), g.at(*o).qname()))))
-        }).collect();
-        for (m, of, owner) in methods {
-            if let Some(v) = of.and_then(|x| t.own.get_mut(&x)) && !v.contains(&m) { v.push(m); }
-            if let Some(o) = owner { held.push((m as u32, o as u32)); }
+        let mut h = Hierarchy::declared(g);
+        let structural = Structural::new(&h);
+        let found = structural.matches();
+        let fits = structural.certain(&found);
+        let mut below: Vec<(u32, u32)> = vec![];
+        for (i, fit) in found {
+            below.extend(fit.objects.into_iter().filter(|(m, o)| m != o && kind(g, *o).is_callable()).map(|(m, o)| (m as u32, o as u32)));
+            if !fit.types.is_empty() { h.under.entry(i).or_default().extend(fit.types.into_iter().map(|(k, has)| (k, Some(has)))); }
         }
-        // Each type with those right under it, and the methods that count.
-        let mut under: FxHashMap<usize, Vec<(usize, Option<Vec<usize>>)>> = FxHashMap::default();
-        for u in &types {
-            for (e, k) in g.inc(*u).filter(|(e, k)| k != u && matches!(e.kind, EdgeKind::Extends | EdgeKind::Implements)) {
-                t.ups.entry(k).or_default().push(*u);
-                // Embedding a struct shares its methods but replaces none.
-                if g.at(k).lang() == "go" && !contract(kind(g, *u)) { continue; }
-                // In `impl Trait for Type` they are in the block.
-                let block = blocks.get(e.path()).and_then(|v| v.iter().find(|b| b.0 <= e.start && e.end <= b.1)).map(|b| inside(b.2).filter(member).collect());
-                under.entry(*u).or_default().push((k, block));
-            }
-        }
-        // Structural subtypes: always in Go, elsewhere where none is declared,
-        // and always for objects, which declare nothing. In TypeScript an alias
-        // of an object type is as good as an interface.
-        let go = |i: usize| g.at(i).lang() == "go";
-        let role = |m: usize| if go(m) { Role::Function } else { role(g, m) };
-        let optional = |m: usize| { let n = g.at(m); !go(m) && n.signature().find(n.name()).is_some_and(|i| n.signature()[i + n.name().len()..].starts_with('?')) };
-        let asked: FxHashMap<usize, Vec<usize>> = types.iter().copied().filter(|x| match kind(g, *x) { SymbolKind::Interface => true, SymbolKind::TypeAlias => !go(*x) && g.at(*x).lang() != "rust", _ => false })
-            .map(|i| (i, t.all(i))).filter(|x| !x.1.is_empty()).collect();
-        let names: FxHashSet<(&str, &str)> = asked.iter().flat_map(|(i, v)| v.iter().map(|m| (g.at(*i).lang(), g.at(*m).name()))).collect();
-        // The functions in the value of a definition, by what they are asked
-        // for: `{ stop, run: start }` runs `stop` and `start`.
-        let mut object: FxHashMap<usize, Vec<(&str, usize)>> = FxHashMap::default();
-        for (o, h) in &held { let n = g.at(*o as usize); object.entry(*h as usize).or_default().push((n.name(), *o as usize)); }
-        let properties: Vec<usize> = some.par_iter().filter(|x| x.1 == SymbolKind::Property).map(|x| x.0).filter(|p| { let n = g.at(*p); names.contains(&(n.lang(), n.name())) }).collect();
-        for p in &properties {
-            let (p, n) = (*p, g.at(*p));
-            let Some(h) = g.inc(p).find(|(e, _)| e.kind == EdgeKind::Contains).map(|x| x.1).filter(|h| g.at(*h).kind == NodeKind::Symbol && !kind(g, *h).is_type()) else { continue };
-            if let Some((_, f)) = g.out(h).chain(g.out(p)).find(|(e, f)| e.kind == EdgeKind::References && e.path() == n.path() && e.end == n.end && e.start >= n.start && kind(g, *f).is_callable()) { object.entry(h).or_default().push((n.name(), f)); }
-        }
-        // What it holds besides.
-        for p in &properties {
-            let (p, n) = (*p, g.at(*p));
-            if let Some(v) = g.inc(p).find(|(e, _)| e.kind == EdgeKind::Contains).and_then(|x| object.get_mut(&x.1)) && !v.iter().any(|x| x.0 == n.name()) { v.push((n.name(), p)); }
-        }
-        let mut with: FxHashMap<(&str, &str), Vec<usize>> = FxHashMap::default();
-        let mut of = vec![];
-        for x in types.iter().filter(|x| !contract(kind(g, **x)) && (go(**x) || kind(g, **x) != SymbolKind::TypeAlias)) {
-            of.push(*x);
-        }
-        let has: Vec<Vec<(&str, &str)>> = of.par_iter().map(|x| t.all(*x).into_iter().map(|m| (g.at(*x).lang(), g.at(m).name())).filter(|k| names.contains(k)).collect()).collect();
-        for (x, has) in of.iter().zip(has) { for k in has { with.entry(k).or_default().push(*x); } }
-        for (h, v) in &object { for (n, _) in v { let k = (g.at(*h).lang(), *n); if names.contains(&k) { with.entry(k).or_default().push(*h); } } }
-        with.par_iter_mut().for_each(|(_, v)| { v.sort_unstable(); v.dedup(); });
-        // Names are compared very often and seldom the same: a number tells
-        // most of them apart. 0 says that it is not known.
-        let mut keys = vec![0u32; g.len()];
-        for m in t.own.values().flatten() { let mut h = FxHasher::default(); g.at(*m).name().hash(&mut h); keys[*m] = (h.finish() >> 32) as u32 | 1; }
-        let same = |a: usize, b: usize| (keys[a] == keys[b] || keys[a] == 0 || keys[b] == 0) && g.at(a).name() == g.at(b).name();
-        // `type A = B` is the same type under another name.
-        let alias: FxHashSet<&str> = types.iter().filter(|t| go(**t) && g.at(**t).signature().contains(" = ")).map(|t| g.at(*t).name()).collect();
-        // Whether two methods of Go have the same type, if that can be told.
-        let equal = |a: usize, b: usize| -> Option<bool> {
-            let (m, n) = (g.at(a), g.at(b));
-            if m.signature() == n.signature() { return Some(true); }
-            let (x, y) = (types_of(m.signature(), m.name())?, types_of(n.signature(), n.name())?);
-            if x == y { return Some(true); }
-            let odd = |v: &[String]| v.iter().any(|t| t.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w.len() == 1 || alias.contains(w)));
-            if [&x.0, &x.1, &y.0, &y.1].iter().any(|v| odd(v)) { None } else { Some(false) }
-        };
-        let fits = |asked: usize, has: usize| {
-            let (a, b) = (g.at(asked), g.at(has));
-            if go(asked) {
-                // A field is no method there, whatever its type.
-                if !kind(g, has).is_callable() { return false; }
-                // Only the same package can have a method that is not exported.
-                if a.name().starts_with(|c: char| !c.is_uppercase()) && folder(asked) != folder(has) { return false; }
-                if equal(asked, has) == Some(false) { return false; }
-            }
-            match (role(asked), role(has)) { (Role::Function, Role::Data | Role::Getter) | (Role::Data, Role::Function) => return false, (Role::Function, Role::Function) => {}, _ => return true }
-            match (arity(a.signature(), a.name()), arity(b.signature(), b.name())) { (Some(x), Some(y)) => if a.lang() == "go" { x == y && gives_same(a.signature(), a.name(), b.signature(), b.name()) } else { y <= x || b.signature().contains("...") || a.signature().contains("...") }, _ => true }
-        };
-        type Fit = (Vec<(usize, usize)>, Vec<(usize, Option<Vec<usize>>)>);
-        let found: Vec<(usize, Fit)> = asked.par_iter().map(|(i, want)| {
-            let (mut objects, mut like): Fit = Default::default();
-            let lang = g.at(*i).lang();
-            let needed: Vec<usize> = want.iter().copied().filter(|m| !optional(*m)).collect();
-            // Where nothing is required, what has one of them will do.
-            if needed.is_empty() {
-                let some: FxHashSet<usize> = want.iter().flat_map(|m| with.get(&(lang, g.at(*m).name())).into_iter().flatten()).copied().collect();
-                for k in some { if let Some(v) = object.get(&k) { let hit: Vec<_> = want.iter().filter_map(|m| Some((*m, v.iter().find(|x| x.0 == g.at(*m).name())?.1))).collect(); if hit.iter().all(|(m, o)| fits(*m, *o)) { objects.extend(hit); } } }
-                return (*i, (objects, like));
-            }
-            let mut all: Vec<&[usize]> = needed.iter().map(|m| with.get(&(lang, g.at(*m).name())).map_or(&[][..], |v| v)).collect();
-            all.sort_by_key(|v| v.len());
-            let Some((few, rest)) = all.split_first() else { return (*i, (objects, like)) };
-            for k in few.iter().filter(|k| rest.iter().all(|v| v.binary_search(k).is_ok())) {
-                if let Some(v) = object.get(k) {
-                    let of = |m: usize| v.iter().find(|x| x.0 == g.at(m).name()).map(|x| x.1);
-                    if needed.iter().all(|m| of(*m).is_some_and(|o| fits(*m, o))) { objects.extend(want.iter().filter_map(|m| Some((*m, of(*m)?)))); }
-                    continue;
-                }
-                if !go(*i) && under.contains_key(i) { continue; }
-                let has = t.all(*k);
-                if needed.iter().all(|m| has.iter().any(|h| same(*h, *m) && fits(*m, *h))) { like.push((*k, Some(has))); }
-            }
-            (*i, (objects, like))
-        }).collect();
-        // What an interface takes over from outside is not known.
-        // `type List[T any]` has type parameters, `type Bytes []byte` has none.
-        let generic = |i: usize| { let n = g.at(i); n.signature().split_once(n.name()).is_some_and(|x| x.1.starts_with('[')) };
-        let known = |i: usize| {
-            let embeds = g.at(i).attrs().split_once("\"embeds\":").map_or(0, |x| x.1.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or(0));
-            t.ups.get(&i).map_or(0, |v| v.len()) >= embeds
-        };
-        let whole = |i: usize| go(i) && !generic(i) && known(i);
-        let open = types.iter().filter(|i| go(**i) && kind(g, **i) == SymbolKind::Struct && !known(**i)).map(|i| *i as u32).collect();
-        let mut fitting: Vec<(u32, u32, bool)> = found.par_iter().flat_map_iter(|(i, (_, like))| {
-            let ups = |i: usize| { let mut v = vec![i]; let mut n = 0; while n < v.len() { for u in t.ups.get(&v[n]).into_iter().flatten() { if !v.contains(u) { v.push(*u); } } n += 1; } v };
-            let firm = ups(*i).into_iter().all(whole);
-            let want = &asked[i];
-            like.iter().map(move |(k, has)| (*k as u32, *i as u32, firm && !generic(*k) && want.iter().all(|m| has.iter().flatten().any(|h| same(*h, *m) && equal(*m, *h) == Some(true))))).collect::<Vec<_>>()
-        }).collect();
-        fitting.sort_unstable();
-        let mut objects: Vec<(usize, usize)> = vec![];
-        for (i, (o, like)) in found { objects.extend(o); if !like.is_empty() { under.entry(i).or_default().extend(like); } }
-        let mut below: Vec<(u32, u32)> = objects.iter().filter(|(m, o)| m != o && kind(g, *o).is_callable()).map(|(m, o)| (*m as u32, *o as u32)).collect();
-        let linked = |m: usize, o: usize| o != m && same(o, m) && kind(g, o).is_callable();
-        below.par_extend(under.par_iter().flat_map_iter(|(top, _)| {
-            let mut below: Vec<(u32, u32)> = vec![];
-            let mine = t.own.get(top).cloned().unwrap_or_default();
-            if mine.is_empty() { return below; }
-            let (mut todo, mut seen) = (vec![*top], FxHashSet::from_iter([*top]));
-            while let Some(k) = todo.pop() {
-                for (low, methods) in under.get(&k).into_iter().flatten() {
-                    // What a class inherits can also be what the interface runs.
-                    let has = match methods { Some(m) => m.clone(), None if contract(kind(g, *top)) => t.all(*low), None => t.own.get(low).cloned().unwrap_or_default() };
-                    for m in &mine { below.extend(has.iter().filter(|o| linked(*m, **o)).map(|o| (*m as u32, *o as u32))); }
-                    if seen.insert(*low) { todo.push(*low); }
-                }
-            }
-            below
-        }));
+        below.par_extend(h.under.par_iter().flat_map_iter(|(top, _)| h.below(*top)));
         // `const w: Wire = { send() {} }`: the type stands with the holder.
-        for (o, holder) in &held {
-            for (_, ty) in g.out(*holder as usize).filter(|(e, _)| e.kind == EdgeKind::HasType) { below.extend(t.all(ty).into_iter().filter(|m| linked(*m, *o as usize)).map(|m| (m as u32, *o))); }
+        for (f, o) in &h.held {
+            for (_, ty) in g.out(*o as usize).filter(|(e, _)| e.kind == EdgeKind::HasType) { below.extend(h.all(ty).into_iter().filter(|m| h.replaces(*f as usize, *m)).map(|m| (m as u32, *f))); }
         }
+        let open = h.types.iter().filter(|i| is_go(g, **i) && kind(g, **i) == SymbolKind::Struct && !h.embeds_known(**i)).map(|i| *i as u32).collect();
         let turned = |v: &[(u32, u32)]| v.iter().map(|(a, b)| (*b, *a)).collect();
-        Dispatch { above: Pairs::new(turned(&below)), below: Pairs::new(below), holds: Pairs::new(turned(&held)), held: Pairs::new(held), fits: fitting, open }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::arity;
-    #[test]
-    fn parameters() {
-        for (s, n, want) in [("func (o One) Run(x int, f func(a, b int) error) error", "Run", Some(2)), ("send(x: number): void", "send", Some(1)), ("close()", "close", Some(0)), ("run: (a: Map<string, X>, b: (c, d) => void) => void", "run", Some(2)), ("f(a,\n b,\n)", "f", Some(2)), ("title = 1", "title", None)] { assert_eq!(arity(s, n), want, "{s}"); }
+        Dispatch { above: Pairs::new(turned(&below)), below: Pairs::new(below), holds: Pairs::new(turned(&h.held)), held: Pairs::new(h.held), fits, open }
     }
 }

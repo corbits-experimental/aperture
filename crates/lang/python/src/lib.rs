@@ -79,6 +79,50 @@ fn comes_up(code: &str, me: &str, name: &str) -> bool {
 }
 fn at_module_level<'t>(at: Path<'_, 't>, n: Node<'t>) -> bool { ancestor(at, n, &["function_definition", "class_definition", "lambda"]).is_none() }
 
+fn public(name: Node, src: &str) -> bool { let t = kit::text(name, src); !t.starts_with('_') || t.ends_with("__") }
+const TARGETS: &[&str] = &["identifier", "pattern_list", "tuple_pattern", "list_pattern"];
+
+/// What a loop or a `with` at the top of a file names stays there.
+fn targets<'t>(at: Path<'_, 't>, n: Node<'t>) -> Vec<Node<'t>> {
+    let mut v = vec![];
+    let target = n.kind() == "as_pattern_target";
+    if !at_module_level(at, n) || target && ancestor(at, n, &["with_statement", "except_clause"]).is_none_or(|w| w.kind() != "with_statement") { return v; }
+    let Some(left) = (if target { n.named_child(0) } else { n.child_by_field_name("left") }) else { return v };
+    if left.kind() == "identifier" { v.push(left) } else if left.kind() == "tuple" || TARGETS.contains(&left.kind()) { leaves(left, &["identifier"], &mut v); }
+    v
+}
+/// `self.size = 1`, where it first comes up: a part of the class.
+fn attribute<'t>(at: Path<'_, 't>, n: Node<'t>, left: Node<'t>, src: &str) -> Option<Def<'t>> {
+    let (object, name) = (left.child_by_field_name("object")?, left.child_by_field_name("attribute")?);
+    let (me, word) = (kit::text(object, src), kit::text(name, src));
+    if object.kind() != "identifier" || !matches!(me, "self" | "cls") { return None; }
+    let class = ancestor(at, n, &["class_definition"])?;
+    let (of, body) = (class.child_by_field_name("name")?, class.child_by_field_name("body")?);
+    if comes_up(&src[body.start_byte()..n.start_byte()], me, word) || stated(body, word, src) { return None; }
+    Some(Def::new(SymbolKind::Property, name, n, public(name, src)).owned_by(Some(kit::text(of, src).into())))
+}
+/// Whether a class itself defines something of this name.
+fn stated(body: Node, word: &str, src: &str) -> bool {
+    let is = |n: Node, kind, field| n.kind() == kind && n.child_by_field_name(field).is_some_and(|x| kit::text(x, src) == word);
+    children(body).any(|s| match s.kind() {
+        "expression_statement" => s.named_child(0).is_some_and(|s| is(s, "assignment", "left")),
+        "decorated_definition" => s.child_by_field_name("definition").is_some_and(|d| is(d, "function_definition", "name")),
+        _ => is(s, "function_definition", "name"),
+    })
+}
+/// `HOST, PORT = load()` in a module or a class defines both.
+fn assigned<'t>(at: Path<'_, 't>, n: Node<'t>, left: Node<'t>, src: &str, out: &mut Vec<Def<'t>>) {
+    let class = at.parent(n).and_then(|p| at.parent(p)).and_then(|p| at.parent(p)).is_some_and(|p| p.kind() == "class_definition");
+    if !(class || at_module_level(at, n)) { return; }
+    let mut names = vec![left];
+    while let Some(i) = names.iter().position(|x| x.kind() != "identifier") { let inner: Vec<_> = children(names[i]).filter(|x| TARGETS.contains(&x.kind())).collect(); names.splice(i..=i, inner); }
+    out.extend(names.into_iter().map(|name| {
+        let t = kit::text(name, src);
+        let kind = if class { SymbolKind::Property } else if t.chars().any(char::is_alphabetic) && !t.chars().any(char::is_lowercase) { SymbolKind::Constant } else { SymbolKind::Variable };
+        Def::new(kind, name, n, public(name, src))
+    }));
+}
+
 impl Rules for PyRules {
     fn lang(&self) -> &'static str { "python" }
     fn made_by_value(&self) -> bool { true }
@@ -107,51 +151,21 @@ impl Rules for PyRules {
     fn defs<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, parent: Option<SymbolKind>, out: &mut Vec<Def<'t>>) {
         if !matches!(n.kind(), "function_definition" | "class_definition" | "assignment" | "augmented_assignment" | "type_alias_statement" | "for_statement" | "as_pattern_target") { return; }
         let outer = at.parent(n).filter(|p| p.kind() == "decorated_definition").unwrap_or(n);
-        let public = |x: Node| { let t = kit::text(x, src); !t.starts_with('_') || t.ends_with("__") };
+        let def = |kind, name, outer| Def::new(kind, name, outer, public(name, src));
+        let name = n.child_by_field_name("name");
         match n.kind() {
-            "function_definition" => if let Some(name) = n.child_by_field_name("name") {
-                let kind = if parent == Some(SymbolKind::Class) { if kit::text(name, src) == "__init__" { SymbolKind::Constructor } else { SymbolKind::Method } } else { SymbolKind::Function };
-                out.push(Def { kind, name, name_text: None, owner: None, outer, params: n.child_by_field_name("parameters"), body: n.child_by_field_name("body"), exported: public(name) });
-            },
-            "class_definition" => if let Some(name) = n.child_by_field_name("name") {
-                out.push(Def { kind: SymbolKind::Class, name, name_text: None, owner: None, outer, params: None, body: n.child_by_field_name("body"), exported: public(name) });
-            },
+            "function_definition" => out.extend(name.map(|name| {
+                let kind = if parent != Some(SymbolKind::Class) { SymbolKind::Function } else if kit::text(name, src) == "__init__" { SymbolKind::Constructor } else { SymbolKind::Method };
+                def(kind, name, outer).of(Some(n))
+            })),
+            "class_definition" => out.extend(name.map(|name| def(SymbolKind::Class, name, outer).of(Some(n)))),
             // `type Row = dict`.
-            "type_alias_statement" => if let Some(name) = n.named_child(0).and_then(|t| t.named_child(0)).map(|t| if t.kind() == "generic_type" { t.named_child(0).unwrap_or(t) } else { t }).filter(|t| t.kind() == "identifier") {
-                out.push(Def { kind: SymbolKind::TypeAlias, name, name_text: None, owner: None, outer: n, params: None, body: None, exported: public(name) });
-            },
-            // What a loop or a `with` at the top of a file names stays there.
-            "for_statement" | "as_pattern_target" => {
-                if !at_module_level(at, n) || n.kind() == "as_pattern_target" && ancestor(at, n, &["with_statement", "except_clause"]).is_none_or(|w| w.kind() != "with_statement") { return; }
-                let Some(left) = (if n.kind() == "for_statement" { n.child_by_field_name("left") } else { n.named_child(0) }) else { return };
-                let mut v = vec![];
-                if left.kind() == "identifier" { v.push(left) } else if matches!(left.kind(), "pattern_list" | "tuple_pattern" | "list_pattern" | "tuple") { leaves(left, &["identifier"], &mut v); }
-                for name in v { out.push(Def { kind: SymbolKind::Variable, name, name_text: None, owner: None, outer: name, params: None, body: None, exported: public(name) }); }
-            }
-            // `self.size = 1`, where it first comes up: a part of the class.
-            "assignment" if n.child_by_field_name("left").is_some_and(|l| l.kind() == "attribute") => {
-                let Some((object, name)) = n.child_by_field_name("left").and_then(|l| Some((l.child_by_field_name("object")?, l.child_by_field_name("attribute")?))) else { return };
-                let me = kit::text(object, src);
-                if object.kind() != "identifier" || !matches!(me, "self" | "cls") { return; }
-                let Some(class) = ancestor(at, n, &["class_definition"]) else { return };
-                let (Some(of), Some(body)) = (class.child_by_field_name("name"), class.child_by_field_name("body")) else { return };
-                if comes_up(&src[body.start_byte()..n.start_byte()], me, kit::text(name, src)) { return; }
-                let word = kit::text(name, src);
-                let stated = children(body).filter(|s| s.kind() == "expression_statement").filter_map(|s| s.named_child(0)).any(|s| s.kind() == "assignment" && s.child_by_field_name("left").is_some_and(|l| kit::text(l, src) == word))
-                    || children(body).map(|d| if d.kind() == "decorated_definition" { d.child_by_field_name("definition").unwrap_or(d) } else { d }).any(|d| d.kind() == "function_definition" && d.child_by_field_name("name").is_some_and(|x| kit::text(x, src) == word));
-                if !stated { out.push(Def { kind: SymbolKind::Property, name, name_text: None, owner: Some(kit::text(of, src).into()), outer: n, params: None, body: None, exported: public(name) }); }
-            }
-            "assignment" => if let Some(left) = n.child_by_field_name("left").filter(|l| matches!(l.kind(), "identifier" | "pattern_list" | "tuple_pattern" | "list_pattern")) {
-                let class = at.parent(n).and_then(|p| at.parent(p)).and_then(|p| at.parent(p)).is_some_and(|p| p.kind() == "class_definition");
-                if !(at_module_level(at, n) || class) { return; }
-                // `HOST, PORT = load()` defines both.
-                let mut names = vec![left];
-                while let Some(i) = names.iter().position(|x| x.kind() != "identifier") { let inner: Vec<_> = children(names[i]).filter(|x| matches!(x.kind(), "identifier" | "pattern_list" | "tuple_pattern" | "list_pattern")).collect(); names.splice(i..=i, inner); }
-                for name in names {
-                    let t = kit::text(name, src);
-                    let kind = if class { SymbolKind::Property } else if t.chars().any(char::is_alphabetic) && !t.chars().any(char::is_lowercase) { SymbolKind::Constant } else { SymbolKind::Variable };
-                    out.push(Def { kind, name, name_text: None, owner: None, outer: n, params: None, body: None, exported: public(name) });
-                }
+            "type_alias_statement" => out.extend(n.named_child(0).and_then(|t| t.named_child(0)).map(|t| if t.kind() == "generic_type" { t.named_child(0).unwrap_or(t) } else { t }).filter(|t| t.kind() == "identifier").map(|name| def(SymbolKind::TypeAlias, name, n))),
+            "for_statement" | "as_pattern_target" => out.extend(targets(at, n).into_iter().map(|name| def(SymbolKind::Variable, name, name))),
+            "assignment" => match n.child_by_field_name("left") {
+                Some(l) if l.kind() == "attribute" => out.extend(attribute(at, n, l, src)),
+                Some(l) if TARGETS.contains(&l.kind()) => assigned(at, n, l, src, out),
+                _ => {}
             },
             _ => {}
         }

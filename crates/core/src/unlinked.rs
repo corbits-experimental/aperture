@@ -21,72 +21,108 @@ pub struct Unlinked { uses: Vec<Use>, /// Names, and the symbols that have them.
 
 fn member(g: &CodeGraph, i: u32) -> bool { SymbolKind::parse(g.at(i as usize).sub()).is_some_and(|k| k.is_member()) }
 
+/// What a name in the code may stand for: a member, or anything else.
+type Fits = (bool, bool);
+/// What all files need to know.
+struct Project<'a> { g: &'a CodeGraph, view: &'a dyn FactsView, around: &'a Around, /// By language and name.
+    names: FxHashMap<(&'a str, &'a str), u32>, /// Packages of others.
+    foreign: FxHashSet<&'a str> }
+/// One file, and which of its uses are linked.
+struct File<'a> { of: &'a Project<'a>, i: u32, path: &'a str, lang: &'a str, facts: &'a FileFacts, /// By where the name begins.
+    done: FxHashSet<u32>, /// It imports all that some module has.
+    star: bool, /// Imports that lead to packages of others, and to nothing here.
+    gone: FxHashSet<u32> }
+#[derive(Default)]
+struct Told { uses: Vec<Use>, offers: Option<(u32, Vec<Span>)>, foreign: Vec<u32> }
+
+fn is_word(c: char) -> bool { c.is_alphanumeric() || matches!(c, '_' | '$') }
+/// Names of packages in use that are none of this project.
+fn foreign<'a>(g: &'a CodeGraph, view: &dyn FactsView) -> FxHashSet<&'a str> {
+    // What a project offers itself under the name of a package may be
+    // missing only because it was not built.
+    let ours: Vec<String> = view.packages().into_iter().map(|p| p.name).filter(|n| !n.is_empty()).collect();
+    // `lib/dist/format` where there is a directory `lib`.
+    let tops: FxHashSet<&str> = g.files().filter_map(|(_, n)| Some(n.path().split_once('/')?.0)).collect();
+    let own = |n: &str| tops.contains(n.split(['/', '.', ':']).next().unwrap_or(n)) || ours.iter().any(|o| n.strip_prefix(o.as_str()).is_some_and(|r| r.is_empty() || r.starts_with(['/', '.', ':'])));
+    g.nodes().filter(|(_, n)| n.kind == NodeKind::Package && !own(n.name())).map(|(_, n)| n.name()).collect()
+}
+
+impl<'a> Project<'a> {
+    fn read(&self, i: u32, path: &str, lang: &str) -> Option<Told> {
+        let facts = self.view.facts(path)?;
+        let (mut away, mut here): (FxHashSet<u32>, FxHashSet<u32>) = Default::default();
+        for (e, j) in self.g.out(i as usize).filter(|(e, _)| e.kind == EdgeKind::Imports) { if self.g.at(j).kind == NodeKind::Package && self.foreign.contains(self.g.at(j).name()) { away.insert(e.start); } else { here.insert(e.start); } }
+        let file = File {
+            of: self, i, path, lang, facts: &facts,
+            done: self.g.written_in(path).filter(|e| e.best()).map(|e| e.start).collect(),
+            star: facts.imports.iter().any(|m| m.names.iter().any(|n| n.name == "*" && n.alias.is_empty())),
+            gone: away.difference(&here).copied().collect(),
+        };
+        let offers: Vec<Span> = facts.imports.iter().filter(|m| m.exported).map(|m| m.span).collect();
+        Some(Told { uses: file.uses(), offers: (!offers.is_empty()).then_some((i, offers)), foreign: file.foreign() })
+    }
+}
+impl File<'_> {
+    fn is_gone(&self, m: &ImportFact) -> bool { self.gone.contains(&m.span.start) }
+    fn imports(&self, x: &str) -> bool { self.facts.imports.iter().any(|m| m.names.iter().any(|n| n.alias == x)) }
+    /// `errors.New` is none of ours if `errors` is a package of others.
+    /// What is worked out from something of ours may be.
+    fn outside(&self, q: &str) -> bool {
+        if q.contains(['[', '@', '=']) { return false; }
+        let first = q.split(|c| !is_word(c)).next().unwrap_or("");
+        let mut of = self.facts.imports.iter().filter(|m| m.names.iter().any(|n| n.alias == first)).peekable();
+        if of.peek().is_none() { return self.lang == "rust" && q.starts_with(&format!("{first}::")) && self.of.foreign.contains(first); }
+        of.all(|m| self.is_gone(m))
+    }
+    /// `b` in `a.b` is a member of something, unless `a` was imported and may
+    /// be a module; and in `Promise.b` of nothing here.
+    fn fits(&self, qualifier: Option<&str>) -> Fits {
+        let Some(q) = qualifier else { return (false, true) };
+        if self.outside(q) { return (false, false); }
+        if q.contains("::") { return (true, true); }
+        // `Cart` of `Cart.total`, `:Cart` or `Cart()[]`.
+        let first = q.trim_start_matches([':', '\'']).split(|c| !(is_word(c) || c == '?')).next().unwrap_or(q);
+        (matches!(first, "" | "?" | "this" | "self" | "super" | "cls") || self.star || self.imports(first) || self.of.names.contains_key(&(self.lang, first)), q == "?" || self.star || self.imports(q))
+    }
+    fn uses(&self) -> Vec<Use> {
+        let f = self.facts;
+        let mut uses = vec![];
+        let mut may = |name: &str, at: Span, fits: &dyn Fn() -> Fits, kind| if !self.done.contains(&at.start) && let Some(name) = self.of.names.get(&(self.lang, name)) {
+            let (member, other) = fits();
+            if member || other { uses.push(Use { from: self.of.around.of(self.path, at).unwrap_or(self.i), name: *name, member, other, kind }); }
+        };
+        for r in &f.refs {
+            // `render()`, which was imported from a package.
+            if r.qualifier == NONE && self.outside(f.name(r.name)) { continue; }
+            may(f.name(r.name), r.span, &|| self.fits((r.qualifier != NONE).then(|| f.name(r.qualifier))), Some(r.kind as u8));
+        }
+        // It may go by another name here.
+        for (a, b, x) in &f.import_sites { if let Some(m) = f.imports.get(*a as usize) && let Some(n) = m.names.get(*b as usize) && n.alias != n.name && !self.is_gone(m) { may(&n.name, *x, &|| (true, true), None); } }
+        uses.sort_unstable();
+        uses.dedup();
+        uses
+    }
+    /// See `Unlinked::foreign`.
+    fn foreign(&self) -> Vec<u32> {
+        let (f, g) = (self.facts, self.of.g);
+        let inert = self.of.view.vocabulary(self.path).map_or(&[][..], |v| v.inert);
+        f.refs.iter().filter(|r| matches!(r.kind, RefKind::Extends | RefKind::Implements) && r.in_def != NONE && !self.done.contains(&r.span.start) && !inert.contains(&f.name(r.name)))
+            .filter_map(|r| { let d = f.defs.get(r.in_def as usize)?; g.in_file(self.path).find(|(_, n)| n.kind == NodeKind::Symbol && n.start == d.span.start && n.end == d.span.end).map(|n| n.0 as u32) }).collect()
+    }
+}
+
 impl Unlinked {
     pub fn new(g: &CodeGraph, view: &dyn FactsView, around: &Around) -> Unlinked {
         let mut names: FxHashMap<(&str, &str), u32> = FxHashMap::default();
         let mut named: Vec<(u32, u32)> = g.symbols().map(|(i, n)| { let next = names.len() as u32; (*names.entry((n.lang(), n.name())).or_insert(next), i as u32) }).collect();
-        let files: Vec<(u32, &str, &str)> = g.files().map(|(i, n)| (i as u32, n.path(), n.lang())).collect();
-        // What a project offers itself under the name of a package may be
-        // missing only because it was not built.
-        let ours: Vec<String> = view.packages().into_iter().map(|p| p.name).filter(|n| !n.is_empty()).collect();
-        // `lib/dist/format` where there is a directory `lib`.
-        let tops: FxHashSet<&str> = files.iter().filter_map(|f| Some(f.1.split_once('/')?.0)).collect();
-        let own = |n: &str| tops.contains(n.split(['/', '.', ':']).next().unwrap_or(n)) || ours.iter().any(|o| n.strip_prefix(o.as_str()).is_some_and(|r| r.is_empty() || r.starts_with(['/', '.', ':'])));
-        let foreign: FxHashSet<&str> = g.nodes().filter(|(_, n)| n.kind == NodeKind::Package && !own(n.name())).map(|(_, n)| n.name()).collect();
-        type Told = (Vec<Use>, Option<(u32, Vec<Span>)>, Vec<u32>);
-        let told: Vec<Told> = files.par_iter().with_max_len(16).filter_map(|(i, path, lang)| {
-            let f = view.facts(path)?;
-            let done: FxHashSet<u32> = g.written_in(path).filter(|e| e.best()).map(|e| e.start).collect();
-            let star = f.imports.iter().any(|m| m.names.iter().any(|n| n.name == "*" && n.alias.is_empty()));
-            // Imports that lead to packages of others, and to nothing here.
-            let (mut away, mut here): (FxHashSet<u32>, FxHashSet<u32>) = Default::default();
-            for (e, j) in g.out(*i as usize).filter(|(e, _)| e.kind == EdgeKind::Imports) { if g.at(j).kind == NodeKind::Package && foreign.contains(g.at(j).name()) { away.insert(e.start); } else { here.insert(e.start); } }
-            let gone = |m: &ImportFact| away.contains(&m.span.start) && !here.contains(&m.span.start);
-            // `errors.New` is none of ours if `errors` is a package of others.
-            // What is worked out from something of ours may be.
-            let outside = |q: &str| -> bool {
-                if q.contains(['[', '@', '=']) { return false; }
-                let first = q.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$'))).next().unwrap_or("");
-                let mut of = f.imports.iter().filter(|m| m.names.iter().any(|n| n.alias == first)).peekable();
-                if of.peek().is_none() { return *lang == "rust" && q.starts_with(&format!("{first}::")) && foreign.contains(first); }
-                of.all(gone)
-            };
-            let imported = |x: &str| f.imports.iter().any(|m| m.names.iter().any(|n| n.alias == x));
-            // `b` in `a.b` is a member of something, unless `a` was imported
-            // and may be a module; and in `Promise.b` of nothing here.
-            let fits = |q: Option<&str>| -> (bool, bool) {
-                let Some(q) = q else { return (false, true) };
-                if outside(q) { return (false, false); }
-                if q.contains("::") { return (true, true); }
-                // `Cart` of `Cart.total`, `:Cart` or `Cart()[]`.
-                let first = q.trim_start_matches([':', '\'']).split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$' | '?'))).next().unwrap_or(q);
-                (matches!(first, "" | "?" | "this" | "self" | "super" | "cls") || star || imported(first) || names.contains_key(&(*lang, first)), q == "?" || star || imported(q))
-            };
-            let mut uses = vec![];
-            let mut may = |name: &str, at: Span, fits: &dyn Fn() -> (bool, bool), kind| if !done.contains(&at.start) && let Some(name) = names.get(&(*lang, name)) {
-                let (member, other) = fits();
-                if member || other { uses.push(Use { from: around.of(path, at).unwrap_or(*i), name: *name, member, other, kind }); }
-            };
-            for r in &f.refs {
-                // `render()`, which was imported from a package.
-                if r.qualifier == NONE && outside(f.name(r.name)) { continue; }
-                may(f.name(r.name), r.span, &|| fits((r.qualifier != NONE).then(|| f.name(r.qualifier))), Some(r.kind as u8));
-            }
-            // It may go by another name here.
-            for (a, b, x) in &f.import_sites { if let Some(m) = f.imports.get(*a as usize) && let Some(n) = m.names.get(*b as usize) && n.alias != n.name && !gone(m) { may(&n.name, *x, &|| (true, true), None); } }
-            uses.sort_unstable();
-            uses.dedup();
-            let inert = view.vocabulary(path).map_or(&[][..], |v| v.inert);
-            let foreign: Vec<u32> = f.refs.iter().filter(|r| matches!(r.kind, RefKind::Extends | RefKind::Implements) && r.in_def != NONE && !done.contains(&r.span.start) && !inert.contains(&f.name(r.name)))
-                .filter_map(|r| { let d = f.defs.get(r.in_def as usize)?; g.in_file(path).find(|(_, n)| n.kind == NodeKind::Symbol && n.start == d.span.start && n.end == d.span.end).map(|n| n.0 as u32) }).collect();
-            let offers: Vec<Span> = f.imports.iter().filter(|m| m.exported).map(|m| m.span).collect();
-            Some((uses, (!offers.is_empty()).then_some((*i, offers)), foreign))
-        }).collect();
         let count = names.len() as u32;
+        let files: Vec<(u32, &str, &str)> = g.files().map(|(i, n)| (i as u32, n.path(), n.lang())).collect();
+        let project = Project { g, view, around, names, foreign: foreign(g, view) };
+        let told: Vec<Told> = files.par_iter().with_max_len(16).filter_map(|(i, path, lang)| project.read(*i, path, lang)).collect();
         let mut used = vec![false; count as usize];
-        let (mut uses, mut offers) = (Vec::with_capacity(told.iter().map(|t| t.0.len()).sum()), FxHashMap::default());
+        let (mut uses, mut offers) = (Vec::with_capacity(told.iter().map(|t| t.uses.len()).sum()), FxHashMap::default());
         let mut foreign = vec![];
-        for (u, o, t) in told { foreign.extend(t); for u in &u { used[u.name as usize] = true; } uses.extend(u); offers.extend(o); }
+        for t in told { foreign.extend(t.foreign); for u in &t.uses { used[u.name as usize] = true; } uses.extend(t.uses); offers.extend(t.offers); }
         named.retain(|n| used[n.0 as usize]);
         foreign.sort_unstable();
         foreign.dedup();
