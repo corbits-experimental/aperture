@@ -1,0 +1,202 @@
+@ return_type types.inferred
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+fn make() -> Cup { Cup }
+pub fn go() { make().open(); let c = make(); c.open(); }
+@ if_and_match_value types.inferred
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+pub fn go(x: bool, a: Cup, b: Cup) { let c = if x { a } else { b }; c.open(); let d = match x { true => Cup, false => Cup }; d.open(); }
+@ option_unwrap types.option
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+pub fn go(x: Option<Cup>, y: Option<&Cup>) { if let Some(c) = &x { c.open(); } y.unwrap().open(); x.as_ref().map(|c| c.open()); }
+@ question_mark types.option
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+fn load() -> Result<Cup, ()> { Ok(Cup) }
+pub fn go() -> Result<(), ()> { load()?.open(); let c = load()?; c.open(); Ok(()) }
+@ let_else types.option
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+pub fn go(x: Option<Cup>) { let Some(c) = x else { return }; c.open(); }
+@ vector_element types.collections
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+pub fn go(all: Vec<Cup>, some: &[Cup]) { all[0].open(); for c in &all { c.open(); } for c in some { c.open(); } some.first().unwrap().open(); }
+@ iterator_closure types.collections
+=== src/lib.rs
+pub struct Cup { size: u32 }
+impl Cup { fn open(&self) {} }
+pub fn go(all: Vec<Cup>) { all.iter().filter(|c| c.size > 1).for_each(|c| c.open()); all.iter().map(|c| c.size).max(); for (_, c) in all.iter().enumerate() { c.open(); } }
+@ map_value types.collections
+=== src/lib.rs
+use std::collections::HashMap;
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+pub fn go(all: HashMap<u32, Cup>) { all[&1].open(); all.get(&1).unwrap().open(); for (_, c) in &all { c.open(); } for c in all.values() { c.open(); } }
+@ tuple_value types.collections
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+fn both() -> (Cup, u32) { (Cup, 1) }
+pub fn go() { let (c, _) = both(); c.open(); both().0.open(); }
+@ own_iterator types.iteration
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+pub struct All;
+impl Iterator for All { type Item = Cup; fn next(&mut self) -> Option<Cup> { None } }
+pub fn go() { for c in All { c.open(); } }
+@ impl_iterator types.iteration
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+fn all() -> impl Iterator<Item = Cup> { std::iter::empty() }
+pub fn go() { for c in all() { c.open(); } }
+@ generic_function types.generic
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+fn same<T>(x: T) -> T { x }
+pub fn go() { same(Cup).open(); same::<Cup>(Cup).open(); }
+@ generic_struct types.generic
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+pub struct Holder<T> { item: T }
+impl<T> Holder<T> { fn get(&self) -> &T { &self.item } }
+pub fn go(h: Holder<Cup>) { h.get().open(); h.item.open(); }
+@ generic_bound types.generic
+=== src/lib.rs
+pub trait Close { fn shut(&self); }
+pub fn go<T: Close>(x: T) { x.shut(); }
+pub fn to<T>(x: T) where T: Close { x.shut(); T::shut(&x); }
+@ generic_impl_argument types.generic
+=== src/lib.rs
+pub trait Close { fn shut(&self); }
+pub fn go(x: impl Close) { x.shut(); }
+@ impl_per_type types.generic
+=== src/lib.rs
+pub struct Holder<T>(T);
+impl Holder<u32> { pub fn number(&self) {} }
+impl Holder<bool> { pub fn flag(&self) {} }
+pub fn go(a: Holder<u32>, b: Holder<bool>) { a.number(); b.flag(); }
+@ alias_type types.alias
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+type Mug = Cup;
+type Res<T> = Result<T, ()>;
+pub fn go(m: Mug, r: Res<Cup>) { m.open(); if let Ok(c) = r { c.open(); } }
+@ associated_type types.computed
+=== src/lib.rs
+pub trait Maker { type Made; fn make(&self) -> Self::Made; }
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+pub struct Potter;
+impl Maker for Potter { type Made = Cup; fn make(&self) -> Cup { Cup } }
+pub fn go(p: Potter) { p.make().open(); }
+@ into_type types.computed
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+impl From<u32> for Cup { fn from(_: u32) -> Self { Cup } }
+pub fn go() { let c: Cup = 1.into(); c.open(); Cup::from(1).open(); }
+@ default_value types.computed
+=== src/lib.rs
+#[derive(Default, Clone)]
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+pub fn go() { Cup::default().open(); let c: Cup = Default::default(); c.clone().open(); }
+@ awaited types.promise
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+async fn load() -> Cup { Cup }
+pub async fn go() { load().await.open(); let c = load().await; c.open(); }
+@ closure_result types.inferred
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+pub fn go() { let make = || Cup; make().open(); }
+@ closure_parameter types.inferred
+=== src/lib.rs
+pub struct Cup;
+impl Cup { fn open(&self) {} }
+fn with(f: impl Fn(&Cup)) { f(&Cup) }
+pub fn go() { with(|c| c.open()); }
+@ self_reference types.recursive
+=== src/lib.rs
+pub struct Link { next: Option<Box<Link>>, name: u32 }
+pub fn second(l: &Link) -> &Link { l.next.as_ref().unwrap() }
+pub fn go(l: &Link) -> u32 { second(second(l)).next.as_ref().unwrap().name }
+@ trait_method dispatch.interface
+=== src/lib.rs
+pub trait Shape { fn area(&self) -> u32; }
+pub struct Square;
+impl Shape for Square { fn area(&self) -> u32 { 1 } }
+pub struct Circle;
+impl Shape for Circle { fn area(&self) -> u32 { 2 } }
+pub fn known(s: Square) -> u32 { s.area() }
+pub fn any(s: &dyn Shape) -> u32 { s.area() }
+@ trait_default_method dispatch.override
+=== src/lib.rs
+pub trait Shape { fn sides(&self) -> u32 { 0 } fn twice(&self) -> u32 { self.sides() * 2 } }
+pub struct Square;
+impl Shape for Square { fn sides(&self) -> u32 { 4 } }
+pub struct Dot;
+impl Shape for Dot {}
+pub fn go() -> u32 { Square.sides() + Dot.sides() + Square.twice() }
+@ trait_imported dispatch.interface
+=== src/lib.rs
+mod a;
+use a::Shape;
+pub struct Square;
+impl Shape for Square { fn area(&self) -> u32 { 1 } }
+pub fn go(all: Vec<Box<dyn Shape>>) -> u32 { all[0].area() }
+=== src/a.rs
+pub trait Shape { fn area(&self) -> u32; }
+@ trait_super dispatch.interface
+=== src/lib.rs
+pub trait Named { fn name(&self); }
+pub trait Shape: Named { fn area(&self); }
+pub fn go<T: Shape>(x: T) { x.name(); x.area(); }
+@ trait_on_foreign_type dispatch.interface
+=== src/lib.rs
+pub trait Twice { fn twice(&self) -> u32; }
+impl Twice for u32 { fn twice(&self) -> u32 { self * 2 } }
+pub fn go() -> u32 { 1u32.twice() }
+@ trait_blanket dispatch.interface
+=== src/lib.rs
+pub trait Show { fn shows(&self) {} }
+impl<T> Show for T {}
+pub struct Cup;
+pub fn go() { Cup.shows(); }
+@ trait_same_method dispatch.interface
+=== src/lib.rs
+pub trait A { fn run(&self) {} }
+pub trait B { fn run(&self) {} }
+pub struct Cup;
+impl A for Cup {}
+impl B for Cup {}
+pub fn go() { A::run(&Cup); <Cup as B>::run(&Cup); }
+@ inherent_before_trait dispatch.override
+=== src/lib.rs
+pub trait A { fn run(&self) {} }
+pub struct Cup;
+impl A for Cup {}
+impl Cup { fn run(&self) {} }
+pub fn go() { Cup.run(); }
+@ trait_standard dispatch.outside
+=== src/lib.rs
+use std::fmt;
+pub struct Cup;
+impl fmt::Display for Cup { fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { f.write_str("") } }
+pub fn go() -> String { Cup.to_string() }

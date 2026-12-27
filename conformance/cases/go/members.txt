@@ -1,0 +1,192 @@
+@ method_value_receiver members.method
+=== a.go
+package a
+type box struct{}
+func (b box) open() {}
+func use() { box{}.open() }
+@ method_pointer_receiver members.method
+=== a.go
+package a
+type box struct{}
+func (b *box) open() {}
+func (b *box) shut() { b.open() }
+func use() { b := &box{}; b.open(); var c box; c.open() }
+@ method_other_file members.method
+=== a.go
+package a
+type box struct{}
+=== b.go
+package a
+func (box) open() {}
+func use(b box) { b.open() }
+@ method_on_parameter members.method
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+type door struct{}
+func (door) open() {}
+func use(d door) { d.open() }
+@ method_on_named_type members.method
+=== a.go
+package a
+type size int
+func (s size) twice() size { return s * 2 }
+func use() { size(1).twice() }
+@ method_expression functions.value
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+func use() { f := box.open; f(box{}); g := (*box).open; g(nil) }
+@ method_value functions.value
+=== a.go
+package a
+type box struct{}
+func (box) open() {}
+func use() { f := box{}.open; f() }
+@ field_read_write members.field
+=== a.go
+package a
+type box struct{ size int }
+func use(b *box) { b.size = b.size + 1 }
+@ field_method members.field
+=== a.go
+package a
+type tool struct{}
+func (tool) run() {}
+type box struct{ tool tool }
+func (b box) open() { b.tool.run() }
+@ field_function members.field
+=== a.go
+package a
+type box struct{ hook func() }
+func use(b box) { b.hook() }
+@ embedded_method members.embedded
+=== a.go
+package a
+type base struct{}
+func (base) open() {}
+type box struct{ base }
+func use() { box{}.open() }
+@ embedded_field members.embedded
+=== a.go
+package a
+type base struct{ size int }
+type box struct{ base }
+func use(b box) int { return b.size + b.base.size }
+@ embedded_pointer members.embedded
+=== a.go
+package a
+type base struct{}
+func (*base) open() {}
+type box struct{ *base }
+func use(b box) { b.open() }
+@ embedded_twice members.embedded
+=== a.go
+package a
+type base struct{}
+func (base) open() {}
+type mid struct{ base }
+type box struct{ mid }
+func use(b box) { b.open() }
+@ embedded_hidden members.embedded
+=== a.go
+package a
+type base struct{}
+func (base) open() {}
+type box struct{ base }
+func (box) open() {}
+func use(b box) { b.open(); b.base.open() }
+@ embedded_interface members.embedded
+=== a.go
+package a
+type opener interface{ open() }
+type box struct{ opener }
+func use(b box) { b.open() }
+@ embedded_other_package members.embedded
+=== b/b.go
+package b
+type Base struct{ Size int }
+func (Base) Open() {}
+=== a.go
+package a
+import "pool/CASE/b"
+type box struct{ b.Base }
+func use(x box) { x.Open(); _ = x.Size }
+@ embedded_outside members.embedded
+=== a.go
+package a
+import "sync"
+type box struct{ sync.Mutex }
+type door struct{}
+func (door) Lock() {}
+func use(b *box) { b.Lock() }
+@ literal_fields data.object_literal
+=== a.go
+package a
+type row struct{ id int; name string }
+var r = row{id: 1, name: "a"}
+@ literal_nested data.object_literal
+=== a.go
+package a
+type cell struct{ x int }
+type row struct{ cells []cell; by map[string]cell }
+var r = row{cells: []cell{{x: 1}}, by: map[string]cell{"a": {x: 2}}}
+@ literal_key_variable data.object_literal
+=== a.go
+package a
+var key = "a"
+var m = map[string]int{key: 1}
+@ anonymous_struct data.object_literal
+=== a.go
+package a
+var r = struct{ id int }{id: 1}
+var x = r.id
+@ call_chain members.chain
+=== a.go
+package a
+type query struct{}
+func (q *query) where() *query { return q }
+func (q *query) run() {}
+func start() *query { return nil }
+func use() { start().where().where().run() }
+@ constants data.enum
+=== a.go
+package a
+type color int
+const ( red color = iota; blue )
+func use(c color) bool { return c == blue || c == red }
+@ function_passed functions.value
+=== a.go
+package a
+import "sort"
+func less(i, j int) bool { return true }
+func use() { sort.Slice(nil, less) }
+@ function_in_map functions.value
+=== a.go
+package a
+func one() {}
+var table = map[string]func(){"a": one}
+func use() { table["a"]() }
+@ function_type functions.value
+=== a.go
+package a
+type handler func()
+func (h handler) serve() { h() }
+func one() {}
+func use() { handler(one).serve() }
+@ deferred functions.async
+=== a.go
+package a
+func one() {}
+func use() { defer one(); go one(); defer func() { one() }() }
+@ recursive functions.recursive
+=== a.go
+package a
+func fact(n int) int { if n == 0 { return 1 }; return n * fact(n-1) }
+@ variadic functions.default
+=== a.go
+package a
+func all(x ...int) {}
+func use(x []int) { all(x...); all(1, 2) }

@@ -1,0 +1,92 @@
+@ function_passed functions.value
+=== main.py
+def one(x): return x
+list(map(one, [1]))
+sorted([1], key=one)
+@ function_stored functions.value
+=== main.py
+def one(): pass
+f = one
+f()
+@ method_stored functions.value
+=== main.py
+class Cup:
+    def open(self): pass
+f = Cup().open
+f()
+@ lambda_calls functions.arrow
+=== main.py
+def one(): pass
+f = lambda: one()
+f()
+@ returned_function functions.value
+=== main.py
+def make():
+    def inner(): return 1
+    return inner
+make()()
+@ partial functions.value
+=== main.py
+from functools import partial
+def one(x): return x
+f = partial(one, 1)
+f()
+@ decorator syntax.decorator
+=== main.py
+from functools import wraps
+def logged(f):
+    @wraps(f)
+    def inner(*a): return f(*a)
+    return inner
+@logged
+def one(): pass
+one()
+@ decorator_factory syntax.decorator
+=== main.py
+def named(x):
+    def go(f): return f
+    return go
+class Cup:
+    @named("a")
+    def open(self): pass
+Cup().open()
+@ default_parameter functions.default
+=== main.py
+def size(): return 1
+def go(x=size()): return x
+go()
+@ recursive functions.recursive
+=== main.py
+def fact(n): return 1 if n == 0 else n * fact(n - 1)
+fact(2)
+@ constructor_called functions.constructor
+=== main.py
+def init(): pass
+class Cup:
+    def __init__(self): init()
+Cup()
+@ monkeypatched functions.attached
+=== main.py
+class Cup: pass
+def open_it(self): pass
+Cup.open = open_it
+Cup().open()
+@ nested_class defs.kinds
+=== main.py
+class Outer:
+    class Inner:
+        def open(self): pass
+Outer.Inner().open()
+@ all_kinds defs.kinds
+=== main.py
+A = 1
+b: int = 2
+c, d = 3, 4
+def e(): pass
+async def f(): pass
+class G:
+    h = 1
+    def i(self): self.j = 1
+    @property
+    def k(self): return 1
+type L = int

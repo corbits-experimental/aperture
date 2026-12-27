@@ -1,0 +1,100 @@
+# feature | languages that have it (all: ts go rust py) | what it is
+modules.named | all | names and modules imported by name
+modules.default | ts | default exports
+modules.namespace | ts py | a whole module under a name
+modules.rename | all | imported or exported under another name
+modules.glob | go rust py | everything of a module at once
+modules.reexport | ts rust py | passed on by another module, by name
+modules.reexport_all | ts rust py | everything passed on, in chains
+modules.relative | rust py | relative to the module (super, dots)
+modules.block | rust py | imported inside a function
+modules.side_effect | ts go py | imported only to run it
+modules.dynamic | ts py | imported while running
+modules.commonjs | ts | require and module.exports
+modules.type_only | ts py | imported for types only
+modules.extension | ts | which file a path without or with another extension is
+modules.index | ts rust | a folder as a module
+modules.package_init | py | packages and __init__.py
+modules.package_files | go | files that make one package
+modules.package_name | go | packages not named like their folder
+modules.cycle | ts rust py | modules that import each other
+modules.alias | ts | paths and baseUrl of tsconfig
+modules.workspace | ts go rust | packages of one repository
+modules.package_exports | ts | exports of package.json
+modules.package_imports | ts | imports of package.json
+modules.conditional | go rust py | build tags, cfg, try and if
+modules.test_files | go rust py | tests that use what they test
+modules.external | all | what is not in the project is not mistaken for it
+modules.same_name | all | one name in several modules
+names.shadowing | all | an inner name hides an outer one
+names.hoisting | all | used before it is defined
+names.nested | all | functions in functions, closures
+names.spaces | ts rust | a type and a value of one name
+names.namespace | ts | namespaces
+names.merged | ts | declarations that are merged
+names.same | py | defined again
+names.global | ts py | globals
+names.unrelated | all | same name, but something else
+members.method | all | methods
+members.field | all | fields, read, written and called through
+members.static | ts rust py | static members
+members.private | ts py | private members
+members.accessor | ts py | getters and properties
+members.constructor | ts py | fields that a constructor sets
+members.inherited | ts py | inherited members, super, resolution order
+members.embedded | go | embedded structs and interfaces
+members.computed | ts py | member named by a string
+members.optional | ts | optional chaining
+members.chain | all | calls on the results of calls
+members.class_expression | ts | classes without a name
+members.deref | rust | through Deref and smart pointers
+members.operator | rust py | operators and special methods
+data.object_literal | all | fields of literals, tables of functions
+data.enum | all | enums and constants
+data.destructuring | ts rust | fields taken by patterns
+data.record | py | dataclasses, named tuples, slots
+types.inferred | all | the type of a result
+types.collections | all | elements of lists, maps, tuples, channels
+types.option | rust py | optional values and results
+types.promise | ts rust py | awaited values
+types.generic | all | generics
+types.alias | all | type aliases
+types.composed | ts | unions and intersections
+types.narrowing | ts go py | types known after a check
+types.extends | ts go | interfaces made of others
+types.computed | ts rust | types made from types
+types.iteration | all | iterators and generators
+types.recursive | ts go rust | types that hold themselves
+dispatch.interface | all | what implements an interface or trait
+dispatch.abstract | ts py | abstract methods
+dispatch.override | ts rust py | methods that replace others
+dispatch.structural | ts py | fits without saying so
+dispatch.outside | go rust | interfaces of others
+functions.value | all | functions passed, stored and returned
+functions.arrow | ts py | arrows, lambdas, function expressions
+functions.overload | ts | overloads
+functions.default | ts go py | default and variadic parameters
+functions.generator | ts | generators that call others
+functions.tagged | ts | tagged templates
+functions.attached | ts py | functions put on an object later
+functions.async | ts go | async calls, go and defer
+functions.recursive | all | functions that call themselves
+functions.constructor | ts py | constructors
+syntax.text | all | names in comments and strings are not uses
+syntax.unicode | all | names and texts beyond ASCII
+syntax.layout | ts py | calls over several lines
+syntax.decorator | ts rust py | decorators and attributes
+syntax.jsx | ts | JSX
+syntax.macro | rust | macros
+syntax.broken | ts go rust py | files with syntax errors
+defs.kinds | all | every kind of definition
+defs.variables | ts go | several variables at once
+defs.exports | ts go rust | what others can use
+history.created | git | the commit that adds a function
+history.changed | git | commits that change it
+history.unchanged | git | commits that only change what is around it
+history.file_renamed | git | through renames of files
+history.deleted | git | deleted and restored
+history.merge | git | branches and merges
+history.languages | git | methods of each language
+history.blame | git | whose lines they are

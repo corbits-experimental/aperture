@@ -1,0 +1,130 @@
+@ shadow_parameter names.shadowing
+=== a.go
+package a
+func size() int { return 1 }
+func use(size int) int { return size }
+@ shadow_local names.shadowing
+=== a.go
+package a
+func size() int { return 1 }
+func use() int { size := size(); return size }
+@ shadow_block names.shadowing
+=== a.go
+package a
+var size = 1
+func use() int { if true { size := 2; _ = size }; return size }
+@ shadow_package names.shadowing
+=== b/b.go
+package b
+func Run() {}
+=== a.go
+package a
+import "pool/CASE/b"
+type box struct{}
+func (box) Run() {}
+func use(b box) { b.Run() }
+func all() { b.Run() }
+@ shadow_builtin names.shadowing
+=== a.go
+package a
+func len(x []int) int { return 1 }
+func use() int { return len(nil) }
+@ shadow_result names.shadowing
+=== a.go
+package a
+var err = 1
+func use() (err error) { return err }
+@ shadow_type names.shadowing
+=== a.go
+package a
+type item struct{ a int }
+func use() { type item struct{ b int }; x := item{b: 1}; _ = x.b }
+@ closure names.nested
+=== a.go
+package a
+var total = 1
+func add() func() int { return func() int { return total } }
+@ function_literal names.nested
+=== a.go
+package a
+func use() int { step := func() int { return 1 }; return step() }
+@ later_defined names.hoisting
+=== a.go
+package a
+func use() { later() }
+func later() {}
+@ package_variable_order names.hoisting
+=== a.go
+package a
+var one = two + 1
+var two = 2
+@ field_like_a_function names.unrelated
+=== a.go
+package a
+func closes() {}
+type box struct{ closes int }
+func use(b box) int { return b.closes }
+@ method_of_unknown names.unrelated
+=== a.go
+package a
+type door struct{}
+func (door) Shut() {}
+func use(x interface{ Close() }) { x.Close() }
+@ label names.unrelated
+=== a.go
+package a
+func next() {}
+func use() { next: for { break next } }
+@ in_comment syntax.text
+=== a.go
+package a
+func greet() {}
+// greet() is said here
+/* greet() */
+var a = "greet()"
+@ unicode_before syntax.unicode
+=== a.go
+package a
+func greet(string) {}
+func use() { /* é漢😀 */ greet("é漢😀"); greet("a") }
+@ unicode_name syntax.unicode
+=== a.go
+package a
+func größe() {}
+func use() { größe() }
+@ init_functions defs.kinds
+=== a.go
+package a
+func init() {}
+func init() {}
+@ all_kinds defs.kinds
+=== a.go
+package a
+func a() {}
+type b struct{ c int }
+func (b) d() {}
+type e interface{ f() }
+type g = int
+type h int
+const i = 1
+var j, k = 1, 2
+@ grouped_declarations defs.variables
+=== a.go
+package a
+const (
+	A = iota
+	B
+	c
+)
+var (
+	D = 1
+	e, F = 2, 3
+)
+var _ = A + B + c + D + e + F
+@ exported_names defs.exports
+=== a.go
+package a
+func Yes() {}
+func no() {}
+type Box struct{}
+type box struct{}

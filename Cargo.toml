@@ -1,7 +1,7 @@
 [workspace]
 exclude = ["sidecars"]
 resolver = "3"
-members = ["crates/model","crates/store-api","crates/module-api","crates/core","crates/syntax-kit","crates/sidecar","crates/engine","crates/lib","crates/service","crates/mcp","crates/cli","crates/testkit","crates/render","crates/plugin-host","crates/watch","crates/query","crates/query-flow","crates/store/*","crates/vcs/*","crates/view/*","crates/lang/*","crates/analysis/*","xtask"]
+members = ["crates/model","crates/store-api","crates/module-api","crates/core","crates/syntax-kit","crates/sidecar","crates/engine","crates/lib","crates/service","crates/mcp","crates/cli","crates/testkit","crates/render","crates/plugin-host","crates/watch","crates/query","crates/query-flow","crates/store/*","crates/vcs/*","crates/view/*","crates/lang/*","crates/analysis/*","conformance","xtask"]
 
 [workspace.package]
 version = "0.1.0"

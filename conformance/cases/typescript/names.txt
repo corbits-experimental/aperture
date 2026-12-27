@@ -1,0 +1,145 @@
+@ shadow_parameter names.shadowing
+=== main.ts
+export function size() { return 1; }
+export function use(size: number) { return size; }
+@ shadow_local names.shadowing
+=== main.ts
+export function size() { return 1; }
+export function use() { const size = 2; return size; }
+@ shadow_local_function names.shadowing
+=== main.ts
+export function size() { return 1; }
+export function use() { function size() { return 2; } return size(); }
+@ shadow_block names.shadowing
+=== main.ts
+export const size = 1;
+export function use() { { const size = 2; size; } return size; }
+@ shadow_import names.shadowing
+=== a.ts
+export function size() { return 1; }
+=== main.ts
+import { size } from "./a";
+export function use(size: () => number) { return size(); }
+size();
+@ shadow_catch names.shadowing
+=== main.ts
+export const error = 1;
+export function use() { try { error; } catch (error) { error; } }
+@ shadow_loop names.shadowing
+=== main.ts
+export const row = 1;
+export function use(all: number[]) { for (const row of all) { row; } return row; }
+@ shadow_type_parameter names.shadowing
+=== main.ts
+export interface Item { a: number }
+export function use<Item>(x: Item): Item { return x; }
+@ shadow_global names.shadowing
+=== main.ts
+export function fetch() {}
+fetch();
+@ hoisted_function names.hoisting
+=== main.ts
+later();
+function later() {}
+@ hoisted_var names.hoisting
+=== main.js
+// @ts-nocheck
+export const size = 1;
+export function use() { size; if (size) { var size = 2; } }
+@ nested_functions names.nested
+=== main.ts
+export function outer() {
+  function inner() { return deep(); }
+  function deep() { return 1; }
+  return inner();
+}
+@ nested_same_name names.nested
+=== main.ts
+export function first() { const step = () => 1; return step(); }
+export function second() { const step = () => 2; return step(); }
+@ closure names.nested
+=== main.ts
+const total = 1;
+export const add = () => () => total;
+@ type_and_value names.spaces
+=== main.ts
+interface Row { id: number }
+const Row = { make(): Row { return { id: 1 }; } };
+export const r: Row = Row.make();
+@ namespace_members names.namespace
+=== main.ts
+export namespace Tools { export function cut() {} export const size = 1; }
+Tools.cut();
+Tools.size;
+@ namespace_nested names.namespace
+=== main.ts
+export namespace A { export namespace B { export function cut() {} } }
+A.B.cut();
+@ namespace_merged names.merged
+=== main.ts
+export function make() {}
+export namespace make { export const size = 1; }
+make();
+make.size;
+@ interface_merged names.merged
+=== main.ts
+export interface Row { a: number }
+export interface Row { b: number }
+export const f = (r: Row) => r.a + r.b;
+@ global_declared names.global
+=== globals.d.ts
+declare const VERSION: string;
+=== main.ts
+export const v = VERSION;
+=== tsconfig.json
+{ "compilerOptions": { "moduleDetection": "auto" } }
+@ global_augmented names.global
+=== a.ts
+declare global { interface Window { extra(): void } }
+export {};
+=== main.ts
+window.extra();
+@ property_like_a_function names.unrelated
+=== a.ts
+export function close() {}
+=== main.ts
+export function use(x: { close: number }) { return x.close; }
+@ method_of_unknown names.unrelated
+=== a.ts
+export class Door { close() {} }
+=== main.ts
+export function use(x: any) { x.close(); }
+@ label names.unrelated
+=== main.ts
+export function next() {}
+export function use() { next: for (;;) { break next; } }
+@ in_comment syntax.text
+=== main.ts
+export function greet() {}
+// greet() is called here
+/* greet() and here */
+export const a = "greet()";
+@ in_template syntax.text
+=== main.ts
+export function greet() { return 1; }
+export const a = `${greet()} greet()`;
+@ in_regex syntax.text
+=== main.ts
+export function greet() { return 1; }
+export const a = /greet()/;
+@ unicode_before syntax.unicode
+=== main.ts
+export function greet(_: string) {}
+/* é漢😀 */ greet("é漢😀"); greet("a");
+@ unicode_name syntax.unicode
+=== main.ts
+export function größe() {}
+größe();
+@ crlf_like_blank_lines syntax.layout
+=== main.ts
+
+
+export function greet() {}
+
+  greet
+    ();

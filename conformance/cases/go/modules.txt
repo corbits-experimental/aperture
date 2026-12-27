@@ -1,0 +1,182 @@
+@ import_package modules.named
+=== a/a.go
+package a
+func Greet() {}
+=== main.go
+package main
+import "pool/CASE/a"
+func main() { a.Greet() }
+@ import_renamed modules.rename
+=== a/a.go
+package a
+func Greet() {}
+=== main.go
+package main
+import hello "pool/CASE/a"
+func main() { hello.Greet() }
+@ import_dot modules.glob
+=== a/a.go
+package a
+func Greet() {}
+=== main.go
+package main
+import . "pool/CASE/a"
+func main() { Greet() }
+@ import_blank modules.side_effect
+=== a/a.go
+package a
+func init() {}
+=== main.go
+package main
+import _ "pool/CASE/a"
+func main() {}
+@ package_name_unlike_folder modules.package_name
+=== go-tools/a.go
+package tools
+func Cut() {}
+=== main.go
+package main
+import "pool/CASE/go-tools"
+func main() { tools.Cut() }
+@ package_version_folder modules.package_name
+=== tools/v2/a.go
+package tools
+func Cut() {}
+=== main.go
+package main
+import "pool/CASE/tools/v2"
+func main() { tools.Cut() }
+@ same_package_other_file modules.package_files
+=== a.go
+package main
+func greet() {}
+=== main.go
+package main
+func main() { greet() }
+@ same_name_two_packages modules.same_name
+=== a/a.go
+package a
+func Run() {}
+=== b/b.go
+package b
+func Run() {}
+=== main.go
+package main
+import (
+	"pool/CASE/a"
+	"pool/CASE/b"
+)
+func main() { a.Run(); b.Run() }
+@ same_name_not_imported modules.same_name
+=== a/a.go
+package a
+func Help() {}
+=== main.go
+package main
+func Help() {}
+func main() { Help() }
+@ import_standard modules.external
+=== main.go
+package main
+import "strings"
+func Join() {}
+func main() { strings.Join(nil, "") }
+@ package_like_standard modules.external
+=== strings/a.go
+package strings
+func Join() {}
+=== main.go
+package main
+import (
+	"strings"
+	own "pool/CASE/strings"
+)
+func main() { strings.ToUpper(""); own.Join() }
+@ test_file modules.test_files
+=== a.go
+package a
+func Greet() {}
+=== a_test.go
+package a
+import "testing"
+func TestGreet(t *testing.T) { Greet() }
+@ test_file_outside modules.test_files
+=== a.go
+package a
+func Greet() {}
+=== a_test.go
+package a_test
+import (
+	"testing"
+	"pool/CASE"
+)
+func TestGreet(t *testing.T) { a.Greet() }
+@ build_tags modules.conditional
+=== a_windows.go
+package main
+func system() {}
+=== a_darwin.go
+package main
+func system() {}
+=== a_linux.go
+package main
+func system() {}
+=== main.go
+package main
+func main() { system() }
+@ build_comment modules.conditional
+=== a.go
+//go:build !special
+package main
+func system() {}
+=== b.go
+//go:build special
+package main
+func system() {}
+=== main.go
+package main
+func main() { system() }
+@ internal_package modules.named
+=== internal/a/a.go
+package a
+func Greet() {}
+=== main.go
+package main
+import "pool/CASE/internal/a"
+func main() { a.Greet() }
+@ workspace_modules modules.workspace alone
+=== go.work
+go 1.24
+use (
+	./one
+	./two
+)
+=== one/go.mod
+module example.com/one
+go 1.24
+=== one/a.go
+package one
+func Greet() {}
+=== two/go.mod
+module example.com/two
+go 1.24
+=== two/main.go
+package main
+import "example.com/one"
+func main() { one.Greet() }
+@ replaced_module modules.workspace alone
+=== app/go.mod
+module example.com/app
+go 1.24
+require example.com/lib v0.0.0
+replace example.com/lib => ../lib
+=== app/main.go
+package main
+import "example.com/lib/deep"
+func main() { deep.Greet() }
+=== lib/go.mod
+module example.com/lib
+go 1.24
+=== lib/deep/a.go
+package deep
+func Greet() {}

@@ -1,0 +1,250 @@
+@ method_call members.method
+=== main.py
+class Cup:
+    def open(self): pass
+    def shut(self): self.open()
+Cup().shut()
+@ method_on_variable members.method
+=== main.py
+class Cup:
+    def open(self): pass
+c = Cup()
+c.open()
+@ method_same_name members.method
+=== main.py
+class Cup:
+    def open(self): pass
+class Door:
+    def open(self): pass
+Door().open()
+@ method_annotated members.method
+=== main.py
+class Cup:
+    def open(self): pass
+class Door:
+    def open(self): pass
+def go(d: Door): d.open()
+go(Door())
+@ method_annotated_text members.method
+=== main.py
+def go(c: "Cup"): c.open()
+class Cup:
+    def open(self): pass
+go(Cup())
+@ attribute_read_write members.field
+=== main.py
+class Cup:
+    def __init__(self): self.size = 1
+    def grow(self): self.size = self.size + 1
+c = Cup()
+c.grow()
+c.size
+@ attribute_method members.field
+=== main.py
+class Tool:
+    def run(self): pass
+class Cup:
+    def __init__(self): self.tool = Tool()
+    def go(self): self.tool.run()
+Cup().go()
+@ attribute_from_parameter members.constructor
+=== main.py
+class Tool:
+    def run(self): pass
+class Cup:
+    def __init__(self, tool: Tool): self.tool = tool
+    def go(self): self.tool.run()
+Cup(Tool()).go()
+@ class_attribute members.static
+=== main.py
+class Cup:
+    SIZE = 1
+    def go(self): return self.SIZE
+Cup.SIZE
+Cup().go()
+@ class_method members.static
+=== main.py
+class Cup:
+    @classmethod
+    def make(cls): return cls.new()
+    @staticmethod
+    def new(): return Cup()
+    def open(self): pass
+Cup.make().open()
+@ property_read members.accessor
+=== main.py
+class Cup:
+    @property
+    def size(self): return 1
+Cup().size
+@ property_type members.accessor
+=== main.py
+class Tool:
+    def run(self): pass
+class Cup:
+    @property
+    def tool(self) -> Tool: return Tool()
+Cup().tool.run()
+@ inherited_method members.inherited
+=== a.py
+class Base:
+    def open(self): pass
+=== main.py
+from CASE.a import Base
+class Cup(Base):
+    def go(self): self.open()
+Cup().go()
+Cup().open()
+@ inherited_through_module members.inherited
+=== a.py
+class Base:
+    def open(self): pass
+=== main.py
+from CASE import a
+class Cup(a.Base): pass
+Cup().open()
+@ super_method members.inherited
+=== main.py
+class Base:
+    def open(self): pass
+class Cup(Base):
+    def open(self): super().open()
+Cup().open()
+@ method_order members.inherited
+=== main.py
+class A:
+    def open(self): pass
+class B:
+    def open(self): pass
+class Cup(B, A): pass
+Cup().open()
+@ diamond members.inherited
+=== main.py
+class Base:
+    def open(self): pass
+class Left(Base): pass
+class Right(Base):
+    def open(self): pass
+class Cup(Left, Right): pass
+Cup().open()
+@ private_name members.private
+=== main.py
+class Cup:
+    def _open(self): pass
+    def go(self): self._open()
+Cup().go()
+@ enum_members data.enum
+=== a.py
+from enum import Enum
+class Color(Enum):
+    RED = 1
+    BLUE = 2
+=== main.py
+from CASE.a import Color
+Color.RED
+Color.BLUE
+@ dataclass_fields data.record
+=== main.py
+from dataclasses import dataclass
+@dataclass
+class Row:
+    id: int
+    name: str = ""
+r = Row(id=1)
+r.id
+r.name
+@ dataclass_method data.record
+=== main.py
+from dataclasses import dataclass
+class Tool:
+    def run(self): pass
+@dataclass
+class Cup:
+    tool: Tool
+Cup(Tool()).tool.run()
+@ named_tuple data.record
+=== main.py
+from typing import NamedTuple
+class Row(NamedTuple):
+    id: int
+Row(1).id
+@ slots data.record
+=== main.py
+class Cup:
+    __slots__ = ("size",)
+    def __init__(self): self.size = 1
+Cup().size
+@ dictionary_functions data.object_literal
+=== main.py
+def one(): pass
+table = {"a": one}
+table["a"]()
+@ call_chain members.chain
+=== main.py
+class Query:
+    def where(self): return self
+    def run(self): pass
+Query().where().where().run()
+@ get_attribute members.computed
+=== main.py
+class Cup:
+    def open(self): pass
+getattr(Cup(), "open")()
+@ operator_method members.operator
+=== main.py
+class Sum:
+    def __add__(self, other): return self
+    def show(self): pass
+(Sum() + Sum()).show()
+@ context_manager members.operator
+=== main.py
+class Cup:
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+    def open(self): pass
+with Cup() as c: c.open()
+@ call_method members.operator
+=== main.py
+class Tool:
+    def __call__(self): pass
+t = Tool()
+t()
+@ overridden_method dispatch.override
+=== main.py
+class Shape:
+    def sides(self): return 0
+class Square(Shape):
+    def sides(self): return 4
+def go(s: Shape): return s.sides()
+go(Shape())
+@ abstract_method dispatch.abstract
+=== main.py
+from abc import ABC, abstractmethod
+class Shape(ABC):
+    @abstractmethod
+    def area(self): ...
+    def twice(self): return self.area() * 2
+class Square(Shape):
+    def area(self): return 1
+class Circle(Shape):
+    def area(self): return 2
+Square().twice()
+Circle().twice()
+@ duck_typing dispatch.structural
+=== main.py
+class Dog:
+    def speaks(self): pass
+class Cat:
+    def speaks(self): pass
+def go(x): x.speaks()
+go(Dog())
+go(Cat())
+@ protocol dispatch.interface
+=== main.py
+from typing import Protocol
+class Runner(Protocol):
+    def runs(self): ...
+class Dog(Runner):
+    def runs(self): pass
+def go(r: Runner): r.runs()
+go(Dog())

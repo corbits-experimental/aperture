@@ -1,0 +1,53 @@
+@ broken_statement syntax.broken
+=== src/lib.rs
+pub fn greet() {}
+pub fn go() {
+    greet();
+!!     let = ;
+    greet();
+}
+pub fn after() { go(); greet(); }
+@ broken_member syntax.broken
+=== src/lib.rs
+pub struct Cup;
+impl Cup { pub fn open(&self) {} pub fn shut(&self) { self.open(); } }
+pub fn go(c: Cup) {
+    c.open();
+!!     c.
+    c.shut();
+}
+pub fn after(c: Cup) { c.open(); go(c); }
+@ broken_call syntax.broken
+=== src/lib.rs
+pub fn greet(_: u32) {}
+pub fn go() {
+    greet(1);
+!!     greet(1, 
+    greet(2);
+}
+pub fn after() { go(); greet(3); }
+@ broken_function_begun syntax.broken
+=== src/lib.rs
+pub fn greet() {}
+!! pub fn half(a: 
+pub fn after() { greet(); }
+pub fn last() { after(); }
+@ broken_import syntax.broken
+=== src/lib.rs
+mod a;
+!! use a::{
+use a::greet;
+pub fn go() { greet(); }
+=== src/a.rs
+pub fn greet() {}
+@ broken_merge syntax.broken
+=== src/lib.rs
+pub fn greet() {}
+pub fn go() {
+!! <<<<<<< HEAD
+    greet();
+!! =======
+!!     leave();
+!! >>>>>>> other
+}
+pub fn after() { go(); greet(); }

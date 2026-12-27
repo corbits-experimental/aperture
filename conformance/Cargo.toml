@@ -1,0 +1,14 @@
+[package]
+name = "aperture-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "What Aperture gets right, feature by feature, against compilers and Git"
+publish = false
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+aperture-lib = { path = "../crates/lib" }
+serde_json.workspace = true
+tempfile.workspace = true

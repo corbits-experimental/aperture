@@ -73,10 +73,12 @@ for crate in crates:
                 at = a + name.start(); l = bisect.bisect_right(starts, at) - 1
                 before, after = text[max(0, at - 200):at], text[b:b + 200].lstrip()
                 if re.search(r'\b(fn|struct|enum|trait|mod|type|const|static|union)\s+$', before) and (to[0] == me or re.search(r'\bmod\s+$', before)): continue
-                member, call = before.rstrip().endswith('.'), bool(re.match(r'(::<[^()]*>)?\(', after))
+                member, call = before.rstrip().endswith('.') and not before.rstrip().endswith('..'), bool(re.match(r'(::<[^()]*>)?\(', after))
                 # Variables and parameters are linked too, but are no definitions.
                 if to[0] == me and not member and not name[0][0].isupper():
                     line = text[starts[to[1] - 1]:].split('\n', 1)[0]
-                    if not re.search(r'\b(fn|struct|enum|trait|mod|type|const|static|union|macro_rules!)\s+' + name[0] + r'\b', line): continue
+                    if not re.search(r'\b(fn|struct|enum|trait|mod|type|const|static|union|macro_rules!)\s+' + name[0] + r'\b', line):
+                        if os.environ.get('LOCALS'): print(me, l + 1, len(text[starts[l]:at].encode()), 'local', *to, sep='\t')
+                        continue
                 kind = 'method' if member and call else 'field' if member else 'call' if call else 'name'
                 print(me, l + 1, len(text[starts[l]:at].encode()), kind, *to, sep='\t')

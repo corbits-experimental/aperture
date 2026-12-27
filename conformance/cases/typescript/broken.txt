@@ -1,0 +1,49 @@
+@ broken_statement syntax.broken
+=== main.ts
+export function greet() {}
+greet();
+!! const = ;
+export function after() { greet() }
+after();
+@ broken_member syntax.broken
+=== main.ts
+class Cup { open() {} shut() { this.open() } }
+export function go(c: Cup) {
+  c.open();
+!!   c.
+  c.shut();
+}
+export function after(c: Cup) { c.open(); go(c) }
+@ broken_call syntax.broken
+=== main.ts
+export function greet(a?: number) {}
+export function go() {
+  greet();
+!!   greet(1, 
+  greet(2);
+}
+export function after() { go(); greet() }
+@ broken_function_begun syntax.broken
+=== main.ts
+export function greet() {}
+!! export function half(a: 
+export function after() { greet() }
+after();
+@ broken_import syntax.broken
+=== a.ts
+export function greet() {}
+=== main.ts
+!! import { 
+import { greet } from './a'
+greet();
+@ broken_merge syntax.broken
+=== main.ts
+export function greet() {}
+export function go() {
+!! <<<<<<< HEAD
+  greet();
+!! =======
+!!   leave();
+!! >>>>>>> other
+}
+export function after() { go(); greet() }

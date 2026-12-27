@@ -1,0 +1,145 @@
+@ shadow_parameter names.shadowing
+=== main.py
+def size(): return 1
+def go(size): return size
+go(1)
+@ shadow_local names.shadowing
+=== main.py
+def size(): return 1
+def go():
+    size = 2
+    return size
+go()
+@ shadow_function_inside names.shadowing
+=== main.py
+def size(): return 1
+def go():
+    def size(): return 2
+    return size()
+go()
+size()
+@ shadow_builtin names.shadowing
+=== main.py
+def len(x): return 1
+len([])
+@ shadow_comprehension names.shadowing
+=== main.py
+def row(): pass
+[row for row in [1]]
+row()
+@ shadow_class_scope names.shadowing
+=== main.py
+def size(): return 1
+class Cup:
+    def size(self): return 2
+    def go(self): return size()
+Cup().go()
+@ shadow_except names.shadowing
+=== main.py
+def err(): pass
+def go():
+    try: 1 / 0
+    except ZeroDivisionError as err: return err
+go()
+@ shadow_import_local names.shadowing
+=== a.py
+def size(): return 1
+=== main.py
+from CASE.a import size
+def go(size): return size()
+go(size)
+@ redefined names.same
+=== main.py
+def one(): return 1
+def one(): return 2
+one()
+@ redefined_conditionally modules.conditional
+=== main.py
+import sys
+if sys.version_info > (3, 0):
+    def one(): return 1
+else:
+    def one(): return 2
+one()
+@ global_statement names.global
+=== main.py
+total = 0
+def add():
+    global total
+    total = total + 1
+add()
+total
+@ nonlocal_statement names.nested
+=== main.py
+def outer():
+    n = 0
+    def add():
+        nonlocal n
+        n = n + 1
+        return n
+    return add()
+outer()
+@ closure names.nested
+=== main.py
+TOTAL = 1
+def outer():
+    def inner(): return deep() + TOTAL
+    def deep(): return 1
+    return inner()
+outer()
+@ later_defined names.hoisting
+=== main.py
+def go(): return later()
+def later(): return 1
+go()
+@ walrus names.shadowing
+=== main.py
+def n(): return 1
+def go():
+    if (n := 2) > 1: return n
+go()
+@ method_of_unknown names.unrelated
+=== main.py
+class Door:
+    def close(self): pass
+def go(x): x.close()
+import io
+go(io.StringIO())
+@ attribute_like_a_function names.unrelated
+=== main.py
+def shut(): pass
+class Door:
+    def __init__(self): self.shut = 1
+Door().shut
+@ keyword_argument names.unrelated
+=== main.py
+def size(): return 1
+def go(size=0): return size
+go(size=2)
+@ in_comment syntax.text
+=== main.py
+def greet(): pass
+# greet() is said here
+"""greet() here"""
+a = "greet()"
+@ in_fstring syntax.text
+=== main.py
+def greet(): return 1
+a = f"{greet()} greet()"
+b = f"{greet()!r:>{greet()}}"
+@ unicode_before syntax.unicode
+=== main.py
+def greet(x): return x
+("é漢😀", greet("é漢😀"), greet("a"))
+@ unicode_name syntax.unicode
+=== main.py
+def größe(): pass
+größe()
+@ several_lines syntax.layout
+=== main.py
+def greet(*x): return x
+greet(
+    greet(1),
+    greet \
+        (2),
+)

@@ -1,0 +1,163 @@
+@ function_passed functions.value
+=== main.ts
+function step() {}
+[1].forEach(step);
+setTimeout(step, 1);
+@ function_stored functions.value
+=== main.ts
+function step() {}
+const run = step;
+run();
+@ function_in_table functions.value
+=== main.ts
+function a() {}
+function b() {}
+const table = { a, b };
+export const f = (k: "a" | "b") => table[k]();
+@ function_returned functions.value
+=== main.ts
+function make() { return () => 1; }
+make()();
+@ method_passed functions.value
+=== main.ts
+class Box { open() {} go() { [1].forEach(this.open); } }
+export const b = new Box();
+@ bound_method functions.value
+=== main.ts
+class Box { open() {} }
+const b = new Box();
+const o = b.open.bind(b);
+o();
+b.open.call(b);
+@ arrow_function functions.arrow
+=== main.ts
+export const add = (a: number) => a;
+add(1);
+@ function_expression functions.arrow
+=== main.ts
+export const add = function inner(a: number): number { return a ? inner(a - 1) : 0; };
+add(1);
+@ immediately_called functions.arrow
+=== main.ts
+function go() {}
+(() => { go(); })();
+@ overloads functions.overload
+=== main.ts
+export function read(a: string): string;
+export function read(a: number): number;
+export function read(a: any) { return a; }
+read("a");
+read(1);
+@ default_parameter functions.default
+=== main.ts
+function size() { return 1; }
+export function make(a = size()) { return a; }
+@ generator functions.generator
+=== main.ts
+function* inner() { yield 1; }
+export function* outer() { yield* inner(); }
+@ tagged_template functions.tagged
+=== main.ts
+function sql(_: TemplateStringsArray) {}
+sql`select`;
+@ assigned_to_prototype functions.attached
+=== main.js
+function Box() {}
+Box.prototype.open = function () {};
+new Box().open();
+@ property_of_function functions.attached
+=== main.ts
+export function make() {}
+make.fast = () => 1;
+make.fast();
+@ async_function functions.async
+=== main.ts
+async function load() {}
+export async function go() { await load(); void load(); }
+@ recursive functions.recursive
+=== main.ts
+export function fact(n: number): number { return n ? n * fact(n - 1) : 1; }
+@ constructor_called functions.constructor
+=== main.ts
+export class Box { constructor() { init(); } }
+function init() {}
+new Box();
+@ super_constructor functions.constructor
+=== main.ts
+class A { constructor(_: number) {} }
+export class B extends A { constructor() { super(1); } }
+@ decorator_function syntax.decorator
+=== main.ts
+function logged(_: unknown, _c: unknown) {}
+@logged
+export class Box { @logged open() {} }
+@ decorator_factory syntax.decorator
+=== main.ts
+function named(_: string) { return (_a: unknown, _b: unknown) => {}; }
+export class Box { @named("a") open() {} }
+@ jsx_component syntax.jsx
+=== env.d.ts
+declare namespace JSX { interface IntrinsicElements { div: {} } interface Element {} interface ElementChildrenAttribute { children: {} } }
+=== a.tsx
+export function Button(_: { label: string }) { return null as any; }
+=== main.tsx
+import { Button } from "./a";
+export const x = <Button label="a" />;
+export const y = <Button label="b"></Button>;
+=== tsconfig.json
+{ "compilerOptions": { "jsx": "preserve", "moduleDetection": "auto" } }
+@ jsx_member syntax.jsx
+=== env.d.ts
+declare namespace JSX { interface IntrinsicElements { div: {} } interface Element {} }
+=== main.tsx
+function Item() { return null as any; }
+const Menu = { Item };
+export const x = <Menu.Item />;
+=== tsconfig.json
+{ "compilerOptions": { "jsx": "preserve", "moduleDetection": "auto" } }
+@ jsx_expression syntax.jsx
+=== env.d.ts
+declare namespace JSX { interface IntrinsicElements { div: { onClick?: () => void; children?: unknown } } interface Element {} interface ElementChildrenAttribute { children: {} } }
+=== main.tsx
+function click() {}
+function text() { return "a"; }
+function Box(_: { onClick(): void; children?: unknown }) { return null as any; }
+export const x = <Box onClick={click}>{text()}</Box>;
+=== tsconfig.json
+{ "compilerOptions": { "jsx": "preserve", "moduleDetection": "auto" } }
+@ jsx_intrinsic syntax.jsx
+=== env.d.ts
+declare namespace JSX { interface IntrinsicElements { div: {} } interface Element {} }
+=== main.tsx
+export const x = <div />;
+=== tsconfig.json
+{ "compilerOptions": { "jsx": "preserve", "moduleDetection": "auto" } }
+@ var_kinds defs.variables
+=== main.ts
+export let a = 1, b = 2;
+var c = 3;
+export const [d, e] = [4, 5];
+const all = { f: 6, g: 7 };
+export const { f, g: h } = all;
+c;
+@ export_later defs.exports
+=== main.ts
+function one() {}
+class Two {}
+const three = 3;
+function four() {}
+export { one, Two, three };
+four();
+@ export_default_later defs.exports
+=== main.ts
+function one() {}
+export default one;
+@ all_kinds defs.kinds
+=== main.ts
+export function a() {}
+export class B { c = 1; d() {} get e() { return 1; } }
+export interface F { g: number; h(): void }
+export type I = number;
+export enum J { K }
+export namespace L { export const m = 1; }
+export abstract class N { abstract o(): void }

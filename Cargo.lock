@@ -359,6 +359,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aperture-conformance"
+version = "0.1.0"
+dependencies = [
+ "aperture-lib",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "aperture-core"
 version = "0.1.0"
 dependencies = [
