@@ -81,9 +81,9 @@ enum Cmd {
     /// Uses of a symbol
     Refs { target: String, #[arg(long, default_value = "best")] policy: String, #[arg(short, long)] kind: Vec<String> },
     /// Functions that call a symbol, level by level
-    Callers { target: String, #[arg(short, long, default_value_t = 3)] depth: u32 },
+    Callers { target: String, #[arg(short, long, default_value_t = 1)] depth: u32 },
     /// Functions a symbol calls, level by level
-    Callees { target: String, #[arg(short, long, default_value_t = 3)] depth: u32 },
+    Callees { target: String, #[arg(short, long, default_value_t = 1)] depth: u32 },
     /// Files and packages a file imports, or with --reverse its importers; of a directory, what it uses, and of two, through which names
     Deps { target: String, on: Option<String>, #[arg(short, long)] reverse: bool, #[arg(short, long, default_value_t = 1)] depth: u32, #[arg(short, long)] mechanism: Option<String>, #[arg(long)] tests: bool },
     /// Comments of a file, range or symbol; everything without a target

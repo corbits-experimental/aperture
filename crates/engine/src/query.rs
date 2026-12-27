@@ -295,7 +295,8 @@ impl Engine {
         Ok(Refs { symbol: (&n).into(), total, by_confidence: by, references, caution })
     }
 
-    /// Callers (`In`) or callees (`Out`) as a tree of at most `depth` levels;
+    /// Callers (`In`), at the line of the call, or callees (`Out`), at that of
+    /// their definition, as a tree of at most `depth` levels;
     /// whether `limit` cut it, and how many of its ends go on further down.
     pub fn calls(&self, target: &str, dir: Direction, depth: u32, limit: usize) -> Result<(TreeNode, bool, usize)> {
         let n = self.select(target)?;
@@ -313,15 +314,28 @@ impl Engine {
             let told = |e: &Edge<'_>| if e.confidence() > Confidence::Heuristic { "" } else { " (a guess from the name)" };
             const BY_TYPE: &str = " (dynamic dispatch)";
             let callers = |i: usize| cx.g.inc(i).filter(|e| e.0.kind == EdgeKind::Calls);
-            let mut next: Vec<(usize, &str)> = match cx.dir {
-                Direction::In => callers(i).map(|(e, j)| (j, told(&e))).chain(cx.v.above(i).flat_map(callers).map(|(_, j)| (j, BY_TYPE))).collect(),
-                Direction::Out => cx.g.out(i).filter(|e| e.0.kind == EdgeKind::Calls).flat_map(|(e, j)| std::iter::once((j, told(&e))).chain(cx.v.below(j).map(|o| (o, BY_TYPE)))).collect(),
+            let mut next: Vec<(usize, &str, u32)> = match cx.dir {
+                Direction::In => callers(i).map(|(e, j)| (j, told(&e), e.line)).chain(cx.v.above(i).flat_map(callers).map(|(e, j)| (j, BY_TYPE, e.line))).collect(),
+                Direction::Out => cx.g.out(i).filter(|e| e.0.kind == EdgeKind::Calls).flat_map(|(e, j)| std::iter::once((j, told(&e), 0)).chain(cx.v.below(j).map(|o| (o, BY_TYPE, 0)))).collect(),
             };
             if depth == 0 { cx.open += usize::from(next.iter().any(|n| n.0 != i)); return t; }
-            next.sort_by_key(|(j, may)| (cx.g.at(*j).path().to_string(), cx.g.at(*j).start, *j, *may));
-            next.dedup_by_key(|x| x.0);
+            next.sort_by_key(|(j, may, line)| (cx.g.at(*j).path().to_string(), cx.g.at(*j).start, *j, *may, *line));
+            next.dedup();
             cx.path.push(i);
-            for (j, may) in next { if *left == 0 { break; } *left -= 1; let mut c = go(cx, j, depth - 1, left, label); c.label.push_str(may); t.children.push(c); }
+            for all in next.chunk_by(|a, b| a.0 == b.0) {
+                if *left == 0 { break; }
+                *left -= 1;
+                let (j, may, line) = all[0];
+                let mut c = go(cx, j, depth - 1, left, label);
+                c.label.push_str(may);
+                // Whoever looks for a call wants its line, not that of the function around it.
+                if line > 0 && let Some(at) = &mut c.at { at.line = line; }
+                let mut more: Vec<u32> = all.iter().map(|x| x.2).filter(|l| *l != line).collect();
+                more.sort_unstable();
+                more.dedup();
+                if !more.is_empty() { c.label.push_str(&format!(" (also in line {})", more.iter().map(u32::to_string).collect::<Vec<_>>().join(", "))); }
+                t.children.push(c);
+            }
             cx.path.pop();
             t
         }

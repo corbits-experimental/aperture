@@ -148,4 +148,8 @@ fn few_guesses() {
 fn callers_say_if_there_are_more() {
     let (_d, a) = project(&[("a.ts", "export function a() {}\nexport function b() { a() }\nexport function c() { b() }\nexport function d() { c() }\n")]);
     assert_eq!([1, 2, 3].map(|n| a.calls("a", aperture_lib::store_api::Direction::In, n, 100).unwrap().2), [1, 1, 0]);
+    // Each at the line of its call, not that of the function around it.
+    let (_d, a) = project(&[("a.ts", "export function a() {}\nexport function b() {\n  a()\n  a()\n}\n")]);
+    let (t, ..) = a.calls("a", aperture_lib::store_api::Direction::In, 1, 100).unwrap();
+    assert_eq!((t.children.len(), t.children[0].at.as_ref().unwrap().line, t.children[0].label.as_str()), (1, 3, "b (also in line 4)"));
 }

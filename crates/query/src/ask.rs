@@ -206,7 +206,7 @@ impl Analysis for Ask {
     fn manifest(&self) -> Manifest {
         Manifest::new("ask", "Answers a question in Aperture's own query language (experimental); without a query, explains the language").group("search").words("query,language,data flow,call path,chain of calls,any question,filter,longer than,more than")
             .param("query", "such as: find functions f where f.complexity > 15 and not tests calls+ f", "").about().param("explain", "also list the steps taken", false)
-            .param("commits", "how much history to know", 20_000u64).param("limit", "rows, if the query sets no limit; 0 is 100, of which few rest only on a name that is the same", 0u64)
+            .param("commits", "how much history to know", 1_000_000u64).param("limit", "rows, if the query sets no limit; 0 is 100, of which few rest only on a name that is the same", 0u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let src = cx.params.str("query");

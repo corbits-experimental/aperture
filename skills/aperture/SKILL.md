@@ -5,7 +5,7 @@ description: Answers questions about a codebase with the `aperture` command, fro
 
 # Aperture
 
-`aperture` is an installed program: run it by that name, in the project. A project needs `aperture index` once, which can take minutes: if a command says that there is no index, run that in the background or with a long timeout, and again if it was stopped. After that, each command updates the index by itself. Add `-f text`, because the default is long JSON. Use only commands, options and properties that you see here or in `--help`, and write an `ask` query only if nothing else below fits.
+This page only says how to ask: nothing is running yet. `aperture` is an installed program: run it by that name, in the project, and answer from what it prints. A project needs `aperture index` once, which can take minutes: if a command says that there is no index, run that in the background or with a long timeout, and again if it was stopped. After that, each command updates the index by itself. Add `-f text`, because the default is long JSON. Use only commands, options and properties that you see here or in `--help`, and write an `ask` query only if nothing else below fits.
 
 ## About some code
 
@@ -13,7 +13,7 @@ NAME is `load`, `Cart.total` or `src/cart.ts#load`.
 
 | Question | Command |
 |---|---|
-| Who calls it; what does it call | `aperture callers NAME`; `aperture callees NAME` |
+| Who calls it; what does it call | `aperture callers NAME`; `aperture callees NAME`; with `-d 5` also through others, up to 5 steps |
 | Every use of it | `aperture refs NAME` |
 | Where is it, what is it | `aperture symbol NAME` |
 | Where is some topic or word | `aperture search "WORDS"` |
