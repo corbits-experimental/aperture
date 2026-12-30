@@ -99,6 +99,7 @@ pub struct Engine {
     asks_first: std::sync::atomic::AtomicBool,
     /// Counts store changes, so a graph read during one is not kept.
     epoch: AtomicU64,
+    revision: Mutex<Option<(u64, aperture_model::BlobId)>>,
     file_changes: Mutex<Option<FileEpoch>>,
     track_files: std::sync::atomic::AtomicBool,
     watcher: std::sync::OnceLock<Arc<dyn Watcher>>,
@@ -118,7 +119,7 @@ impl Engine {
         config.limits.check(&modules.limits).map_err(Error::invalid)?;
         let texts = text::Texts::new(config.limits.share(text::KEPT));
         let tests = Tests::new(&config.tests, modules.languages.clone())?;
-        Ok(Engine { root, config, modules, tests, stores, state: RwLock::new(state), graph: Mutex::new(None), kept: Default::default(), texts, loading: Mutex::new(()), asks_first: Default::default(), epoch: AtomicU64::new(0), file_changes: Default::default(), track_files: Default::default(), watcher: Default::default(), pending: Default::default(), resident: Default::default() })
+        Ok(Engine { root, config, modules, tests, stores, state: RwLock::new(state), graph: Mutex::new(None), kept: Default::default(), texts, loading: Mutex::new(()), asks_first: Default::default(), epoch: AtomicU64::new(0), revision: Default::default(), file_changes: Default::default(), track_files: Default::default(), watcher: Default::default(), pending: Default::default(), resident: Default::default() })
     }
     /// Let refreshes ask this instead of walking a large project. Worthwhile
     /// for processes that stay.

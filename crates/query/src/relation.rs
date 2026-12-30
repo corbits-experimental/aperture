@@ -3,14 +3,77 @@
 use crate::net::{Net, Seen};
 use aperture_model::{Error, Limits, Result, Progress};
 use std::sync::Arc;
+use std::cmp::Ordering;
+use std::hash::{Hash, Hasher};
+
+/// A finite binary64 value. Normalizing zero gives equal reals identical bits.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub struct Real(f64);
+impl Real {
+    pub(crate) fn new(n: f64) -> Option<Self> {
+        n.is_finite().then_some(Self(if n == 0.0 { 0.0 } else { n }))
+    }
+    pub fn get(self) -> f64 { self.0 }
+    pub(crate) fn integer(self) -> Option<i64> {
+        if self.0.fract() != 0.0 { return None; }
+        i64::try_from(self.0 as i128).ok()
+    }
+    fn cmp_int(self, n: i64) -> Ordering {
+        // A saturating i128 cast stays outside the i64 range on overflow.
+        (self.0 as i128).cmp(&i128::from(n)).then_with(|| self.0.fract().partial_cmp(&0.0).unwrap())
+    }
+}
+impl std::fmt::Display for Real {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f, "{:?}", self.0) }
+}
 
 /// One value in a fact. Things (functions, commits, places) are numbers that
 /// mean something only to the relations that share them.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Val { Id(u32), Int(i64), Text(Arc<str>), /// There is a value, and nobody knows which. Every condition on it is
+#[derive(Clone, Debug)]
+pub enum Val { Id(u32), Int(i64), Real(Real), Text(Arc<str>), /// There is a value, and nobody knows which. Every condition on it is
     /// possibly so, and possibly not.
     Unknown }
+impl PartialEq for Val {
+    fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
+}
+impl Eq for Val {}
+impl PartialOrd for Val {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
+}
+impl Ord for Val {
+    fn cmp(&self, other: &Self) -> Ordering {
+        match (self, other) {
+            (Self::Id(a), Self::Id(b)) => a.cmp(b),
+            (Self::Int(a), Self::Int(b)) => a.cmp(b),
+            (Self::Real(a), Self::Real(b)) => a.get().total_cmp(&b.get()),
+            (Self::Real(a), Self::Int(b)) => a.cmp_int(*b),
+            (Self::Int(a), Self::Real(b)) => b.cmp_int(*a).reverse(),
+            (Self::Text(a), Self::Text(b)) => a.cmp(b),
+            _ => self.kind().cmp(&other.kind()),
+        }
+    }
+}
+impl Hash for Val {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.kind().hash(state);
+        match self {
+            Self::Id(i) => i.hash(state),
+            Self::Int(i) => i.hash(state),
+            Self::Real(r) => match r.integer() {
+                Some(i) => i.hash(state),
+                None => r.get().to_bits().hash(state),
+            },
+            Self::Text(t) => t.hash(state),
+            Self::Unknown => {}
+        }
+    }
+}
 impl Val {
+    pub(crate) fn kind(&self) -> u8 {
+        match self { Self::Id(_) => 0, Self::Int(_) | Self::Real(_) => 1, Self::Text(_) => 2, Self::Unknown => 3 }
+    }
+    /// Non-finite inputs have no numeric value in the query language.
+    pub fn real(n: f64) -> Val { Real::new(n).map_or(Self::Unknown, Self::Real) }
     pub fn text(s: &str) -> Val { Val::Text(s.into()) }
     pub fn id(&self) -> Option<u32> { if let Val::Id(i) = self { Some(*i) } else { None } }
 }
@@ -56,7 +119,7 @@ pub trait Relation {
 
 /// The facts of one version of a project.
 #[derive(Default)]
-pub struct Database<'a> { relations: Vec<Box<dyn Relation + 'a>>, pub limits: Limits, pub progress: Progress }
+pub struct Database<'a> { index:std::cell::OnceCell<rustc_hash::FxHashMap<String,usize>>, relations: Vec<Box<dyn Relation + 'a>>, pub limits: Limits, pub progress: Progress }
 impl<'a> Database<'a> {
     pub(crate) fn incomplete(&self) -> bool { self.relations.iter().any(|r| r.gave_up()) }
     /// Substitute an equivalent lookup strategy in this private query database.
@@ -64,9 +127,22 @@ impl<'a> Database<'a> {
         let slot=self.relations.iter_mut().find(|p|p.name()==r.name()).expect("registered relation");
         *slot=Box::new(r);
     }
-    pub fn add(&mut self, r: impl Relation + 'a) -> &mut Self { self.relations.push(Box::new(r)); self }
+    pub fn add(&mut self, r: impl Relation + 'a) -> &mut Self { self.index.take(); self.relations.push(Box::new(r)); self }
     pub fn get(&self, name: &str) -> Result<&(dyn Relation + 'a)> {
-        self.relations.iter().find(|r| r.name() == name).map(|r| &**r).ok_or_else(|| {
+        // The first supplier usually contains the graph's primary table.
+        // Other relations can follow hundreds of lazy assertion columns.
+        if let Some(first) = self.relations.first() && first.name() == name {
+            return Ok(&**first);
+        }
+        let index = self.index.get_or_init(|| {
+            let mut by_name = rustc_hash::FxHashMap::default();
+            by_name.reserve(self.relations.len());
+            for (i, relation) in self.relations.iter().enumerate() {
+                by_name.entry(relation.name().to_owned()).or_insert(i);
+            }
+            by_name
+        });
+        index.get(name).map(|&i| &*self.relations[i]).ok_or_else(|| {
             let known: Vec<&str> = self.relations.iter().map(|r| r.name()).collect();
             Error::not_found(format!("relation `{name}`; available: {}", known.join(", ")))
         })
@@ -141,3 +217,45 @@ impl Link<'_, '_> {
     }
 }
 
+
+#[cfg(test)]
+mod lookup_tests {
+    use super::{Database, Relation, Result, Take, Val};
+    use std::cell::Cell;
+
+    struct Named<'a>(&'static str, &'a Cell<usize>, i64);
+    impl Relation for Named<'_> {
+        fn name(&self) -> &str {
+            self.1.set(self.1.get()+1);
+            self.0
+        }
+        fn columns(&self)->&[&'static str]{ &["x"] }
+        fn cost(&self,_:&[bool])->Option<f64>{Some(1.0)}
+        fn rows(&self,_:&[Option<Val>],_:&[bool],take:Take)->Result<()>{
+            take(&[Val::Int(self.2)],true);
+            Ok(())
+        }
+    }
+    #[test]
+    fn lookup_does_not_rescan_columns_and_keeps_registration_order(){
+        let calls=Cell::new(0);
+        let mut db=Database::default();
+        db.add(Named("first",&calls,0));
+        for i in 0..128{db.add(Named("column",&calls,i));}
+        db.add(Named("last",&calls,99));
+        db.get("last").unwrap();
+        calls.set(0);
+        for _ in 0..100{db.get("last").unwrap();}
+        assert!(calls.get()<=100);
+        db.add(Named("late",&calls,4));
+        assert!(db.get("late").is_ok());
+        let value=|db:&Database| {
+            let mut out=Val::Unknown;
+            db.get("column").unwrap().rows(&[None],&[true],&mut |r,_|out=r[0].clone()).unwrap();
+            out
+        };
+        assert_eq!(value(&db),Val::Int(0));
+        db.replace(Named("column",&calls,77));
+        assert_eq!(value(&db),Val::Int(77));
+    }
+}

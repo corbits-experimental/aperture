@@ -13,6 +13,11 @@ impl Analysis for Predicates {
         .group("search")
         .param("name", "predicate to inspect; empty lists schemas", "")
         .about()
+        .param(
+            "previous",
+            "check the installed predicate against a previous schema JSON from the catalog; name defaults to the schema name",
+            serde_json::Value::Null,
+        )
         .param("limit", "maximum assertions to show", 100u64);
         m.predicates = self.0.iter().map(|p| p.schema.clone()).collect();
         m

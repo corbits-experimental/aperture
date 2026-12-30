@@ -55,6 +55,8 @@ impl Analysis for CoChange {
     fn describe_scope(&self,_:&str)->bool {true}
     fn manifest(&self) -> Manifest {
         let mut schema = PredicateSchema::new("history.co_change", "cochanges", &["file", "file"], None);
+        schema.version = 2;
+        schema.endpoints = vec!["file".into(), "partner".into()];
         schema.symmetric = true;
         schema.fields = [("together".into(), Scalar::Integer), ("likely_share".into(), Scalar::Number), ("linked".into(), Scalar::Boolean)].into();
         base("co-change", "Which files change together, especially without importing each other?").predicate(schema).group("bugs").words("logical coupling,change coupling,hidden dependency").param("min_together", "ignore rarer pairs", 3u64)

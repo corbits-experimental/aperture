@@ -75,7 +75,7 @@ impl<'a> View<'a> {
         let named = |k: &usize| (self.kind(*k).is_some() || matches!(self.t[*k].0, T::Code(_))) && self.word(k + 1);
         if (0..self.t.len()).filter(named).any(|k| [format!("\"{}\"", self.at(k + 1)), format!("`{}(", self.at(k + 1))].iter().any(|n| new.contains(n) && !self.src.contains(n))) { return false; }
         let (all, new) = (new, plain(new));
-        self.t.iter().filter(|t| t.1.to <= self.p.at.from || t.1.from >= self.p.at.to).all(|t| match &t.0 { T::Text(s) | T::Code(s) => new.contains(&plain(s)), T::Number(n) => new.contains(&n.to_string()), T::Word(w) if self.w.kind(w).is_some_and(|k| !matches!(crate::words::proper(k.word), "anything" | "calls" | "functions" | "people")) => new.contains(w.trim_end_matches('s')), _ => true })
+        self.t.iter().filter(|t| t.1.to <= self.p.at.from || t.1.from >= self.p.at.to).all(|t| match &t.0 { T::Text(s) | T::Code(s) => new.contains(&plain(s)), T::Real(r) => new.contains(&r.to_string()), T::Number(n) => new.contains(&n.to_string()), T::Word(w) if self.w.kind(w).is_some_and(|k| !matches!(crate::words::proper(k.word), "anything" | "calls" | "functions" | "people")) => new.contains(w.trim_end_matches('s')), _ => true })
             && self.invents_nothing(all)
     }
     /// Text and code in what is given back come from the query, not from an

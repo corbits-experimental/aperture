@@ -21,7 +21,7 @@ pub enum Col {
     Route,
 }
 #[derive(Clone, Debug)]
-pub enum Having { Is(Col, Op, i64), Not(Box<Having>), And(Vec<Having>), Or(Vec<Having>) }
+pub enum Having { Is(Col, Op, Val), Not(Box<Having>), And(Vec<Having>), Or(Vec<Having>) }
 #[derive(Clone, Debug)]
 pub struct Checked {
     pub plan: Plan,
@@ -189,6 +189,12 @@ impl Check<'_> {
         Err(if have == ["code"] && want.contains(&"function") { e.or(format!("(functions g where {} in g)", self.text(at))) } else { e })
     }
 
+    fn navigation(&self,t:&[Type],w:&str,at:At)->P<(Type,&'static str)>{
+        if let Some(e)=self.w.endpoint(t,w){return Ok((e.target,e.rel));}
+        if !matches!(w,"function"|"file") || t.iter().any(|k|k.starts_with("assertion:")){return Err(wrong(at,format!("no endpoint named `{w}` on {}",a(t))));}
+        stands(t,w,at)?;
+        Ok(around(w))
+    }
     fn set(&mut self, s: &S) -> P<(Set, Vec<Type>)> {
         Ok(match &s.x {
             SetX::Word(w) => {
@@ -206,8 +212,8 @@ impl Check<'_> {
             }
             SetX::Around(of, w) => {
                 let (x, t) = self.set(of)?;
-                stands(&t, w, s.at)?;
-                (x.step(around(w).1), vec![around(w).0])
+                let (target,rel)=self.navigation(&t,w,s.at)?;
+                (x.step(rel), vec![target])
             }
             SetX::Or(v) => {
                 let (mut out, mut t) = self.set(&v[0])?;
@@ -342,6 +348,16 @@ impl Check<'_> {
                 match near { Some(n) => Cond::And(vec![n, c]), None => c }
             }
             CondX::Is(s, How::Verb(w, many), o) => self.verb(s, w, *many, o, c.at)?,
+            CondX::Is(S{x:SetX::Around(base,field),..},How::Same,other) if matches!(&base.x,SetX::Word(n) if self.var(n).is_some_and(|s|self.w.endpoint(&s.types,field).is_some()))=>{
+                let (x,t)=self.set(base)?;
+                let edge=self.w.endpoint(&t,field).unwrap();
+                let (y,u)=self.set(other)?;
+                if !u.contains(&edge.target) || (matches!(y, Set::Var(_)) && u.iter().any(|t| *t != edge.target)) {
+                    return Err(wrong(other.at, format!("`{field}` requires a {} endpoint", edge.target)));
+                }
+                let verb=Verb::new(edge.word,&[],&[],edge.rel);
+                self.joined(&verb,None,Some(x),Some(y))
+            }
             CondX::Is(s, how, o) => self.about(s, c.at, |m, v, t| m.is(v, t, how, o, c.at))?,
             CondX::Since(s, w, rev) => self.about(s, c.at, |m, v, t| {
                 let of: Vec<_> = m.w.since.iter().filter(|x| spelled(x.word, w)).collect();
@@ -351,6 +367,7 @@ impl Check<'_> {
             })?,
             CondX::Flag(s, w) => self.about(s, c.at, |m, v, t| {
                 let (from, sort) = m.prop(w, &t, None, c.at)?;
+                if let Sort::Endpoint(target) = sort { return Err(wrong(c.at, format!("compare `{w}` with a {target} using `=` or `!=`"))); }
                 if sort != Sort::YesNo { return Err(wrong(c.at, format!("`{w}` is not a yes or no; compare it")).or(format!("{}.{w} {}", m.text(s.at), if matches!(sort, Sort::Number) { "> 0" } else { "= \"…\"" }))); }
                 Ok(Cond::Test { var: v, from, test: Test::Is(Val::Int(1)) })
             })?,
@@ -493,15 +510,20 @@ impl Check<'_> {
             let e = wrong(at, format!("`{w}` is known of {}, not of {}, which has {}", a(&want), a(t), has.join(", ")));
             return Err(if t.contains(&"code") && want.contains(&"function") { e.or(format!("find functions g where … in g   and then   g.{w}")) } else if want.len() == 1 && let Some(k) = self.w.kinds.iter().find(|k| k.gives == want[0] && self.w.only(proper(k.word))) { e.or(format!("find {} x   and then   x.{w}", proper(k.word))) } else { e });
         };
+        let sort = self.w.property_sort(first);
         let mut from: Vec<Source> = vec![];
         for p in &here {
+            let other = self.w.property_sort(p);
+            if sort != other && matches!((sort, other), (Sort::Endpoint(_), _) | (_, Sort::Endpoint(_))) {
+                return Err(wrong(at, format!("`{w}` has incompatible endpoint types; specify a single kind")));
+            }
             let s = match rev {
                 None => p.from.clone(),
                 Some(r) => { let Some((s, c)) = &p.old else { return Err(wrong(at, format!("the old value of `{w}` is not kept; only that of {}", self.w.props.iter().filter(|p| p.old.is_some()).map(|p| proper(p.word)).collect::<Vec<_>>().join(", ")))) }; let mut s = s.clone(); s.with.push((*c, Val::text(r))); s }
             };
             if !from.contains(&s) { from.push(s); }
         }
-        Ok((from, first.sort))
+        Ok((from, sort))
     }
     fn compare(&mut self, x: &E, op: Op, y: &E, at: At) -> P<Cond> {
         if let ExprX::Count(s) = &x.x {
@@ -511,6 +533,7 @@ impl Check<'_> {
         }
         if matches!(y.x, ExprX::Count(_)) { return self.compare(y, op.turned(), x, at); }
         // `f.lines at "main" + 25`
+        let offset = matches!(y.x, ExprX::Plus(..));
         let (y, more) = if let ExprX::Plus(e, n) = &y.x { (&**e, *n) } else { (y, 0) };
         let (ExprX::Prop { of, word, rev }, y_) = (&x.x, &y.x) else {
             if matches!(y.x, ExprX::Prop { .. }) && !matches!(x.x, ExprX::Prop { .. } | ExprX::Set(_)) { return self.compare(y, op.turned(), x, at); }
@@ -519,27 +542,34 @@ impl Check<'_> {
         };
         // Two functions of one name are two.
         let same = matches!(op, Op::Eq | Op::Ne) && word == "function" && rev.is_none() && matches!(y_, ExprX::Prop { word: w, rev: None, .. } if w == word);
-        let whole = |f: (Vec<Source>, Sort)| if same { (vec![Source::new(around("function").1, 1)], f.1) } else { f };
+        let whole = |f: (Vec<Source>, Sort)| if same && !matches!(f.1, Sort::Endpoint(_)) {
+            (vec![Source::new(around("function").1, 1)], Sort::Endpoint("function"))
+        } else { f };
         self.about(of, x.at, |m, v, t| {
             let (from, sort) = whole(m.prop(word, &t, rev.as_deref(), x.at)?);
+            if let Sort::Endpoint(target) = sort
+                && (!matches!(op, Op::Eq | Op::Ne) || !matches!(y_, ExprX::Prop { .. })) {
+                return Err(wrong(at, format!("compare `{word}` with a {target} using `=` or `!=`")));
+            }
             let test = |t: Val| if op == Op::Eq { Test::Is(t) } else { Test::Than(op, t) };
             let mismatch = |what: &str| wrong(y.at, format!("`{word}` is {}, and this is {what}", match sort { Sort::Number => "a number", Sort::YesNo => "a yes or no", Sort::Date => "a date", _ => "text" }));
-            if more != 0 && sort != Sort::Number { return Err(wrong(y.at, format!("`{word}` is no number, so nothing can be added to it"))); }
+            if offset && sort != Sort::Number { return Err(wrong(y.at, format!("`{word}` is no number, so nothing can be added to it"))); }
             let val = match (y_, sort) {
                 (ExprX::Prop { of: o, word: w, rev: r }, _) => {
-                    // The other side must be one thing.
+                    let (s, t) = m.set(o)?;
+                    let (f, other) = whole(m.prop(w, &t, r.as_deref(), y.at)?);
+                    let text = |s: Sort| matches!(s, Sort::Text | Sort::Path | Sort::Choice);
+                    if other != sort && !(text(other) && text(sort)) {
+                        return Err(wrong(at, format!("`{word}` and `{w}` cannot be compared")));
+                    }
                     if matches!(o.x, SetX::Around(..)) {
-                        let (s, t) = m.set(o)?;
                         let id = m.fresh("(other");
-                        let (f, _) = whole(m.prop(w, &t, r.as_deref(), y.at)?);
                         return Ok(Cond::Some(s.filter(&id, Cond::Compare((id.clone(), f), op.turned(), (v, from), -more)).into()));
                     }
-                    let (u, t) = { let (Set::Var(u), t) = m.set(o)? else { return Err(wrong(o.at, "only a named thing can stand on this side").or(format!("{} {} {}", m.text(y.at), op.turned().sign(), m.text(x.at)))) }; (u, t) };
-                    let (f, s) = whole(m.prop(w, &t, r.as_deref(), y.at)?);
-                    let text = |s: Sort| matches!(s, Sort::Text | Sort::Path | Sort::Choice);
-                    if s != sort && !(text(s) && text(sort)) { return Err(wrong(at, format!("`{word}` and `{w}` cannot be compared"))); }
+                    let Set::Var(u) = s else { return Err(wrong(o.at, "only a named thing can stand on this side").or(format!("{} {} {}", m.text(y.at), op.turned().sign(), m.text(x.at)))) };
                     return Ok(Cond::Compare((v, from), op, (u, f), more));
                 }
+                (ExprX::Real(r), Sort::Number) => Val::Real(*r),
                 (ExprX::Number(n), Sort::Number) => Val::Int(*n),
                 (ExprX::Text(s), Sort::Date) => Val::Int(moment(s, m.now).ok_or_else(|| wrong(y.at, "this is not a date").or("\"2026-01-31\"   or   \"90 days ago\""))?),
                 (ExprX::Text(s), Sort::Text | Sort::Path | Sort::Choice) => {
@@ -556,7 +586,7 @@ impl Check<'_> {
                     }
                     Val::text(if sort == Sort::Path { s.trim_start_matches("./").trim_end_matches('/') } else { s })
                 }
-                (ExprX::Number(_), _) => return Err(mismatch("a number")), (ExprX::Text(_), _) => return Err(mismatch("text")),
+                (ExprX::Number(_) | ExprX::Real(_), _) => return Err(mismatch("a number")), (ExprX::Text(_), _) => return Err(mismatch("text")),
                 (ExprX::Set(s), _) => return Err(wrong(s.at, "this is a thing, not a value; compare with one of its properties").or(format!("{}.name", m.text(s.at)))),
                 _ => return Err(wrong(y.at, "a value should stand here")),
             };
@@ -582,12 +612,22 @@ impl Check<'_> {
     fn col(&mut self, e: &E, grouped: bool) -> P<Col> {
         Ok(match &e.x {
             ExprX::Prop { of, word, rev } => {
-                let (mut base, mut via) = (of, vec![]);
-                while let SetX::Around(s, w) = &base.x { via.insert(0, Source::new(around(w).1, 1)); base = s; }
+                let (mut base, mut path) = (of, vec![]);
+                while let SetX::Around(s, w) = &base.x { path.push(w); base = s; }
                 let i = self.position(base)?;
-                if let SetX::Around(_, w) = &of.x { stands(&self.scope[i].types.clone(), w, of.at)?; }
+                let mut types=self.scope[i].types.clone();
+                let mut via=Vec::new();
+                for w in path.into_iter().rev(){
+                    let (target,rel)=self.navigation(&types,w,of.at)?;
+                    via.push(Source::new(rel,1));
+                    types=vec![target];
+                }
+                if let Some(end)=self.w.endpoint(&types,word) {
+                    if rev.is_some(){return Err(wrong(e.at,"put the revision on the query"));}
+                    via.push(Source::new(end.rel,1));
+                    return Ok(Col::Near{of:i,via});
+                }
                 if grouped && word == "function" && rev.is_none() { via.push(Source::new(around(word).1, 1)); return Ok(Col::Near { of: i, via }); }
-                let types = if let SetX::Around(_, w) = &of.x { vec![around(w).0] } else { self.scope[i].types.clone() };
                 let (from, sort) = self.prop(word, &types, rev.as_deref(), e.at)?;
                 Col::Prop { of: i, via, from, sort }
             }
@@ -611,7 +651,8 @@ impl Check<'_> {
     fn having(&mut self, c: &C) -> P<Having> {
         Ok(match &c.x {
             CondX::And(v) => Having::And(v.iter().map(|c| self.having(c)).collect::<P<_>>()?), CondX::Or(v) => Having::Or(v.iter().map(|c| self.having(c)).collect::<P<_>>()?), CondX::Not(c) => Having::Not(self.having(c)?.into()),
-            CondX::Compare(x, op, E { x: ExprX::Number(n), .. }) if matches!(x.x, ExprX::Count(_) | ExprX::Sum(_) | ExprX::Max(_)) => Having::Is(self.col(x, true)?, *op, *n),
+            CondX::Compare(x, op, E { x: ExprX::Number(n), .. }) if matches!(x.x, ExprX::Count(_) | ExprX::Sum(_) | ExprX::Max(_)) => Having::Is(self.col(x, true)?, *op, Val::Int(*n)),
+            CondX::Compare(x, op, E { x: ExprX::Real(r), .. }) if matches!(x.x, ExprX::Sum(_) | ExprX::Max(_)) => Having::Is(self.col(x, true)?, *op, Val::Real(*r)),
             _ => return Err(wrong(c.at, "`having` is about whole groups").or("having count > 3   or, for single things, `where`")),
         })
     }

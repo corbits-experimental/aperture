@@ -5,7 +5,9 @@
 //! understood where their meaning is plain, but only to refuse the query with
 //! the same query in the right words. The tree knows nothing of them.
 
+mod bindings;
 use crate::plan::Op;
+use crate::relation::Real;
 use aperture_model::Limit;
 use crate::words::{Was, Words, proper};
 use aperture_model::nearest;
@@ -50,7 +52,7 @@ pub enum CondX {
 #[derive(Clone, Debug, PartialEq)]
 pub struct E { pub at: At, pub x: ExprX }
 #[derive(Clone, Debug, PartialEq)]
-pub enum ExprX { Number(i64), Text(String), Prop { of: S, word: String, rev: Option<String> }, Count(Option<S>), Sum(Box<E>), Max(Box<E>), Set(S), Route, /// A property and so much more, on the right of a comparison.
+pub enum ExprX { Number(i64), Real(Real), Text(String), Prop { of: S, word: String, rev: Option<String> }, Count(Option<S>), Sum(Box<E>), Max(Box<E>), Set(S), Route, /// A property and so much more, on the right of a comparison.
     Plus(Box<E>, i64) }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -81,7 +83,7 @@ impl Problem {
 type P<T> = Result<T, Problem>;
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum T { Word(String), Number(i64), Date(String), Text(String), Code(String), Hole(String), Sign(&'static str), End }
+pub(crate) enum T { Word(String), Number(i64), MinMagnitude, Real(Real), Date(String), Text(String), Code(String), Hole(String), Sign(&'static str), End }
 /// Tokens, mistakes, and signs that have another form here.
 pub(crate) fn lex(src: &str) -> (Vec<(T, At)>, Vec<Problem>, Vec<Problem>) {
     let (mut out, mut bad, mut old) = (vec![], vec![], vec![]);
@@ -131,15 +133,37 @@ pub(crate) fn lex(src: &str) -> (Vec<(T, At)>, Vec<Problem>, Vec<Problem>) {
             i = at;
             if !done { bad.push(wrong(At { from, to: from + 1 }, "this quotation never ends")); break }
             T::Text(s)
-        } else if c.is_ascii_digit() {
+        } else if c.is_ascii_digit() || (c == '.' && b.get(i + 1).is_some_and(u8::is_ascii_digit)) {
             let d = |r: std::ops::Range<usize>| src.get(r).is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()));
             if d(i..i + 4) && src.get(i + 4..i + 5) == Some("-") && d(i + 5..i + 7) && src.get(i + 7..i + 8) == Some("-") && d(i + 8..i + 10) { i += 10; T::Date(src[from..i].into()) } else {
                 i = run(i, &|c| c.is_ascii_digit() || c == '_');
-                match src[from..i].replace('_', "").parse() { Ok(n) => T::Number(n), Err(_) => { bad.push(wrong(At { from, to: i }, "this number is too large")); continue } }
+                let mut decimal = false;
+                if b.get(i) == Some(&b'.') && b.get(i + 1).is_some_and(u8::is_ascii_digit) {
+                    decimal = true;
+                    i = run(i + 1, &|c| c.is_ascii_digit() || c == '_');
+                }
+                if matches!(b.get(i), Some(b'e' | b'E')) {
+                    let start = i + 1 + usize::from(matches!(b.get(i + 1), Some(b'+' | b'-')));
+                    if b.get(start).is_some_and(u8::is_ascii_digit) {
+                        decimal = true;
+                        i = run(start, &|c| c.is_ascii_digit() || c == '_');
+                    }
+                }
+                let text = src[from..i].replace('_', "");
+                let token = if decimal {
+                    text.parse().ok().and_then(Real::new).map(T::Real)
+                } else if text == "9223372036854775808" && matches!(out.last(), Some((T::Sign("-"), _))) {
+                    // Only the negative literal fits in i64.
+                    Some(T::MinMagnitude)
+                } else {
+                    text.parse().ok().map(T::Number)
+                };
+                let Some(token) = token else { bad.push(wrong(At { from, to: i }, "this number is too large")); continue };
+                token
             }
         } else if c.is_alphabetic() || c == '_' { i = run(i, &|c| c.is_alphanumeric() || c == '_'); T::Word(src[from..i].into()) }
         else if c == '$' { i = run(i + 1, &|c| c.is_alphanumeric() || c == '_' || c == '$'); T::Hole(src[from + 1..i].into()) }
-        else if let Some(s) = ["==", "!=", "<>", ">=", "<=", "(", ")", ",", ".", "=", "<", ">", "*", "/", "~", "-", "+", "^", "@", "{", "}", ";"].into_iter().find(|s| src[i..].starts_with(s)) { i += s.len(); let is = match s { "==" => "=", "<>" => "!=", s => s }; if is != s { old.push(wrong(At { from, to: i }, format!("this is `{is}` here"))); } T::Sign(is) }
+        else if let Some(s) = ["==", "!=", "<>", ">=", "<=", "(", ")", ",", ".", "=", "<", ">", "*", "/", "~", "-", "+", "^", "@", "{", "}", ":", ";"].into_iter().find(|s| src[i..].starts_with(s)) { i += s.len(); let is = match s { "==" => "=", "<>" => "!=", s => s }; if is != s { old.push(wrong(At { from, to: i }, format!("this is `{is}` here"))); } T::Sign(is) }
         else { i += c.len_utf8(); bad.push(wrong(At { from, to: i }, format!("`{c}` means nothing here"))); continue };
         out.push((t, At { from, to: i }));
     }
@@ -154,7 +178,7 @@ const FOREIGN: &[&str] = &["select", "return", "match", "list", "get"];
 /// Deeper nesting than anyone writes; stops the machine's stack from ending.
 pub(crate) const DEEP: Limit = Limit::new("query_nesting", 60, "Levels of ( ), `not` and sets within sets in a query.").within(1, 200);
 
-struct Parser<'a> { src: &'a str, w: &'a Words, t: Vec<(T, At)>, i: usize, names: Vec<String>, deep: u32, /// Too deep already, whatever else the words could mean.
+struct Parser<'a> { bindings:Vec<(S,Option<String>)>, src: &'a str, w: &'a Words, t: Vec<(T, At)>, i: usize, names: Vec<String>, deep: u32, /// Too deep already, whatever else the words could mean.
     sunk: bool,
     /// What is named where we are: the things of a row, then one more level
     /// for each ( ) around us.
@@ -187,7 +211,7 @@ pub fn understand(src: &str, w: &Words) -> Result<(Query, Vec<Problem>), Vec<Pro
     if !bad.is_empty() && !foreign { return Err(bad); }
     bad.clear();
     let used = t.iter().filter_map(|t| if let T::Word(w) = &t.0 { Some(w.clone()) } else { None }).collect();
-    let mut p = Parser { src, w, t, i: 0, names: vec![], deep: 0, sunk: false, scope: vec![vec![]], coded: vec![], early: vec![], old, made: vec![], used, route: false };
+    let mut p = Parser { bindings:vec![],src, w, t, i: 0, names: vec![], deep: 0, sunk: false, scope: vec![vec![]], coded: vec![], early: vec![], old, made: vec![], used, route: false };
     let mut q = Query::default();
     while p.peek() != &T::End {
         let (from, known, keep) = (p.i, p.names.len(), p.is("find") || p.is("define"));
@@ -207,6 +231,10 @@ pub fn understand(src: &str, w: &Words) -> Result<(Query, Vec<Problem>), Vec<Pro
     if !bad.is_empty() { return Err(bad); }
     let all = std::mem::take(&mut p.early).into_iter().chain(q.keep.take()).collect();
     q.keep = p.joined(all);
+    for (binding,_) in &p.bindings {
+        if !q.keep.as_ref().is_some_and(|c|bindings::required(c,binding.at)){return Err(vec![wrong(binding.at,"an assertion binding must be a positive conjunct of the outer filter")]);}
+    }
+    q.find.splice(0..0,p.bindings.drain(..));
     let is = |e: &E, n: &str| matches!(&e.x, ExprX::Set(S { x: SetX::Word(w), .. }) if w == n);
     if !q.group.is_empty() && q.find.iter().all(|(_, n)| n.as_ref().is_some_and(|n| q.group.iter().any(|e| is(e, n)))) {
         p.old.push(wrong(q.group[0].at, "each of these is a row already; leave out `group by`"));
@@ -779,7 +807,7 @@ impl Parser<'_> {
             });
             return match (one, two) { (_, Ok(c)) => Ok(c), (Err(a), Err(b)) => Err(if went > self.i || a.at.from >= b.at.from { a } else { b }), (Ok(_), Err(b)) => Err(b) };
         }
-        if self.is("count") || self.is("sum") || self.is("max") || matches!(self.peek(), T::Number(_) | T::Date(_)) || matches!((self.peek(), self.after(1)), (T::Text(_), T::Sign("=" | "!=" | "<" | "<=" | ">" | ">="))) { let e = self.expr()?; return self.compared(from, e); }
+        if self.is("count") || self.is("sum") || self.is("max") || matches!(self.peek(), T::Number(_) | T::Real(_) | T::Date(_)) || matches!((self.peek(), self.after(1)), (T::Text(_), T::Sign("=" | "!=" | "<" | "<=" | ">" | ">="))) { let e = self.expr()?; return self.compared(from, e); }
         let subject = match self.peek() {
             T::Word(w) if w == "it" || self.known(w) => true,
             T::Text(_) | T::Code(_) | T::Hole(_) => true,
@@ -887,6 +915,7 @@ impl Parser<'_> {
                 if matches!(h, How::In) && matches!(o.x, SetX::Path { .. }) { return Err(wrong(o.at, "a path is found by itself, which shows every step").or(format!("find {}", self.text(o.at)))); }
                 if self.is("except") { return Err(wrong(self.here(), "say this after `where`").or("(functions g where … and not g in …)")); }
                 if self.is("in") && let (SetX::Text(n), T::Text(p)) = (&o.x, self.after(1)) && matches!(h, How::Verb(..)) { return Err(wrong(self.here(), "say which one in ( )").or(format!("(functions g where g.name = {} and g in {})", quote(n), quote(p)))); }
+                if self.eat("as") {return if back {self.bind_assertion(from,o,h,s)} else {self.bind_assertion(from,s,h,o)};}
                 return Ok(C { at: end(self), x: if back { CondX::Is(o, h, s) } else { CondX::Is(s, h, o) } });
             }
         }
@@ -960,7 +989,7 @@ impl Parser<'_> {
         let not = self.eat("not");
         if not { self.old(at, "`not` comes before the whole condition: `not f.name like …`"); }
         let at = self.here();
-        if (self.is("like") || self.is("contains")) && matches!(a.x, ExprX::Number(_) | ExprX::Text(_)) { return Err(wrong(a.at, "this is a value, not anything that was found; a property comes first, as in `f.name like \"get*\"`")); }
+        if (self.is("like") || self.is("contains")) && matches!(a.x, ExprX::Number(_) | ExprX::Real(_) | ExprX::Text(_)) { return Err(wrong(a.at, "this is a value, not anything that was found; a property comes first, as in `f.name like \"get*\"`")); }
         if self.eat("like") || self.is("contains") {
             let part = self.eat("contains");
             let T::Text(mut s) = self.peek().clone() else { return Err(self.expected("text in quotes")) };
@@ -982,7 +1011,7 @@ impl Parser<'_> {
                 self.next();
                 let op = match op { T::Sign("=") => Op::Eq, T::Sign("!=") => Op::Ne, T::Sign("<") => Op::Lt, T::Sign("<=") => Op::Le, T::Sign(">") => Op::Gt, T::Sign(">=") => Op::Ge, _ => return Err(p) };
                 let b = self.expr()?;
-                return Err(match b.x { ExprX::Number(m) => p.or(format!("{} {} {}", expr(&a), op.sign(), m - n)), ExprX::Prop { .. } => p.or(format!("{} {} {}", expr(&b), op.turned().sign(), expr(&E { at, x: ExprX::Plus(a.into(), n) }))), _ => p });
+                return Err(match b.x { ExprX::Number(m) if m.checked_sub(n).is_some() => p.or(format!("{} {} {}", expr(&a), op.sign(), m - n)), ExprX::Prop { .. } => p.or(format!("{} {} {}", expr(&b), op.turned().sign(), expr(&E { at, x: ExprX::Plus(a.into(), n) }))), _ => p });
             }
             self.next();
             let from = self.expr()?;
@@ -1008,7 +1037,7 @@ impl Parser<'_> {
             return Ok(if op == Op::Eq { c } else { denied(c.at, c) });
         }
         for e in [&a, &b] { if let ExprX::Set(s) = &e.x { let path = matches!(&if std::ptr::eq(e, &a) { &b } else { &a }.x, ExprX::Prop { word, .. } if matches!(word.as_str(), "path" | "file" | "directory")); return Err(wrong(e.at, "this is a thing, not a value; compare one of its properties").or(format!("{}.{}", self.text(s.at), if path { "path" } else { "name" }))); } }
-        let value = |e: &E| matches!(e.x, ExprX::Number(_) | ExprX::Text(_));
+        let value = |e: &E| matches!(e.x, ExprX::Number(_) | ExprX::Real(_) | ExprX::Text(_));
         if value(&a) && value(&b) { return Err(wrong(end(self), "this compares two values, not anything that was found")); }
         if value(&a) { self.old(a.at, "a value comes second"); return Ok(C { at: end(self), x: CondX::Compare(b, op.turned(), a) }); }
         Ok(C { at: end(self), x: CondX::Compare(a, op, b) })
@@ -1025,7 +1054,13 @@ impl Parser<'_> {
         let from = self.here();
         let x = match self.peek().clone() {
             T::Number(_) if self.ago() => { let s = self.old_time()?; self.old(from.to(self.last()), format!("put this in quotes: \"{s}\"")); ExprX::Text(s) }
+            T::Real(n) => { self.next(); ExprX::Real(n) }
+            T::Sign("-") if matches!(self.after(1), T::Real(_)) => {
+                self.next(); let T::Real(n) = *self.peek() else { unreachable!() };
+                self.next(); ExprX::Real(Real::new(-n.get()).unwrap())
+            }
             T::Number(n) => { self.next(); ExprX::Number(n) }
+            T::Sign("-") if matches!(self.after(1), T::MinMagnitude) => { self.next(); self.next(); ExprX::Number(i64::MIN) }
             T::Sign("-") if matches!(self.after(1), T::Number(_)) => { self.next(); let T::Number(n) = self.peek().clone() else { unreachable!() }; self.next(); ExprX::Number(-n) }
             T::Date(d) => { self.next(); self.old(from, format!("put a date in quotes: \"{d}\"")); ExprX::Text(d) }
             T::Text(s) if !matches!(self.after(1), T::Sign(".")) => { self.next(); ExprX::Text(s) }
@@ -1141,7 +1176,7 @@ fn cond(c: &C, inner: bool, gap: &str) -> String {
 fn is_any(s: &S) -> bool { matches!(&s.x, SetX::Word(w) if w == "anything") }
 fn expr(e: &E) -> String {
     match &e.x {
-        ExprX::Number(n) => n.to_string(), ExprX::Text(t) => quote(t), ExprX::Route => "path".into(),
+        ExprX::Number(n) => n.to_string(), ExprX::Real(n) => n.to_string(), ExprX::Text(t) => quote(t), ExprX::Route => "path".into(),
         ExprX::Prop { of, word, rev: r } => format!("{}{word}{}", format!("{}.", subject(of)), r.as_ref().map_or(String::new(), |r| format!(" at {}", rev(r)))),
         ExprX::Count(None) => "count".into(), ExprX::Count(Some(s)) => format!("count({})", narrowed(s)),
         ExprX::Sum(e) => format!("sum({})", expr(e)), ExprX::Max(e) => format!("max({})", expr(e)), ExprX::Set(s) => set(s, true),

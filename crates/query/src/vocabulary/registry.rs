@@ -1,6 +1,7 @@
 //! Producer schemas and query projections share the same registry. Execution
 //! stays behind the existing Relation interface, including graph fast paths.
 use super::entities::{accepts, domain};
+use super::records::{self, Layout};
 use super::schema::{add_word, entity, kept};
 use super::{Facts, Linked, Listed, Setting, Supplier, declared, project, yes};
 use crate::plan::{Set, Source};
@@ -54,6 +55,74 @@ fn resolve(s: &Setting, kind: &str, key: &str) -> Option<u32> {
     accepts(kind, &s.node(i)?).then_some(i)
 }
 
+/// Reference targets are resolved lazily, so inspecting an unrelated field
+/// never executes another producer. Only the target's default projection is
+/// authoritative; aliases may intentionally select a different coverage.
+fn reference<'a>(
+    s: &'a Setting<'a>,
+    registry: Rc<Registry>,
+) -> impl Fn(&str, Option<&str>) -> Result<Vec<(u32, bool)>> + 'a {
+    let indexes = std::cell::RefCell::new(BTreeMap::<String, BTreeMap<String, (u32, bool)>>::new());
+    move |kind, key| {
+        let missing = || {
+            Error::invalid(format!(
+                "unresolved {kind} reference `{}`",
+                key.unwrap_or_default()
+            ))
+        };
+        let Some(word) = kind.strip_prefix("assertion:") else {
+            if let Some(k) = key {
+                return Ok(vec![(resolve(s, kind, k).ok_or_else(missing)?, true)]);
+            }
+            let ids = if kind.starts_with("entity:") {
+                registry.instances(s, kind)?
+            } else {
+                domain(s, kind)
+            };
+            return Ok(ids.into_iter().map(|i| (i, false)).collect());
+        };
+        let p = registry
+            .projections
+            .iter()
+            .find(|p| p.word == word)
+            .ok_or_else(missing)?;
+        let mut known = indexes.borrow_mut();
+        if !known.contains_key(word) {
+            let batch = p.batch(s, &registry)?;
+            let mut ids = BTreeMap::new();
+            let scope: Arc<str> = batch.scope.as_str().into();
+            for (i, row) in batch.rows.iter().enumerate() {
+                if i % 1024 == 0 {
+                    s.cx.progress.check()?;
+                }
+                let id = p.schema.assertion_id(row);
+                let local = s.make(
+                    records::kind(word),
+                    &id,
+                    &format!("{} {id}", p.schema.name),
+                    None,
+                );
+                s.proofs.lock().unwrap().entry(local).or_insert_with(|| {
+                    Arc::new(records::Proof {
+                        id: id.clone(),
+                        predicate: p.schema.name.clone(),
+                        scope: scope.clone(),
+                        certain: row.certain,
+                        evidence: row.evidence.clone(),
+                        parents: Default::default(),
+                        witnesses: Default::default(),
+                    })
+                });
+                ids.insert(id, (local, row.certain));
+            }
+            known.insert(word.into(), ids);
+        }
+        match key {
+            Some(k) => Ok(vec![*known[word].get(k).ok_or_else(missing)?]),
+            None => Ok(known[word].values().map(|(i, _)| (*i, false)).collect()),
+        }
+    }
+}
 impl Projection {
     fn relation(&self) -> &'static str {
         kept(format!("predicate {} {}", self.word, self.schema.key[0]))
@@ -177,6 +246,7 @@ impl Projection {
 struct Registry {
     filters: BTreeMap<String, ImportFilter>,
     scopes: BTreeSet<String>,
+    layouts: BTreeMap<String, Layout>,
     projections: Vec<Projection>,
     entities: BTreeSet<String>,
 }
@@ -200,8 +270,21 @@ impl Supplier for Registry {
         self.filters.get(&p.schema.name).copied()
     }
     fn current_only(&self, rel: &str) -> Option<String> {
+        if let Some(path) = rel.strip_prefix("assertion:")
+            && let Some((word, field)) = path.split_once(':')
+            && let Some(p) = self.projections.iter().find(|p| p.word == word)
+            && let Some(aperture_model::FieldType::AssertionRef(name)) =
+                p.schema.structured.get(field)
+            && self
+                .projections
+                .iter()
+                .any(|t| t.schema.name == *name && matches!(t.origin, Origin::Native(false)))
+        {
+            return Some(format!("`{name}` requires the current project"));
+        }
         self.projections.iter().find_map(|p| {
-            if p.relation() != rel
+            if !records::owns(&p.word, rel)
+                && p.relation() != rel
                 && !p
                     .schema
                     .key
@@ -241,7 +324,12 @@ impl Supplier for Registry {
     fn words(&self) -> Words {
         let mut w = Words::default();
         for p in &self.projections {
-            add_word(&mut w, &p.schema, &p.word, p.relation());
+            if let Some(l) = self.layouts.get(&p.word) {
+                l.words(&mut w);
+            }
+            if p.schema.key.len() == 2 || p.schema.value.is_some() {
+                add_word(&mut w, &p.schema, &p.word, p.relation());
+            }
             if matches!(p.origin, Origin::Ranking(_)) && p.schema.value == Some(Scalar::Text) {
                 // Preserve suggestions for unknown choices in legacy rankings.
                 if let Some(prop) = w.props.last_mut() {
@@ -270,6 +358,17 @@ impl Supplier for Registry {
     fn relations<'a>(&self, s: &'a Setting<'a>, db: &mut Database<'a>) {
         let registry = Rc::new(self.clone());
         for p in &self.projections {
+            if let Some(layout) = self.layouts.get(&p.word) {
+                let (p, reg) = (p.clone(), registry.clone());
+                let only = p.schema.key.len() != 2 && p.schema.value.is_none();
+                layout.install(s, db, reference(s, reg.clone()), move || {
+                    let batch = p.batch(s, &reg)?;
+                    records::native::records(s, &p.schema, &batch, |kind, k| resolve(s, kind, k))
+                });
+                if only {
+                    continue;
+                }
+            }
             let (p, reg) = (p.clone(), registry.clone());
             if p.schema.value.is_none() && matches!(p.origin, Origin::Native(_)) {
                 db.add(Linked::new(p.relation(), ["source", "target"], move || {

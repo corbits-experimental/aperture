@@ -3,6 +3,7 @@ use super::{Arc, Database, Error, Result, Serialize, Source, Val, digest, reads:
 #[derive(Serialize, PartialEq, Eq, PartialOrd, Ord, Clone)]
 pub(super) enum ScalarKey {
     Int(i64),
+    Real(u64),
     Text(Arc<str>),
     Unknown,
 }
@@ -11,6 +12,9 @@ pub(super) fn scalar(db: &Database, i: u32, src: &Source) -> Result<Vec<(ScalarK
     for (v, certain) in crate::fast::values(db, std::slice::from_ref(src), i)? {
         let key = match v {
             Val::Int(n) => ScalarKey::Int(n),
+            Val::Real(r) => r
+                .integer()
+                .map_or_else(|| ScalarKey::Real(r.get().to_bits()), ScalarKey::Int),
             Val::Text(t) => ScalarKey::Text(t),
             Val::Unknown => ScalarKey::Unknown,
             Val::Id(_) => return Err(Error::invalid("expected a scalar comparison")),
@@ -28,6 +32,11 @@ pub(super) fn local(db: &Database, i: u32, reads: &[Local]) -> Result<Vec<u8>> {
         match read {
             Local::Exists(rel, back) => db.link(rel, *back)?.of(i, &mut |_, sure| {
                 result = result.max(if sure { 2 } else { 1 })
+            })?,
+            Local::SelfLink(rel, back) => db.link(rel, *back)?.of(i, &mut |j, sure| {
+                if i == j {
+                    result = result.max(if sure { 2 } else { 1 })
+                }
             })?,
             Local::Value(src) => {
                 let data = scalar(db, i, src)?;

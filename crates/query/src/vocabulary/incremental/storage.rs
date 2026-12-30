@@ -1,40 +1,72 @@
 //! Checked serialization and transactional publication of changed partitions.
 use super::{
-    BlobId, FactsView, Groups, MAX_SHARD, PredicateSlot, Progress, Result, SHARDS, bucket,
-    partitions::Partitions,
+    BlobId, Deserialize, FactsView, Groups, MAX_SHARD, PredicateSlot, Progress, Result, SHARDS,
+    Serialize, bucket, partitions::Partitions,
 };
-/// Publication needs only the storage port, cancellation and the shard budget.
 pub(super) struct Store<'a> {
     pub(super) files: &'a dyn FactsView,
     pub(super) progress: &'a Progress,
     pub(super) limit: usize,
 }
-pub(super) fn load(bytes: &[u8], contract: BlobId) -> Option<Groups> {
-    let checksum = BlobId::of(bytes.get(20..)?);
-    if bytes.len() > MAX_SHARD || bytes.get(..20)? != checksum.0 || bytes.get(20..40)? != contract.0
-    {
-        return None;
-    }
-    postcard::from_bytes(&bytes[40..]).ok()
-}
 
-pub(super) fn restore(
+// A slot is replaceable, including by a concurrent reader of a different
+// revision. Only this exact set of nonempty partitions may bypass comparison.
+const CHECKPOINT: u8 = SHARDS;
+fn checkpoint_key(contract: BlobId) -> BlobId {
+    BlobId::of(&contract.0)
+}
+#[derive(Serialize, Deserialize)]
+struct Header {
+    revision: BlobId,
+    parts: Vec<Option<BlobId>>,
+    index_bytes: usize,
+}
+use crate::vocabulary::checkpoint::{decode, encode, payload};
+pub(super) fn load(bytes: &[u8], contract: BlobId) -> Option<Groups> {
+    decode(bytes, contract)
+}
+pub(super) fn restore<I: serde::de::DeserializeOwned>(
     s: Store<'_>,
     slot: u8,
     contract: BlobId,
+    revision: Option<BlobId>,
     budget: &mut usize,
-) -> Result<Option<Groups>> {
-    let store = s.files;
-    let mut prev = Groups::new();
-    let shard_ids: Vec<_> = (0..SHARDS).collect();
-    for part in shard_ids.chunks((*budget / MAX_SHARD).clamp(1, 8)) {
+    reads: &mut usize,
+) -> Result<Option<(Partitions, Option<I>)>> {
+    let mut parts = Partitions::new();
+    let slot = PredicateSlot::Definition(slot);
+    let mut checkpoint = None;
+    *reads = usize::from(revision.is_some());
+    s.progress.check()?;
+    // Read the bounded header before allocating the auxiliary indexes.
+    if let Some(key) = revision
+        && let Some(Some(bytes)) = s.files.predicate_shards(slot, &[CHECKPOINT])?.pop()
+        && bytes.len() <= s.limit
+        && let Some(data) = payload(&bytes, checkpoint_key(contract))
+        && let Ok((header, tail)) = postcard::take_from_bytes::<Header>(data)
+        && key == header.revision
+        && header.parts.len() == usize::from(SHARDS)
+        && header.index_bytes <= s.limit
+        && let Some(left) = budget.checked_sub(header.index_bytes)
+        && let Ok((indexes, [])) = postcard::take_from_bytes::<I>(tail)
+    {
+        *budget = left;
+        checkpoint = Some((header.parts, indexes));
+    }
+    let ids: Vec<_> = (0..SHARDS)
+        .filter(|&n| {
+            checkpoint
+                .as_ref()
+                .is_none_or(|(hashes, _)| hashes[n as usize].is_some())
+        })
+        .collect();
+    *reads += ids.len();
+    for part in ids.chunks((*budget / MAX_SHARD).clamp(1, 8)) {
         s.progress.check()?;
-        for (&n, bytes) in part
-            .iter()
-            .zip(store.predicate_shards(PredicateSlot::Definition(slot), part)?)
-        {
+        for (&n, bytes) in part.iter().zip(s.files.predicate_shards(slot, part)?) {
+            s.progress.check()?;
             let Some(bytes) = bytes else { continue };
-            if bytes.len() > MAX_SHARD {
+            if bytes.len() > s.limit || bytes.len() > budget.saturating_sub(parts.bytes()) {
                 continue;
             }
             let Some(groups) = load(&bytes, contract) else {
@@ -43,58 +75,67 @@ pub(super) fn restore(
             if groups.keys().any(|&id| bucket(id) != n) {
                 continue;
             }
-            let Some(left) = budget.checked_sub(groups.len() * 128 + bytes.len() * 2) else {
+            if groups.is_empty() {
+                continue;
+            }
+            parts.restore(n, groups);
+            parts.hashes[n as usize] = Some(BlobId(bytes[..20].try_into().unwrap()));
+            if parts.bytes() > *budget {
                 return Ok(None);
-            };
-            *budget = left;
-            prev.extend(groups);
+            }
         }
     }
-    Ok(Some(prev))
+    *budget -= parts.bytes();
+    let indexes = checkpoint
+        .filter(|(hashes, _)| *hashes == parts.hashes)
+        .map(|(_, indexes)| indexes);
+    Ok(Some((parts, indexes)))
 }
 pub(super) fn publish(
     s: Store<'_>,
     slot: u8,
     contract: BlobId,
-    next: &Partitions,
+    next: &mut Partitions,
     changed: &std::collections::BTreeSet<u8>,
+    checkpoint: Option<(BlobId, usize, impl Serialize)>,
 ) -> Result<usize> {
-    let store = s.files;
     let mut writes = vec![];
-    if !changed.is_empty() {
-        let max_bytes = MAX_SHARD.min(s.limit);
-        if max_bytes <= 40 {
-            return Ok(0);
-        }
-        let mut buf = vec![0; (1 << 20).min(max_bytes) - 40];
-        for &n in changed {
-            s.progress.check()?;
-            let mut bytes = vec![0; 40];
-            bytes[20..].copy_from_slice(&contract.0);
-            let groups = next.part(n);
-            let encoded = loop {
-                let capacity = buf.len();
-                match postcard::to_slice(&groups, &mut buf) {
-                    Ok(bytes) => break Some(bytes),
-                    Err(_) if capacity < max_bytes - 40 => {
-                        buf.resize((buf.len() * 2).min(max_bytes - 40), 0)
-                    }
-                    Err(_) => break None,
-                }
-            };
-            let Some(encoded) = encoded else {
-                continue;
-            };
-            bytes.extend_from_slice(encoded);
-            let checksum = BlobId::of(&bytes[20..]);
-            bytes[..20].copy_from_slice(&checksum.0);
+    let mut remaining = s.limit;
+    for &n in changed {
+        s.progress.check()?;
+        next.hashes[n as usize] = None;
+        if let Some(bytes) = encode(next.part(n), contract, remaining) {
+            if !next.part(n).is_empty() {
+                next.hashes[n as usize] = Some(BlobId(bytes[..20].try_into().unwrap()));
+            }
+            remaining = remaining.saturating_sub(bytes.capacity());
             writes.push((n, bytes));
         }
     }
     let written = writes.len();
     s.progress.check()?;
-    if written > 0 {
-        store.publish_predicate(PredicateSlot::Definition(slot), writes)?;
+    if let Some((revision, index_bytes, indexes)) = checkpoint
+        && index_bytes <= s.limit
+        && (0..SHARDS).all(|n| next.part(n).is_empty() == next.hashes[n as usize].is_none())
+        && let Some(bytes) = encode(
+            &(
+                Header {
+                    revision,
+                    parts: next.hashes.clone(),
+                    index_bytes,
+                },
+                indexes,
+            ),
+            checkpoint_key(contract),
+            remaining,
+        )
+    {
+        writes.push((CHECKPOINT, bytes));
+    }
+    s.progress.check()?;
+    if !writes.is_empty() {
+        s.files
+            .publish_predicate(PredicateSlot::Definition(slot), writes)?;
     }
     Ok(written)
 }

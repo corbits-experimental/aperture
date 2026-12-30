@@ -12,6 +12,7 @@ use aperture_model::*;
 use aperture_module_api::*;
 use serde_json::{Value, json};
 use std::sync::Arc;
+mod temporal;
 
 #[derive(Clone)]
 pub struct Ask { pub suppliers: Vec<Arc<dyn Supplier>> }
@@ -58,13 +59,13 @@ fn made_up(cx: &AnalysisContext, src: &str, w: &Words, e: Error) -> Error {
 
 impl Ask {
     /// Do something with the facts of `rev`, or of now.
-    fn at<T: Send + 'static>(&self, cx: &AnalysisContext, rev: Option<&str>, renamed: Option<Arc<Renames>>, commits: usize, now: i64, f: impl FnOnce(&dyn World) -> Result<T> + Send + 'static) -> Result<T> { Self::at_with(self.all(cx)?, cx, rev, renamed, commits, now, true, f) }
-    fn at_with<T: Send + 'static>(all: Vec<Arc<dyn Supplier>>, cx: &AnalysisContext, rev: Option<&str>, renamed: Option<Arc<Renames>>, commits: usize, now: i64, by_name: bool, f: impl FnOnce(&dyn World) -> Result<T> + Send + 'static) -> Result<T> {
+    fn at<T: Send + 'static>(&self, cx: &AnalysisContext, rev: Option<&str>, renamed: Option<Arc<Renames>>, commits: usize, now: i64, f: impl FnOnce(&dyn World) -> Result<T> + Send + 'static) -> Result<T> { Self::at_with(self.all(cx)?, cx, rev, renamed, commits, now, true, move |w| f(w)) }
+    fn at_with<T: Send + 'static>(all: Vec<Arc<dyn Supplier>>, cx: &AnalysisContext, rev: Option<&str>, renamed: Option<Arc<Renames>>, commits: usize, now: i64, by_name: bool, f: impl FnOnce(&mut Shown<'_>) -> Result<T> + Send + 'static) -> Result<T> {
         let there = move |cx: &AnalysisContext, history: bool| -> Result<T> {
             let mut s = Setting::new(cx, commits, now, history)?;
             s.by_name = by_name;
             let db = s.database(&all);
-            f(&Shown { setting: &s, db, renamed })
+            f(&mut Shown { setting: &s, db, renamed })
         };
         let Some(rev) = rev else { return there(cx, true) };
         let id = version(&Setting::new(cx, commits, now, true)?, rev, false)?;
@@ -108,7 +109,10 @@ impl Ask {
         let now = now();
         let (limit, guesses) = if limit == 0 { (100, Some(cx.config.limits.size(&GUESSED))) } else { (limit, None) };
         let all = self.all(cx)?;
-        let w = Arc::new(Words { limits: cx.config.limits.clone(), ..words(&all) });
+        let mut words = Words { limits: cx.config.limits.clone(), ..words(&all) };
+        let change = temporal::comparison(src, &mut words)?;
+        let src = change.as_ref().map_or(src, |c| c.query.as_str());
+        let w = Arc::new(words);
         let q = understood(src, &w, now).map_err(|(t, v)| {
             // What is given back should run, so the project has to know the names in it.
             let (t2, v2, w2) = (t.clone(), v.clone(), w.clone());
@@ -116,11 +120,13 @@ impl Ask {
             made_up(cx, src, &w, e)
         })?;
         if q.at.is_some() && q.gone.is_some() { return Err(Error::invalid("`gone since` compares with the project as it is now, so it cannot stand with `at`")); }
-        if (q.at.is_some() || q.new.is_some() || q.gone.is_some()) && let Some(reason) = crate::dependencies::current_only(&q, &all) { return Err(Error::invalid(reason)); }
-        let a = Asked { all, cx, q, src, words: w, now, commits, limit, guesses, places };
+        if (change.is_some() || q.at.is_some() || q.new.is_some() || q.gone.is_some()) && let Some(reason) = crate::dependencies::current_only(&q, &all) { return Err(Error::invalid(reason)); }
+        let mut a = Asked { all, cx, q, src, words: w, now, commits, limit, guesses, places, previous: None };
+        if let Some(change) = &change { a.previous = Some(Arc::new(change.snapshot(&mut a)?)); }
         if a.q.gone.is_some() { return a.gone(); }
         let (mut t, told) = a.without_leaps(a.first()?)?;
-        if t.rows.is_empty() && !places && a.q.new.is_none() && !told && let Some(why) = self.why_nothing(cx, src, &a.words, now, commits) { t.notes.insert(0, why); }
+        if let Some(old) = a.previous { t.since = old.rev.clone(); t.notes.extend(old.notes.iter().cloned()); }
+        else if t.rows.is_empty() && !places && a.q.new.is_none() && !told && let Some(why) = self.why_nothing(cx, src, &a.words, now, commits) { t.notes.insert(0, why); }
         Ok(t)
     }
     /// Which condition of a query that finds nothing is the one that does it:
@@ -159,12 +165,16 @@ impl Ask {
     }
 }
 /// A query that can be read, with what is needed to answer it.
-struct Asked<'a, 'c> { all: Vec<Arc<dyn Supplier>>, cx: &'a AnalysisContext<'c>, q: Checked, src: &'a str, words: Arc<Words>, now: i64, commits: usize, limit: usize, guesses: Option<usize>, places: bool }
+struct Asked<'a, 'c> { all: Vec<Arc<dyn Supplier>>, cx: &'a AnalysisContext<'c>, q: Checked, src: &'a str, words: Arc<Words>, now: i64, commits: usize, limit: usize, guesses: Option<usize>, places: bool, previous: Option<Arc<temporal::Snapshot>> }
 impl Asked<'_, '_> {
     /// Without `by_name`, calls that could not be linked lead nowhere.
     fn run<T: Send + 'static>(&self, rev: Option<&str>, renamed: Option<Arc<Renames>>, by_name: bool, f: impl FnOnce(&Checked, &dyn World) -> Result<T> + Send + 'static) -> Result<T> {
         let q = self.q.clone();
-        Ask::at_with(self.all.clone(), self.cx, rev, renamed, self.commits, self.now, by_name, move |w| f(&q, w))
+        let previous = self.previous.clone();
+        Ask::at_with(self.all.clone(), self.cx, rev, renamed, self.commits, self.now, by_name, move |w| {
+            if let Some(old) = previous { old.attach(&q, w)?; }
+            f(&q, w)
+        })
     }
     fn renames(&self, rev: &str) -> Result<Option<Arc<Renames>>> { Ok(Some(Arc::new(Renames::since(self.cx, &version(&Setting::new(self.cx, self.commits, self.now, true)?, rev, false)?)?))) }
     /// Refuses names that the project does not have.
@@ -250,8 +260,20 @@ impl Analysis for Ask {
         // Say what is a guess, but only if something is.
         let unsure = t.sure.iter().filter(|s| **s != Sure::Yes).count();
         let (mut columns, mut rows) = (t.columns, t.rows);
-        let ranges = rows.iter().flatten().any(|v| matches!(v, Value::Array(a) if a.len() == 2 && a.iter().all(Value::is_number)));
-        for v in rows.iter_mut().flatten() { *v = match v.take() { Value::Array(a) if a.len() == 2 && a.iter().all(Value::is_number) => json!(format!("{} to {}", a[0], a[1])), Value::Array(a) => json!(a.iter().map(|x| x.as_str().map_or(x.to_string(), str::to_string)).collect::<Vec<_>>().join(", ")), v => v }; }
+        let mut ranges = false;
+        for row in &mut rows {
+            for (v,structured) in row.iter_mut().zip(&t.structured) {
+                if *structured {continue;}
+                if let Value::Array(a)=v {
+                    *v=if a.len()==2 && a.iter().all(Value::is_number) {
+                        ranges=true;
+                        json!(format!("{} to {}",a[0],a[1]))
+                    } else {
+                        json!(a.iter().map(|x|x.as_str().map_or(x.to_string(),str::to_string)).collect::<Vec<_>>().join(", "))
+                    };
+                }
+            }
+        }
         let twice = both_ways(&columns, &rows);
         if unsure > 0 { columns.push("certain".into()); for (r, s) in rows.iter_mut().zip(&t.sure) { r.push(json!(s.word())); } }
         let n = rows.len();

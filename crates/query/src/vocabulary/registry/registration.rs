@@ -154,6 +154,12 @@ pub fn extend(
     let mut used = BTreeSet::new();
     for p in &reg.projections {
         available(&w, &p.word)?;
+        reg.layouts.insert(
+            p.word.clone(),
+            super::Layout::from_schema(&p.word, &p.schema, |name| {
+                by_name.get(name).map(|(schema, _, _)| schema.word.as_str())
+            })?,
+        );
         if !used.insert(&p.word) || reg.entities.contains(&format!("entity:{}", p.word)) {
             return Err(Error::invalid(format!(
                 "duplicate predicate word `{}`",

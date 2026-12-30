@@ -1,21 +1,7 @@
 //! Compile and validate declarations before installing a supplier.
-use super::{Arc, Derived, Mutex, Supplier, incremental, schema, words};
+use super::{Arc, Derived, Supplier, incremental, reserve, schema, words};
 use aperture_model::{Error, Limits, PredicateSchema, Result, Scalar};
 use aperture_module_api::toml_value::Derive;
-/// The current vocabulary ABI uses static strings. Bound the amount of
-/// permanent storage a long-running server can allocate for ad hoc names.
-fn reserve(word: &str) -> Result<()> {
-    static NAMES: Mutex<std::collections::BTreeSet<String>> =
-        Mutex::new(std::collections::BTreeSet::new());
-    let mut names = NAMES.lock().unwrap();
-    if word.len() > 128 || (names.len() >= 16384 && !names.contains(word)) {
-        return Err(Error::invalid(
-            "derived word exceeds the vocabulary budget (128 bytes per name, 16384 distinct names)",
-        ));
-    }
-    names.insert(word.into());
-    Ok(())
-}
 pub fn extend(
     all: &mut Vec<Arc<dyn Supplier>>,
     definitions: &[Derive],
@@ -31,6 +17,11 @@ pub fn extend(
     w.limits = limits.clone();
     for d in definitions {
         schema::available(&w, &d.word)?;
+        if let Some(next) = super::structured::parse(d, &w, all)? {
+            w.add(next.words());
+            all.push(Arc::new(next));
+            continue;
+        }
         let fail = |why: &str| Error::invalid(format!("derive {}: {why}", d.word));
         let checked = crate::compile::read(&d.query, &w, crate::compile::now()).map_err(|e| {
             fail(&format!(

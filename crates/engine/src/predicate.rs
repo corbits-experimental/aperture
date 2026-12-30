@@ -18,7 +18,10 @@ impl Engine {
         let Some(sort) = p.schema.value else {
             return Err(Error::invalid("file projection requires a scalar"));
         };
-        if p.schema.key != ["file"] || !p.schema.fields.is_empty() {
+        if p.schema.key != ["file"]
+            || !p.schema.fields.is_empty()
+            || !p.schema.structured.is_empty()
+        {
             return Err(Error::invalid(
                 "file projection requires a file key and no extra fields",
             ));
