@@ -183,3 +183,26 @@ impl Report {
         Report::new(title, Shape::Histogram { metric: metric.into(), buckets })
     }
 }
+
+/// UTC calendar date of a Unix timestamp in seconds.
+pub fn date(t: i64) -> String {
+    let z = t.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    format!("{:04}-{m:02}-{:02}", yoe + era * 400 + (m <= 2) as i64, doy - (153 * mp + 2) / 5 + 1)
+}
+
+#[cfg(test)]
+mod calendar_tests {
+    use super::date;
+    #[test]
+    fn utc_dates_across_epoch_and_leap_years() {
+        assert_eq!(date(-1),"1969-12-31");
+        assert_eq!(date(0),"1970-01-01");
+        assert_eq!(date(951_782_400),"2000-02-29");
+    }
+}

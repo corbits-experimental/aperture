@@ -95,7 +95,11 @@ pub fn index_dir(root: &Path, c: &Config) -> Result<PathBuf> {
 /// The query language on one page, with the words that the project adds.
 pub fn query_page(c: &Config) -> String {
     let mut all = query_words();
-    all.push(Arc::new(aperture_query::vocabulary::declared::Declared(c.facts.clone())));
+    let mut m = modules();
+    register_predicates(&mut m);
+    let mut c = c.clone();
+    if !c.plugins.is_empty() { restrict(&m, &mut c, &mut vec![]); }
+    if let Err(e) = aperture_query::vocabulary::registry::extend(&mut all, &m.analyses, &c) { return e.to_string(); }
     aperture_query::ask::page(&aperture_query::vocabulary::words(&all))
 }
 /// What the query language can speak of. Embedders can add to it.
@@ -113,7 +117,7 @@ impl aperture_query::vocabulary::Supplier for Extensions {
 }
 
 pub use aperture_analysis_reported::read as read_sarif;
-pub use aperture_query::answer::date;
+pub use aperture_model::date;
 fn ask() -> aperture_query::Ask { aperture_query::Ask { suppliers: query_words() } }
 
 /// Every built-in language.
@@ -174,6 +178,15 @@ pub fn limits() -> Vec<&'static Limit> {
     all.sort_by_key(|l| l.name);
     all
 }
+fn register_predicates(m: &mut Modules) {
+    let schemas = m.languages.iter().flat_map(|l| l.predicates()).collect();
+    m.analyses.push(Arc::new(aperture_query::predicates::Predicates(schemas)));
+}
+
+fn restrict(m: &Modules, c: &mut Config, warnings: &mut Vec<String>) {
+    aperture_query::vocabulary::registry::restrict_to_loaded(query_words(), &m.analyses, c, warnings);
+}
+
 /// Add the signals and reports that a project defines in `aperture.toml`.
 fn configure(m: &mut Modules, c: &Config) -> Result<()> {
     for s in &c.signals {
@@ -186,7 +199,7 @@ fn configure(m: &mut Modules, c: &Config) -> Result<()> {
         if m.measures.iter().any(|y| y.info(&c.limits).id == x.id) { return Err(Error::invalid(format!("[[measure]] {}: a measure of this name exists", x.id))); }
         m.measures.push(Arc::new(aperture_analysis_measures::Counted::new(x.clone())?));
     }
-    if !c.facts.is_empty() { aperture_query::vocabulary::declared::check(&c.facts, &aperture_query::vocabulary::words(&query_words()))?; }
+    aperture_query::vocabulary::registry::extend(&mut query_words(), &m.analyses, c)?;
     for x in &c.checks {
         if m.analyses.iter().any(|a| a.manifest().id == x.id) { return Err(Error::invalid(format!("check {}: an analysis of this name exists", x.id))); }
         m.analyses.push(Arc::new(aperture_analysis_checks::Check::new(x.clone())?));
@@ -294,9 +307,10 @@ fn clear_index(dir: &Path) -> Result<()> {
 impl Aperture {
     pub fn open(root: impl AsRef<Path>, o: Options) -> Result<Self> {
         let root = root.as_ref().canonicalize().map_err(|e| Error::invalid(format!("{}: {e}", root.as_ref().display())))?;
-        let config = match o.config { Some(c) => c, None => read_config(&root)? };
+        let mut config = match o.config { Some(c) => c, None => read_config(&root)? };
         let mut warnings = vec![];
         let mut m = modules();
+        register_predicates(&mut m);
         m.extensions.push(Arc::new(aperture_lang_typescript_compiler::Compiler { trusted: o.trust_project }));
         if o.trust_project {
             m.indexers = aperture_view_indexers::all(&config.indexers);
@@ -314,6 +328,7 @@ impl Aperture {
                 }
             }
         }
+        if !warnings.is_empty() { restrict(&m, &mut config, &mut warnings); }
         configure(&mut m, &config)?;
         let s = if o.ephemeral { memory_stores(&root) } else {
             match stores(&root, &config) {
@@ -342,8 +357,14 @@ impl Aperture {
         Ok(())
     }
     /// Assemble from chosen parts.
-    pub fn with(root: impl AsRef<Path>, config: Config, mut m: Modules, s: Stores) -> Result<Self> {
+    pub fn with(root: impl AsRef<Path>, config: Config, m: Modules, s: Stores) -> Result<Self> {
+        Self::assemble(root.as_ref(), config, m, s, false)
+    }
+    fn assemble(root: &Path, mut config: Config, mut m: Modules, s: Stores, snapshot: bool) -> Result<Self> {
+        register_predicates(&mut m);
+        if m.analyses.iter().filter(|a|a.manifest().id=="predicates").count()!=1 {return Err(Error::invalid("the analysis name `predicates` is reserved"));}
+        if snapshot { restrict(&m, &mut config, &mut vec![]); }
         configure(&mut m, &config)?;
-        Ok(Aperture { engine: Engine::new(root.as_ref(), config, m, s)?, warnings: vec![] })
+        Ok(Aperture { engine: Engine::new(root, config, m, s)?, warnings: vec![] })
     }
 }

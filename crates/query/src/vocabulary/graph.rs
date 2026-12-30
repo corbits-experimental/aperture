@@ -19,6 +19,7 @@ fn directory(s: &Setting, d: &str) -> u32 { s.make("directory", d, d, None) }
 /// What there is.
 pub struct Symbols;
 impl Supplier for Symbols {
+    fn reproducible(&self, rel: &str) -> bool { rel == "things" }
     fn words(&self) -> Words {
         let measure = |word: &'static str, name: &str, old: bool| Prop { word, of: &["function"], sort: Sort::Number, from: Source { with: vec![(1, Val::text(name))], ..Source::new("measures", 2) }, old: old.then(|| (Source { with: vec![(2, Val::text(name))], key: 1, col: 3, rel: "before".into() }, 0)) };
         let old = |mut p: Prop, name: &str| { p.old = Some((Source { with: vec![(2, Val::text(name))], key: 1, col: 3, rel: "before".into() }, 0)); p };
@@ -200,6 +201,11 @@ impl Relation for Inside<'_> {
 /// Who calls, uses, imports and implements what.
 pub struct Links;
 impl Supplier for Links {
+    fn graph_local(&self,rel:&str)->bool{ self.reproducible(rel) }
+    fn import_filter(&self,rel:&str)->Option<ImportFilter>{
+        (rel=="imports").then_some(|_,_|Some(true))
+    }
+    fn reproducible(&self, rel: &str) -> bool { matches!(rel,"imports"|"calls"|"uses"|"supertypes") }
     fn words(&self) -> Words {
         const WHO: &[Type] = &["function", "file"];
         const F: &[Type] = &["function"];

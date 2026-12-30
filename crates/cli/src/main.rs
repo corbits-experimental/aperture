@@ -222,7 +222,15 @@ fn run(mut cli: Cli) -> Result<u8, Error> {
             aperture_mcp::run(&c, std::io::stdin().lock(), std::io::stdout())?;
             return Ok(0);
         }
-        Cmd::Ask { query, .. } if query.join(" ").trim().is_empty() => { print!("{}", aperture_lib::query_page(&aperture_lib::read_config(&root).unwrap_or_default())); return Ok(0); }
+        Cmd::Ask { query, .. } if query.join(" ").trim().is_empty() => {
+            let config = aperture_lib::read_config(&root)?;
+            if !config.plugins.is_empty() && (cli.trust || aperture_service::is_trusted(&root)) {
+                let project = aperture_lib::Aperture::open(&root, aperture_lib::Options { config: Some(config), trust_project: true, ephemeral: true })?;
+                let r = project.analyze("ask", &Default::default())?;
+                print!("{}", r.notes.join("\n"));
+            } else { print!("{}", aperture_lib::query_page(&config)); }
+            return Ok(0);
+        }
         _ => {}
     }
     let (op, mut args) = asked(&cli, &root)?;

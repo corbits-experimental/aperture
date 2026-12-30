@@ -623,8 +623,10 @@ dependencies = [
  "aperture-module-api",
  "aperture-store-api",
  "aperture-syntax-kit",
+ "postcard",
  "rayon",
  "rustc-hash",
+ "serde",
  "serde_json",
  "tempfile",
 ]
@@ -4344,7 +4346,9 @@ dependencies = [
 name = "xtask"
 version = "0.2.0"
 dependencies = [
+ "proc-macro2",
  "serde_json",
+ "syn 2.0.119",
 ]
 
 [[package]]

@@ -27,7 +27,30 @@ fn language(path: &str) -> (Language, &'static str) {
 }
 const EXTS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 
+fn reexport(g:&CodeGraph,e:&Edge<'_>)->Option<bool>{
+    (e.kind==EdgeKind::Imports && e.best() && e.detail().starts_with("re-export:") && matches!(g.at(e.from).lang(),"typescript"|"javascript") && g.at(e.to).kind==NodeKind::File).then(||e.confidence()>Confidence::Heuristic)
+}
 impl LanguageModule for TypeScript {
+    fn predicates(&self) -> Vec<GraphPredicate> {
+        vec![GraphPredicate {
+            import_local: Some(reexport),
+            schema: PredicateSchema::new("typescript.reexport", "reexports", &["file","file"], None),
+            compute: |g,progress| {
+                let mut rows = vec![];
+                for (i, n) in g.files().filter(|(_,n)| matches!(n.lang(),"typescript"|"javascript")) {
+                    progress.check()?;
+                    for (edge,j) in g.out(i) {
+                        let Some(certain)=reexport(g,&edge) else{continue};
+                        let mut row = Assertion::new(vec![n.path().into(),g.at(j).path().into()], ());
+                        row.certain = certain;
+                        row.evidence.insert(format!("{}:{} {} {:?} {}",edge.path(),edge.line,edge.view().as_str(),edge.confidence(),edge.detail()));
+                        rows.push(row);
+                    }
+                }
+                Ok(PredicateBatch::complete("resolved TypeScript and JavaScript re-exports between project files",rows))
+            },
+        }]
+    }
     fn id(&self) -> &'static str { "typescript" }
     fn version(&self) -> u32 { 15 }
     fn extension(&self, name: &str) -> Option<&'static str> { match name { "typescript" | "ts" => Some("ts"), "tsx" => Some("tsx"), "javascript" | "js" => Some("js"), _ => None } }

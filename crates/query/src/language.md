@@ -5,6 +5,14 @@ Say what to find, give it a name, and speak of it by that name.
     find functions f
     where f in "src" and f.exported and nothing calls f
 
+A producer can supply properties and verbs. `aperture analyze predicates` lists them.
+Use `derive` before `find` to define a boolean property (one variable), a verb
+(two), or a distinct target count. End each definition with a semicolon.
+`ask --explain` reports reuse for incremental definitions.
+
+    derive partners = count find files f, files g where f cochanges g;
+    find files f where f.partners > 3 show f.path, f.partners
+
 **Clauses**, in this order, on one line or several. Only `find` is needed.
 
 <!--define-->    define NAME = SET                      any number; may refer to itself

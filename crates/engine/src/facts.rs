@@ -230,7 +230,7 @@ const BODIES: u64 = 0x0100;
 /// program read can be told from what is still of use.
 const READER: u64 = 0xffff << 48;
 pub(crate) fn key_of(reader: u64, rest: u64) -> u64 { reader & READER | rest & !READER }
-fn beside(k: &FactKey, what: u64) -> FactKey { FactKey { extractor: key_of(k.extractor, mix(k.extractor ^ what)), ..*k } }
+pub(crate) fn beside(k: &FactKey, what: u64) -> FactKey { FactKey { extractor: key_of(k.extractor, mix(k.extractor ^ what)), ..*k } }
 /// Who read what is in the cache.
 const READERS: &str = "readers";
 

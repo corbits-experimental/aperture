@@ -3,8 +3,9 @@
 
 use crate::answer::{Sure, Table, World, answer, keys, named};
 use crate::check::{Checked, check};
-use crate::repair::Known;
-use crate::syntax::{At, C, CondX, Problem, Query, parse, understand};
+pub use crate::compile::read;
+use crate::compile::{PAGE,MENDED,refused,understood,now};
+use crate::syntax::{At, C, CondX, Problem, Query, parse};
 use crate::vocabulary::{Renames, Setting, Shown, Supplier, history::version, suppliers, words};
 use crate::words::Words;
 use aperture_model::*;
@@ -16,55 +17,26 @@ use std::sync::Arc;
 pub struct Ask { pub suppliers: Vec<Arc<dyn Supplier>> }
 impl Ask {
     /// What is built in, and what the project adds.
-    fn all(&self, cx: &AnalysisContext) -> Vec<Arc<dyn Supplier>> {
+    fn all(&self, cx: &AnalysisContext) -> Result<Vec<Arc<dyn Supplier>>> {
         let mut all = self.suppliers.clone();
-        if !cx.config.facts.is_empty() { all.push(Arc::new(crate::vocabulary::declared::Declared(cx.config.facts.clone()))); }
-        all
+        crate::vocabulary::registry::extend(&mut all, cx.analyses, cx.config)?;
+        Ok(all)
     }
 }
 impl Default for Ask { fn default() -> Self { Ask { suppliers: suppliers() } } }
 
-const PAGE: &str = include_str!("language.md");
 /// The language on one page, with the words of these suppliers.
-pub fn page(w: &Words) -> String { crate::topics::plain(PAGE).replace("{WORDS}", w.help().trim_end()) }
+pub fn page(w: &Words) -> String {
+    crate::topics::plain(PAGE).replace("{WORDS}", w.help().trim_end())
+}
 
-/// Read a query, or explain what is wrong with it.
-pub fn read(src: &str, w: &Words, now: i64) -> Result<Checked> { understood(src, w, now).map_err(|(t, v)| refused(&t, &v, w, now, &|_| vec![])) }
-/// The query, or its mistakes with the text that they are in.
-fn understood(src: &str, w: &Words, now: i64) -> std::result::Result<Checked, (String, Vec<Problem>)> {
-    match parse(src, w) {
-        Ok(q) => check(&q, src, w, now).map_err(|v| (src.to_string(), v)),
-        // What we would write instead must hold as well; if it does not, that
-        // matters more than how it was written.
-        Err(v) => Err(understand(src, w).ok().map(|q| q.0.to_string()).and_then(|t| { let q = parse(&t, w).ok()?; Some((check(&q, &t, w, now).err()?, t)) }).map_or_else(|| (src.to_string(), v), |(v, t)| (t, v))),
-    }
-}
-fn refused(t: &str, v: &[Problem], w: &Words, now: i64, known: Known) -> Error {
-    let m = mended(v, t, w, now, known);
-    let (say, whole) = m.split_once(&format!("\n\n{MENDED}")).map_or((&*m, String::new()), |x| (x.0, format!("\n\n{MENDED}{}", x.1)));
-    // A name that the project lacks is no question of how to write it.
-    let about = match v.iter().find(|p| !p.say.contains("the project has no")) { Some(p) => format!("\n\n{}", crate::topics::about(p, t, PAGE, w)), None => String::new() };
-    Error::invalid(format!("this query cannot be run\n\n{say}{about}{whole}"))
-}
-/// The mistakes, and the query without them if that can be told.
-fn mended(v: &[Problem], src: &str, w: &Words, now: i64, known: Known) -> String {
-    let show = |v: &[Problem]| v.iter().map(|p| p.show(src)).collect::<Vec<_>>().join("\n\n");
-    let whole = |p: &Problem| p.instead.as_ref().is_some_and(|i| i.starts_with("find ") || i.starts_with("define "));
-    let fixed = v.first().and_then(|p| crate::repair::mend(src, p, w, now, known));
-    match fixed {
-        // All mistakes are gone from it, so that it stands once, at the end.
-        Some(t) => format!("{}\n\n{MENDED}\n{t}", show(&v.iter().map(|p| Problem { instead: p.instead.clone().filter(|_| !whole(p)), say: p.say.split("; there are ").next().unwrap_or(&p.say).into(), at: p.at }).collect::<Vec<_>>())),
-        // What there is instead is said below, for such a thing.
-        None => show(&v.iter().map(|p| Problem { say: p.say.split("; there are ").next().unwrap_or(&p.say).into(), ..p.clone() }).collect::<Vec<_>>()),
-    }
-}
-/// Stands before a query that was corrected.
-const MENDED: &str = "If this is what you mean, run it:";
 /// Whoever asks in plain words gets the parts of the language and the ready-made
 /// answers that these words are about: an error of syntax would send them the
 /// wrong way.
+fn is_query(src:&str)->bool {
+    src.trim_start().starts_with("derive ") || src.split(|c: char| !c.is_alphanumeric()).any(|w| w == "find" || w == "define")
+}
 fn plain(cx: &AnalysisContext, src: &str, w: &Words) -> Option<Report> {
-    if src.split(|c: char| !c.is_alphanumeric()).any(|w| w == "find" || w == "define") { return None; }
     let near = crate::topics::search(src, 2, PAGE, w);
     if near.is_empty() && src.split_whitespace().count() < 2 { return None; }
     let all: Vec<_> = cx.analyses.iter().map(|a| a.manifest()).filter(|m| m.id != cx.id).collect();
@@ -83,13 +55,11 @@ fn made_up(cx: &AnalysisContext, src: &str, w: &Words, e: Error) -> Error {
     let all: Vec<_> = cx.analyses.iter().map(|a| a.manifest()).filter(|m| m.id != cx.id).collect();
     match aperture_module_api::catalogue::commands(&all, &asked.join(" ")) { Some(t) if !asked.is_empty() && !e.to_string().contains(MENDED) => Error::invalid(format!("{e}\n\nReady-made answers near it:\n{t}")), _ => e }
 }
-fn now() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) }
 
 impl Ask {
     /// Do something with the facts of `rev`, or of now.
-    fn at<T: Send + 'static>(&self, cx: &AnalysisContext, rev: Option<&str>, renamed: Option<Arc<Renames>>, commits: usize, now: i64, f: impl FnOnce(&dyn World) -> Result<T> + Send + 'static) -> Result<T> { self.at_with(cx, rev, renamed, commits, now, true, f) }
-    fn at_with<T: Send + 'static>(&self, cx: &AnalysisContext, rev: Option<&str>, renamed: Option<Arc<Renames>>, commits: usize, now: i64, by_name: bool, f: impl FnOnce(&dyn World) -> Result<T> + Send + 'static) -> Result<T> {
-        let all = self.all(cx);
+    fn at<T: Send + 'static>(&self, cx: &AnalysisContext, rev: Option<&str>, renamed: Option<Arc<Renames>>, commits: usize, now: i64, f: impl FnOnce(&dyn World) -> Result<T> + Send + 'static) -> Result<T> { Self::at_with(self.all(cx)?, cx, rev, renamed, commits, now, true, f) }
+    fn at_with<T: Send + 'static>(all: Vec<Arc<dyn Supplier>>, cx: &AnalysisContext, rev: Option<&str>, renamed: Option<Arc<Renames>>, commits: usize, now: i64, by_name: bool, f: impl FnOnce(&dyn World) -> Result<T> + Send + 'static) -> Result<T> {
         let there = move |cx: &AnalysisContext, history: bool| -> Result<T> {
             let mut s = Setting::new(cx, commits, now, history)?;
             s.by_name = by_name;
@@ -103,6 +73,15 @@ impl Ask {
     /// Reading and answering go down as deep as the query does, further than
     /// the caller's stack may reach.
     pub(crate) fn answer(&self, cx: &AnalysisContext, src: &str, limit: usize, commits: usize, places: bool) -> Result<Table> {
+        let (inline,src) = crate::vocabulary::derived::inline(src)?;
+        let mut config;
+        let local;
+        let cx = if inline.is_empty() { cx } else {
+            config = cx.config.clone();
+            config.derived.extend(inline);
+            local = AnalysisContext { config: &config, params: cx.params.clone(), ..*cx };
+            &local
+        };
         let watch = cx.progress.within(cx.config.limits.of(&SECONDS), &format!("the query took more than {} s, as long as `{}` under [limits] allows, and was stopped", cx.config.limits.of(&SECONDS), SECONDS.name));
         let cx = &AnalysisContext { progress: &watch, params: cx.params.clone(), ..*cx };
         let stack = (2 << 20) + cx.config.limits.size(&crate::syntax::DEEP) * LEVEL;
@@ -122,13 +101,14 @@ impl Ask {
         let code = say.split_once(&format!("` {BAD}"))?.0.split_once('`')?.1;
         let from = src.find(code)?;
         let v = vec![Problem { at: At { from, to: from + code.len() }, say: format!("this {}", say.split_once(BAD).map(|x| format!("{BAD}{}", x.1))?), instead: None }];
-        let (w, src, now) = (Words { limits: cx.config.limits.clone(), ..words(&self.all(cx)) }, src.to_string(), now());
+        let (w, src, now) = (Words { limits: cx.config.limits.clone(), ..words(&self.all(cx).ok()?) }, src.to_string(), now());
         self.at(cx, None, None, commits, now, move |there| Ok(refused(&src, &v, &w, now, &|q| match named(q, there) { Ok(v) if v.is_empty() => answer(q, there, None, None, 1, None, false).err().map(|e| Problem { at: At { from: 0, to: 0 }, say: e.to_string(), instead: None }).into_iter().collect(), Ok(v) => v, Err(_) => vec![] }))).ok()
     }
     fn answered(&self, cx: &AnalysisContext, src: &str, limit: usize, commits: usize, places: bool) -> Result<Table> {
         let now = now();
         let (limit, guesses) = if limit == 0 { (100, Some(cx.config.limits.size(&GUESSED))) } else { (limit, None) };
-        let w = Arc::new(Words { limits: cx.config.limits.clone(), ..words(&self.all(cx)) });
+        let all = self.all(cx)?;
+        let w = Arc::new(Words { limits: cx.config.limits.clone(), ..words(&all) });
         let q = understood(src, &w, now).map_err(|(t, v)| {
             // What is given back should run, so the project has to know the names in it.
             let (t2, v2, w2) = (t.clone(), v.clone(), w.clone());
@@ -136,7 +116,8 @@ impl Ask {
             made_up(cx, src, &w, e)
         })?;
         if q.at.is_some() && q.gone.is_some() { return Err(Error::invalid("`gone since` compares with the project as it is now, so it cannot stand with `at`")); }
-        let a = Asked { ask: self, cx, q, src, words: w, now, commits, limit, guesses, places };
+        if (q.at.is_some() || q.new.is_some() || q.gone.is_some()) && let Some(reason) = crate::dependencies::current_only(&q, &all) { return Err(Error::invalid(reason)); }
+        let a = Asked { all, cx, q, src, words: w, now, commits, limit, guesses, places };
         if a.q.gone.is_some() { return a.gone(); }
         let (mut t, told) = a.without_leaps(a.first()?)?;
         if t.rows.is_empty() && !places && a.q.new.is_none() && !told && let Some(why) = self.why_nothing(cx, src, &a.words, now, commits) { t.notes.insert(0, why); }
@@ -178,12 +159,12 @@ impl Ask {
     }
 }
 /// A query that can be read, with what is needed to answer it.
-struct Asked<'a, 'c> { ask: &'a Ask, cx: &'a AnalysisContext<'c>, q: Checked, src: &'a str, words: Arc<Words>, now: i64, commits: usize, limit: usize, guesses: Option<usize>, places: bool }
+struct Asked<'a, 'c> { all: Vec<Arc<dyn Supplier>>, cx: &'a AnalysisContext<'c>, q: Checked, src: &'a str, words: Arc<Words>, now: i64, commits: usize, limit: usize, guesses: Option<usize>, places: bool }
 impl Asked<'_, '_> {
     /// Without `by_name`, calls that could not be linked lead nowhere.
     fn run<T: Send + 'static>(&self, rev: Option<&str>, renamed: Option<Arc<Renames>>, by_name: bool, f: impl FnOnce(&Checked, &dyn World) -> Result<T> + Send + 'static) -> Result<T> {
         let q = self.q.clone();
-        self.ask.at_with(self.cx, rev, renamed, self.commits, self.now, by_name, move |w| f(&q, w))
+        Ask::at_with(self.all.clone(), self.cx, rev, renamed, self.commits, self.now, by_name, move |w| f(&q, w))
     }
     fn renames(&self, rev: &str) -> Result<Option<Arc<Renames>>> { Ok(Some(Arc::new(Renames::since(self.cx, &version(&Setting::new(self.cx, self.commits, self.now, true)?, rev, false)?)?))) }
     /// Refuses names that the project does not have.
@@ -254,12 +235,13 @@ impl Analysis for Ask {
     fn manifest(&self) -> Manifest {
         Manifest::new("ask", "Answers a question in Aperture's own query language (experimental); without a query, explains the language").group("search").words("query,language,data flow,call path,chain of calls,any question,filter,longer than,more than")
             .param("query", "such as: find functions f where f.complexity > 15 and not tests calls+ f", "").about().param("explain", "also list the steps taken", false)
+            .param("materialize", "reuse derived results with verified inputs", true)
             .param("commits", "how much history to know", 1_000_000u64).param("limit", "rows, if the query sets no limit; 0 is 100, of which few rest only on a name that is the same", 0u64)
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let src = cx.params.str("query");
-        if src.trim().is_empty() { return Ok(Report::new("Query language", Shape::Table { columns: vec![], rows: vec![] }).note(page(&words(&self.all(cx))))); }
-        if let Some(r) = plain(cx, src, &words(&self.all(cx))) { return Ok(r); }
+        if src.trim().is_empty() { return Ok(Report::new("Query language", Shape::Table { columns: vec![], rows: vec![] }).note(page(&words(&self.all(cx)?)))); }
+        if !is_query(src) && let Some(r) = plain(cx, src, &words(&self.all(cx)?)) { return Ok(r); }
         let limit = cx.params.usize("limit");
         let t = self.answer(cx, src, limit, cx.params.usize("commits"), false)?;
         // What came and went was perhaps only moved. Git does not read dates

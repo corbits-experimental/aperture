@@ -9,6 +9,8 @@ pub mod id;
 pub mod limits;
 pub mod names;
 pub use names::nearest;
+pub mod predicate;
+pub use predicate::*;
 pub mod report;
 pub mod semantics;
 pub mod sheet;

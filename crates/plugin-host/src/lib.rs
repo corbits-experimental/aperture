@@ -9,6 +9,7 @@ use aperture_module_api::*;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+mod inputs;
 pub const PROTOCOL: u32 = 1;
 
 pub struct External { spec: Plugin, root: PathBuf, manifest: Manifest }
@@ -24,7 +25,10 @@ impl External {
         for (what, needs) in [("change", &["from", "to"][..]), ("commits", &["from", "to", "commits"])] {
             if manifest.reads.iter().any(|r| r == what) && !needs.iter().all(|p| has(p)) { return Err(fail(&spec, format!("to read `{what}` it must have the parameters {}", needs.join(", ")))); }
         }
-        Ok(External { spec, root: root.into(), manifest })
+        if let Some(c)=&manifest.predicate_cache && (c.version==0 || c.files.len()>128 || c.files.iter().any(|name| name.is_empty() || Path::new(name).components().any(|x| !matches!(x,std::path::Component::Normal(_))))) {
+                return Err(fail(&spec,"predicate_cache requires a positive version and up to 128 project-relative files"));
+        }
+        Ok(External {spec,root:root.canonicalize()?,manifest})
     }
 }
 const READS: [&str; 8] = ["files", "symbols", "comments", "packages", "imports", "uses", "change", "commits"];
@@ -33,6 +37,28 @@ fn fail(p: &Plugin, e: impl std::fmt::Display) -> Error { Error::backend("plugin
 impl Analysis for External {
     fn manifest(&self) -> Manifest { self.manifest.clone() }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
+        let req = self.request(cx, None)?;
+        let _step = cx.progress.step(format!("run the plugin {}", self.spec.name), 0);
+        let v=call(&self.root,&self.spec,&req,cx.progress)?;
+        serde_json::from_value(v.get("report").cloned().unwrap_or(Value::Null)).map_err(|e| fail(&self.spec, format!("bad report: {e}")))
+    }
+    fn produce(&self, cx: &AnalysisContext, schema: &PredicateSchema) -> Result<PredicateBatch> {
+        let mut req=self.request(cx,Some(schema))?;
+        let run=|req:&Value| {
+            let _step=cx.progress.step(format!("run the plugin {}",self.spec.name),0);
+            let v=call(&self.root,&self.spec,req,cx.progress)?;
+            if let Some(token)=req.get("revision") && v.get("revision")!=Some(token) {
+                return Err(fail(&self.spec,"predicate revision changed during computation"));
+            }
+            serde_json::from_value(v.get("batch").cloned().unwrap_or(Value::Null)).map_err(|e|fail(&self.spec,format!("bad predicate batch: {e}")))
+        };
+        let Some(cache)=&self.manifest.predicate_cache else{return run(&req)};
+        self.prepare(cx,cache,&mut req)?;
+        cx.cached_batch(schema,&(&self.spec,&self.manifest,&req),||run(&req))
+    }
+}
+impl External {
+    fn request(&self, cx: &AnalysisContext, predicate: Option<&PredicateSchema>) -> Result<Value> {
         let mut data = serde_json::Map::new();
         let sizes = |s: &[aperture_store_api::LineCount]| json!(s.iter().map(|l| json!({ "path": l.path, "added": l.added, "deleted": l.deleted })).collect::<Vec<_>>());
         for r in &self.manifest.reads {
@@ -58,9 +84,9 @@ impl Analysis for External {
             let r = (cx.run)(&n.analysis, n.filled(&cx.params)).map_err(|e| fail(&self.spec, format!("it needs `{}`: {e}", n.analysis)))?;
             data.insert(name.clone(), serde_json::to_value(r).map_err(|e| fail(&self.spec, e))?);
         }
-        let _step = cx.progress.step(format!("run the plugin {}", self.spec.name), 0);
-        let v = call(&self.root, &self.spec, &json!({ "protocol": PROTOCOL, "op": "run", "params": cx.params.0, "data": data }), cx.progress)?;
-        serde_json::from_value(v.get("report").cloned().unwrap_or(Value::Null)).map_err(|e| fail(&self.spec, format!("bad report: {e}")))
+        let mut req = json!({ "protocol": PROTOCOL, "op": "run", "params": cx.params.0, "data": data });
+        if let Some(schema) = predicate { req["op"] = json!("predicate"); req["predicate"] = json!(schema.name); req["version"] = json!(schema.version); }
+        Ok(req)
     }
 }
 

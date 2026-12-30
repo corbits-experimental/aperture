@@ -437,3 +437,28 @@ fn style_sheets() {
     a.refresh().unwrap();
     assert_eq!(said("rules"), ["box.module.css: compose fade.module.css"]);
 }
+
+#[test]
+fn implementation_dependency_belongs_to_the_file_that_writes_it() {
+    let (_d,a)=project(&[
+        ("aperture.toml",r#"
+[[layer]]
+name="types"
+paths=["src/types.rs"]
+[[layer]]
+name="traits"
+paths=["src/traits.rs"]
+[[layer]]
+name="adapter"
+paths=["src/adapter.rs"]
+may_use=["types"]
+"#),
+        ("Cargo.toml","[package]\nname='sample'\nversion='0.1.0'\n"),
+        ("src/lib.rs","pub mod types;\npub mod traits;\npub mod adapter;\n"),
+        ("src/types.rs","pub struct Resource;\n"),
+        ("src/traits.rs","pub trait Access {}\n"),
+        ("src/adapter.rs","use crate::types::Resource;\nimpl crate::traits::Access for Resource {}\n"),
+    ]);
+    let Shape::Findings{items}=a.analyze("layering",&Default::default()).unwrap().shape else{panic!()};
+    assert_eq!(items.iter().map(|i|(i.at.path.as_str(),i.at.line)).collect::<Vec<_>>(),[("src/adapter.rs",2)],"{items:?}");
+}

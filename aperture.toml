@@ -4,8 +4,12 @@ ignore = ["target/**", "conformance/cases/**"]
 
 [[layer]]
 name = "outside"        # tests, fixtures and build tools may use anything
-paths = ["xtask/**", "conformance/**", "crates/testkit/**", "**/tests/**", "**/examples/**", "examples/**", "sidecars/**"]
+paths = ["evals/**", "xtask/**", "conformance/**", "crates/testkit/**", "**/tests/**", "**/examples/**", "examples/**", "sidecars/**"]
 may_use = ["*"]
+
+[[layer]]
+name = "bugarium"       # independent application and research scripts
+paths = ["bugarium/**"]
 
 [[layer]]
 name = "model"

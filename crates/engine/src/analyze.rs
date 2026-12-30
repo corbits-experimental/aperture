@@ -11,6 +11,10 @@ use std::sync::Arc;
 
 struct Facts<'a>(&'a Engine);
 impl FactsView for Facts<'_> {
+    fn file_epoch(&self, graph:&Arc<CodeGraph>)->Option<FileEpoch>{ self.0.file_epoch(graph) }
+    fn predicate_shards(&self,slot:PredicateSlot,shards:&[u8])->Result<Vec<Option<Vec<u8>>>>{ self.0.predicate_shards(slot,shards) }
+    fn publish_predicate(&self,slot:PredicateSlot,data:Vec<(u8,Vec<u8>)>)->Result<()>{ self.0.publish_predicate(slot,data) }
+    fn materialize(&self, p: FileProjection<'_>, progress: &Progress) -> Result<PredicateBatch> { self.0.projected(p, progress) }
     fn paths(&self) -> Vec<String> { self.0.code_paths() }
     fn facts(&self, path: &str) -> Option<Arc<FileFacts>> { self.0.facts_of(path) }
     fn may_read_history(&self) -> Result<()> {
