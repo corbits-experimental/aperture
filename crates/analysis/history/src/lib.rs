@@ -1,6 +1,8 @@
 //! Where change happens, together with what, and by whom.
 
 mod deep;
+mod pairs;
+use pairs::co_changes;
 mod left_out;
 pub use deep::{BugOrigins, FunctionHotspots};
 pub use left_out::LeftOut;
@@ -33,46 +35,86 @@ impl Analysis for Hotspots {
     }
 }
 
+type Pair<'a> = (&'a str, &'a str);
+type CoChanges<'a> = Vec<(Pair<'a>, u32, f64, usize)>;
+type HistoryInputs<'a> = (Vec<Vec<&'a str>>, BTreeSet<Pair<'a>>);
+fn inputs<'a>(cx: &AnalysisContext, g: &'a CodeGraph, past: &'a Past) -> Result<HistoryInputs<'a>> {
+    let ok = cx.scope()?;
+    let (log, ch) = (&past.log, &past.files);
+    let live: BTreeMap<&str, Node<'_>> = g.files().filter(|(_, n)| ok(n)).map(|(_, n)| (n.path(), n)).collect();
+    let max = cx.params.usize("max_files");
+    let mut per: Vec<Vec<&str>> = vec![vec![]; log.len()];
+    for (p, v) in ch { if live.contains_key(p.as_str()) { for i in v { if log[*i].changes.len() <= max { per[*i].push(p); } } } }
+    let ties = cx.ties()?;
+    let linked: BTreeSet<(&str, &str)> = ties.iter().map(|t| { let (a, b) = (g.at(t.from as usize).path(), g.at(t.to as usize).path()); (a.min(b), a.max(b)) }).collect();
+    for paths in &mut per {paths.sort_unstable(); paths.dedup();}
+    Ok((per,linked))
+}
 pub struct CoChange;
 impl Analysis for CoChange {
+    fn describe_scope(&self,_:&str)->bool {true}
     fn manifest(&self) -> Manifest {
-        base("co-change", "Which files change together, especially without importing each other?").group("bugs").words("logical coupling,change coupling,hidden dependency").param("min_together", "ignore rarer pairs", 3u64)
-            .param("max_files", "ignore commits touching more files than this", 30u64).param("hidden", "only pairs with no import between them", false).param("view", "ranking or matrix", "ranking").param("limit", "rows", 30u64)
+        let mut schema = PredicateSchema::new("history.co_change", "cochanges", &["file", "file"], None);
+        schema.symmetric = true;
+        schema.fields = [("together".into(), Scalar::Integer), ("likely_share".into(), Scalar::Number), ("linked".into(), Scalar::Boolean)].into();
+        base("co-change", "Which files change together, especially without importing each other?").predicate(schema).group("bugs").words("logical coupling,change coupling,hidden dependency").param("min_together", "ignore rarer pairs", 3u64)
+            .param("max_files", "ignore commits touching more files than this", 30u64).param("hidden", "only pairs without an import or resolved use between them", false).param("view", "ranking, matrix or pairs (limit counts unordered pairs)", "ranking").param("limit", "rows", 30u64)
+    }
+    fn produce(&self, cx: &AnalysisContext, schema: &PredicateSchema) -> Result<PredicateBatch> {
+        let g = cx.graph()?;
+        let past = past(cx)?;
+        let input = inputs(cx,&g,&past)?;
+        let commits: Vec<_> = past.log.iter().map(|c| &c.commit.id).collect();
+        // Churn maps historical names to current paths. The resolved ties
+        // and live file set can change even when HEAD stays fixed.
+        cx.cached_batch(schema, &(1u32, commits, &input), || {
+            let linked=&input.1;
+            let rows=co_changes(cx,&input)?;
+            let scope = format!("{} commits, max_files={}, min_together={}, hidden={}, path={:?}, excluding generated files", past.log.len(), cx.params.usize("max_files"), cx.params.usize("min_together"), cx.params.bool("hidden"), cx.params.str("path"));
+            let rows = rows.into_iter().map(|((a,b), n, share, commit)| {
+                let mut row = Assertion::new(vec![a.into(),b.into()], ());
+                row.evidence.insert(past.log[commit].commit.id.clone());
+                row.fields = [("together".into(), n.into()), ("likely_share".into(), share.into()), ("linked".into(), linked.contains(&(a,b)).into())].into();
+                row
+            }).collect();
+            Ok(PredicateBatch::complete(scope, rows))
+        })
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
-        let (g, ok) = (cx.graph()?, cx.scope()?);
+        let g = cx.graph()?;
         let past = past(cx)?;
-        let (log, ch) = (&past.log, &past.files);
-        let live: BTreeMap<&str, Node<'_>> = g.files().filter(|(_, n)| ok(n)).map(|(_, n)| (n.path(), n)).collect();
-        let max = cx.params.usize("max_files");
-        let mut per: Vec<Vec<&str>> = vec![vec![]; log.len()];
-        for (p, v) in ch { if live.contains_key(p.as_str()) { for i in v { if log[*i].changes.len() <= max { per[*i].push(p); } } } }
-        let (mut pair, mut solo): (BTreeMap<(&str, &str), u32>, BTreeMap<&str, u32>) = Default::default();
-        for v in &mut per {
-            v.sort_unstable();
-            v.dedup();
-            for (i, a) in v.iter().enumerate() { *solo.entry(a).or_default() += 1; for b in &v[i + 1..] { *pair.entry((a, b)).or_default() += 1; } }
+        let input=inputs(cx,&g,&past)?;
+        let linked=&input.1;
+        let rows=co_changes(cx,&input)?;
+        if cx.params.str("view") == "pairs" {
+            let limit = cx.params.usize("limit");
+            let omitted = rows.len().saturating_sub(limit);
+            let rows = rows.into_iter().take(limit).flat_map(|((a, b), n, _, _)| {
+                [vec![a.into(), b.into(), n.into()], vec![b.into(), a.into(), n.into()]]
+            }).collect();
+            let mut report = Report::new("Files changed together", Shape::Table {
+                columns: vec!["file".into(), "partner".into(), "together".into()], rows,
+            });
+            report.omitted = 2 * omitted as u64;
+            return Ok(report);
         }
-        let ties = cx.ties()?;
-        let linked: BTreeSet<(&str, &str)> = ties.iter().map(|t| { let (a, b) = (g.at(t.from as usize).path(), g.at(t.to as usize).path()); (a.min(b), a.max(b)) }).collect();
-        let hidden = cx.params.bool("hidden");
-        let rows: Vec<_> = pair.into_iter().filter(|(k, n)| *n as usize >= cx.params.usize("min_together") && !(hidden && linked.contains(k))).map(|(k, n)| (k, n, likely_share(n, solo[k.0] + solo[k.1] - n))).collect();
         if cx.params.str("view") == "matrix" {
             let mut w: BTreeMap<&str, u32> = BTreeMap::new();
-            for ((a, b), n, _) in &rows { *w.entry(a).or_default() += n; *w.entry(b).or_default() += n; }
+            for ((a, b), n, _, _) in &rows { *w.entry(a).or_default() += n; *w.entry(b).or_default() += n; }
             let mut names: Vec<&str> = w.keys().copied().collect();
             names.sort_by_key(|n| (std::cmp::Reverse(w[n]), *n));
             let omitted = names.len().saturating_sub(cx.params.usize("limit")) as u64;
             names.truncate(cx.params.usize("limit"));
             names.sort_unstable();
-            let m: BTreeMap<(&str, &str), f64> = rows.iter().map(|(k, n, _)| (*k, *n as f64)).collect();
+            let m: BTreeMap<(&str, &str), f64> = rows.iter().map(|(k, n, _, _)| (*k, *n as f64)).collect();
             let values = names.iter().map(|a| names.iter().map(|b| m.get(&(*a.min(b), *a.max(b))).copied().unwrap_or(0.0)).collect()).collect();
             let n: Vec<String> = names.iter().map(|s| s.to_string()).collect();
             let mut r = Report::new("Files changed together", Shape::Matrix { rows: n.clone(), columns: n, values });
             r.omitted = omitted;
             return Ok(r);
         }
-        let items = rows.into_iter().map(|((a, b), n, j)| RankItem { label: format!("{a} ↔ {b}"), value: thousandths(j), at: location(&live[a]), extra: [("together".to_string(), n.into()), ("with".into(), b.into()), ("import_between".into(), linked.contains(&(a, b)).into())].into_iter().collect() });
+        let live: BTreeMap<_,_> = g.files().map(|(_, n)| (n.path(), n)).collect();
+        let items = rows.into_iter().map(|((a, b), n, j, _)| RankItem { label: format!("{a} ↔ {b}"), value: thousandths(j), at: location(&live[a]), extra: [("together".to_string(), n.into()), ("with".into(), b.into()), ("import_between".into(), linked.contains(&(a, b)).into())].into_iter().collect() });
         Ok(Report::ranking("Files changed together", "likely share", items, cx.params.usize("limit")).note("likely share = share of commits touching either file that touched both, lowered when there are few commits (95% Wilson bound)"))
     }
 }

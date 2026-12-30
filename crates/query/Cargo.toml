@@ -15,6 +15,8 @@ aperture-module-api.workspace = true
 aperture-syntax-kit.workspace = true
 rustc-hash.workspace = true
 rayon.workspace = true
+postcard.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

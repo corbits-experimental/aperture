@@ -60,6 +60,12 @@ pub(crate) fn ties(g: &CodeGraph, tests: &Tests, files: &dyn FactsView) -> Vec<T
     for (i, n) in g.nodes() {
         let Some(&a) = by_path.get(n.path()) else { continue };
         for (e, j) in g.out(i).filter(|(e, _)| e.kind.is_use() && e.confidence() > Confidence::Heuristic || e.kind == EdgeKind::Imports) {
+            // An implementation may be written in a third file. The type
+            // remains the source of the symbol edge, while the dependency
+            // and its line number belong to the implementing file.
+            let a = if e.kind == EdgeKind::Implements {
+                by_path.get(e.path()).copied().unwrap_or(a)
+            } else { a };
             let to = g.at(j);
             let b = if to.kind == NodeKind::Package { j } else { match by_path.get(to.path()) { Some(b) if *b != a => *b, _ => continue } };
             let test = inner.has(e.path(), e.start, e.end);
@@ -78,10 +84,11 @@ pub(crate) fn ties(g: &CodeGraph, tests: &Tests, files: &dyn FactsView) -> Vec<T
             if !test { t.tenths += tenths(e.confidence()); }
             let of = SymbolKind::parse(to.sub());
             if of.is_some_and(|k| k.is_member()) { continue; }
-            let how = rules.get(n.lang()).copied().unwrap_or(&Semantics::DEFAULT);
+            let owner = g.at(a);
+            let how = rules.get(owner.lang()).copied().unwrap_or(&Semantics::DEFAULT);
             let kind = if test { Kind::Tests }
                 else if how.types_vanish && (e.kind == EdgeKind::HasType || matches!(of, Some(SymbolKind::Interface | SymbolKind::TypeAlias))) { Kind::Types }
-                else if how.shared && dir(n.path()) == dir(to.path()) && n.path()[..dir(n.path())] == to.path()[..dir(to.path())] { Kind::Mates }
+                else if how.shared && dir(owner.path()) == dir(to.path()) && owner.path()[..dir(owner.path())] == to.path()[..dir(to.path())] { Kind::Mates }
                 else { Kind::Plain };
             let first = (kind, e.line);
             t.used = Some(t.used.map_or(first, |u| u.min(first)));

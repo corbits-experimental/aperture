@@ -366,7 +366,7 @@ pub fn to_report(title: &str, d: &Value) -> Report {
             for (k, x) in o {
                 // A commit is asked about by its name; other ids are for programs.
                 if let Some(c) = x.as_str().filter(|c| k == "id" && o.contains_key("summary") && c.len() >= 40) { out.push((format!("{pre}commit"), c[..10].into())); }
-                if let Some(t) = x.as_i64().filter(|_| matches!(k.as_str(), "time" | "last_change")) { out.push((format!("{pre}{k}"), aperture_lib::date(t).into())); continue; }
+                if let Some(t) = x.as_i64().filter(|_| matches!(k.as_str(), "time" | "last_change")) { out.push((format!("{pre}{k}"), date(t).into())); continue; }
                 if matches!(k.as_str(), "id" | "children" | "ast_hash" | "target_hash") { continue; }
                 if x.is_object() { flat(x, &format!("{pre}{k}."), out); } else if let Value::Array(a) = x { if a.iter().all(|x| !x.is_object() && !x.is_array()) { out.push((format!("{pre}{k}"), a.iter().map(|x| x.as_str().map_or_else(|| x.to_string(), String::from)).collect::<Vec<_>>().join(", ").into())); } } else { out.push((format!("{pre}{k}"), x.clone())); }
             }

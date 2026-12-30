@@ -103,6 +103,8 @@ Run `aperture analyze NAME`:
 | What has grown by 25 lines or more since a branch | `find functions f where f.lines >= f.lines at "main" + 25 show f, f.lines at "main", f.lines` |
 | How many per group | `find commits c where c.is_fix and c.date > "90 days ago" and c touches "src/api" group by c.author sort by count show c.author, count` |
 | Counts, most first: write the count again to sort by it or show it | `find files f sort by count(commits c where c touches f) show f, count(commits c where c touches f)` |
+| Files that often change together | `find files f, files g where f cochanges g and f.path < g.path` |
+| Count distinct partners | `derive partners = count find files f, files g where f cochanges g; find files f where f.partners > 3 show f.path, f.partners` |
 | Pairs | `find files a, b where a imports b and b imports a and a.path < b.path` |
 | Where a value ends up, unless it goes through something | ``find data path from `process.argv` to `run($$$)` avoiding `clean($$$)` show path`` |
 | The same, only in new functions: name the end of the path | ``find data path from `process.argv` to `run($$$)` x where x.function added since "main"`` |
@@ -110,6 +112,7 @@ Run `aperture analyze NAME`:
 | What can run without something before it | ``find `publish($$$)` x where execution path from entry to x avoiding `review($$$)` `` |
 | What can run after something, before something else or the end (`exit`) | ``find `begin($$$)` x where execution path from x to `fail($$$)` avoiding `rollback($$$)` show x`` |
 
+- `aperture analyze predicates` lists producer schemas. Inspect `aperture analyze predicates history.co_change` for scope, counts and evidence. Negative results refer to the scope the producer declares. `ask --explain` shows producer reuse, owner recomputation and shard I/O for eligible derived queries. Only opt trusted plugins into `predicate_cache` when all inputs are declared; bump its version when the implementation changes. Use `revision: true` with `predicate_revision` for reproducible external snapshots. `owners visited` and `closure nodes` report refresh work.
 - Kinds: `functions`, `types`, `files`, `directories`, `symbols`, `anything`, `comments`, `tests`, `parameters`, `calls`, `loops`, `tries`, `branches`, `commits`, `people`.
 - Verbs: `calls`, `uses`, `imports` (files and directories), `implements` (types), `touches` (commits and people). They have no dot. `+` means through any number of steps. "None" is `nothing calls f`, or `not` before the whole condition: `not x in tries`.
 - Order: `find`, `where`, `group by`, `sort by` (greatest first), `limit`, `show`. At the end, `new since "main"` keeps only results that were not there then, and `gone since "main"` gives those that no longer are.

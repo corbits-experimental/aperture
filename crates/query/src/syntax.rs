@@ -139,7 +139,7 @@ pub(crate) fn lex(src: &str) -> (Vec<(T, At)>, Vec<Problem>, Vec<Problem>) {
             }
         } else if c.is_alphabetic() || c == '_' { i = run(i, &|c| c.is_alphanumeric() || c == '_'); T::Word(src[from..i].into()) }
         else if c == '$' { i = run(i + 1, &|c| c.is_alphanumeric() || c == '_' || c == '$'); T::Hole(src[from + 1..i].into()) }
-        else if let Some(s) = ["==", "!=", "<>", ">=", "<=", "(", ")", ",", ".", "=", "<", ">", "*", "/", "~", "-", "+", "^", "@", "{", "}"].into_iter().find(|s| src[i..].starts_with(s)) { i += s.len(); let is = match s { "==" => "=", "<>" => "!=", s => s }; if is != s { old.push(wrong(At { from, to: i }, format!("this is `{is}` here"))); } T::Sign(is) }
+        else if let Some(s) = ["==", "!=", "<>", ">=", "<=", "(", ")", ",", ".", "=", "<", ">", "*", "/", "~", "-", "+", "^", "@", "{", "}", ";"].into_iter().find(|s| src[i..].starts_with(s)) { i += s.len(); let is = match s { "==" => "=", "<>" => "!=", s => s }; if is != s { old.push(wrong(At { from, to: i }, format!("this is `{is}` here"))); } T::Sign(is) }
         else { i += c.len_utf8(); bad.push(wrong(At { from, to: i }, format!("`{c}` means nothing here"))); continue };
         out.push((t, At { from, to: i }));
     }
@@ -149,7 +149,7 @@ pub(crate) fn lex(src: &str) -> (Vec<(T, At)>, Vec<Problem>, Vec<Problem>) {
 
 const CLAUSES: &[&str] = &["define", "find", "where", "group", "having", "sort", "order", "limit", "show", "at", "new", "gone"];
 /// Words of the grammar, which cannot be names.
-pub(crate) const GRAMMAR: &[&str] = &["define", "find", "where", "group", "having", "sort", "order", "limit", "show", "at", "new", "gone", "and", "or", "except", "not", "of", "in", "inside", "has", "some", "no", "every", "all", "count", "sum", "max", "like", "since", "by", "it", "is", "from", "to", "through", "avoiding", "path", "paths", "that", "which", "with", "contains", "asc", "desc", "up", "down", "nothing"];
+pub(crate) const GRAMMAR: &[&str] = &["derive", "define", "find", "where", "group", "having", "sort", "order", "limit", "show", "at", "new", "gone", "and", "or", "except", "not", "of", "in", "inside", "has", "some", "no", "every", "all", "count", "sum", "max", "like", "since", "by", "it", "is", "from", "to", "through", "avoiding", "path", "paths", "that", "which", "with", "contains", "asc", "desc", "up", "down", "nothing"];
 const FOREIGN: &[&str] = &["select", "return", "match", "list", "get"];
 /// Deeper nesting than anyone writes; stops the machine's stack from ending.
 pub(crate) const DEEP: Limit = Limit::new("query_nesting", 60, "Levels of ( ), `not` and sets within sets in a query.").within(1, 200);

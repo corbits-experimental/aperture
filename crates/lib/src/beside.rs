@@ -90,7 +90,7 @@ pub(crate) fn open(files: OtherFiles, config: &Config, facts: Arc<dyn FactStore>
     stores.facts = Arc::new(Shared { ours: stores.facts, theirs: facts });
     stores.text = Arc::new(NoSearch);
     stores.vcs = history.map(|(vcs, rev)| Arc::new(UpTo { vcs, rev: rev.into() }) as _);
-    let project = Aperture::with(d.path(), config, m, stores)?;
+    let project = Aperture::assemble(d.path(), config, m, stores, true)?;
     project.refresh()?;
     Ok(Arc::new(Beside { project, works, _files: d }))
 }

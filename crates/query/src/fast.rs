@@ -31,6 +31,13 @@ pub(crate) const ROWS: Limit = Limit::new("query_rows", 2_000_000, "Rows that a 
 const REMEMBER: u64 = 20;
 
 pub fn run(p: &Plan, db: &Database) -> Result<Answer> {
+    evaluate(p, db, false)
+}
+/// A partial search cannot establish an empty relation or a zero count.
+pub(crate) fn complete(p: &Plan, db: &Database) -> Result<Answer> {
+    evaluate(p, db, true)
+}
+fn evaluate(p: &Plan, db: &Database, strict: bool) -> Result<Answer> {
     p.check()?;
     let p = &Plan { define: p.define.iter().map(|(n, s)| (n.clone(), turned(db, s.clone()))).collect(), find: p.find.iter().map(|(n, s)| (n.clone(), turned(db, s.clone()))).collect(), keep: p.keep.clone().map(|c| within(db, c)) };
     // Each part of the condition is applied as soon as all it speaks of is
@@ -52,6 +59,7 @@ pub fn run(p: &Plan, db: &Database) -> Result<Answer> {
     }).unzip();
 
     let mut r = Run::new(db);
+    r.strict = strict;
     for (n, s) in &p.define {
         r.names.insert(n, Found::default());
         let again = s.mentions(n);
@@ -85,6 +93,7 @@ pub fn run(p: &Plan, db: &Database) -> Result<Answer> {
             r.env = vars.iter().map(String::as_str).zip(row.iter().copied()).collect();
             let of = match &first { Some(f) => f.clone(), None => r.set(s)? };
             let f = if matches!(&keep[i], Cond::And(v) if v.is_empty()) { of.clone() } else { r.filter(&of.may, name, &keep[i])?.into() };
+            if strict && (f.more || !f.open.is_empty()) {return Err(Error::invalid("incomplete search in derived predicate"));}
             for x in f.may.iter() { let mut row = row.clone(); row.push(x); next.push((row, sure && of.yes.has(x) && f.yes.has(x))); }
             if next.len() > most { return Err(Error::invalid(format!("more than {most} rows by `{name}`; relate it to what comes before, or narrow it (or raise `{}` under [limits])", ROWS.name))); }
         }
@@ -93,6 +102,7 @@ pub fn run(p: &Plan, db: &Database) -> Result<Answer> {
     }
     // What a loop that cannot fail left out must not look like an answer.
     db.progress.check()?;
+    if strict && db.incomplete() { return Err(Error::invalid("incomplete search in derived predicate")); }
     Ok(Answer { rows, steps: r.steps })
 }
 
@@ -189,10 +199,13 @@ fn reach_of<'s>(s: &'s Set, x: &str, rest: &mut Vec<&'s Set>) -> Option<(&'s str
     }
 }
 
+type Scan<'a> = (&'a str, &'a [(usize, Test)], usize);
 type Key = (*const Set, Vec<u32>);
 struct Run<'a, 'd> {
+    strict: bool,
     db: &'a Database<'d>, looks: std::cell::Cell<usize>, names: FxHashMap<&'a str, Found>,
     /// What each set was, for these things around it.
+    scans: FxHashMap<Scan<'a>, *const Set>,
     memo: FxHashMap<Key, Rc<Found>>, free: FxHashMap<*const Set, Rc<Vec<String>>>,
     /// What a condition speaks of; and of those that speak of one thing
     /// alone, whom they were asked about and for whom they hold. That does
@@ -220,7 +233,7 @@ impl Links<'_, '_> {
     fn spread(&self, i: u32, seen: &mut Seen, take: &mut dyn FnMut(u32, bool)) -> Result<()> { if self.near.is_some() { self.of(i, take) } else { self.by.spread(i, seen, take) } }
 }
 impl<'a, 'd> Run<'a, 'd> {
-    fn new(db: &'a Database<'d>) -> Self { Run { looks: Default::default(), held: 0, memory: db.limits.share(REMEMBER), db, names: FxHashMap::default(), memo: FxHashMap::default(), free: FxHashMap::default(), speaks: FxHashMap::default(), own: FxHashMap::default(), env: vec![], steps: vec![], depth: 0, near: Default::default() } }
+    fn new(db: &'a Database<'d>) -> Self { Run { strict: false, looks: Default::default(), held: 0, memory: db.limits.share(REMEMBER), db, names: FxHashMap::default(), scans: FxHashMap::default(), memo: FxHashMap::default(), free: FxHashMap::default(), speaks: FxHashMap::default(), own: FxHashMap::default(), env: vec![], steps: vec![], depth: 0, near: Default::default() } }
     /// Does anyone still wait for this? The clock is asked now and then.
     fn look(&self) -> Result<()> { let n = self.looks.get(); self.looks.set(n.wrapping_add(1)); if n & 63 == 0 { self.db.progress.check() } else { Ok(()) } }
     fn is(&self, v: &str) -> u32 { self.env.iter().rev().find(|e| e.0 == v).expect("checked").1 }
@@ -228,8 +241,14 @@ impl<'a, 'd> Run<'a, 'd> {
         if let Set::Var(v) = s { let mut f = Found::default(); f.add(self.is(v), true); return Ok(f.into()); }
         let p: *const Set = s;
         let free = self.free(s);
-        let key = (p, free.iter().map(|v| self.is(v)).collect::<Vec<_>>());
+        let mut key = (p, free.iter().map(|v| self.is(v)).collect::<Vec<_>>());
         if let Some(f) = self.memo.get(&key) { return Ok(f.clone()); }
+        // Distinct branches can compile the same closed scan. Intern its
+        // address so the normal memo budget and recursive resets still apply.
+        if let Set::From { rel, tests, take } = s {
+            key.0 = *self.scans.entry((rel, tests, *take)).or_insert(p);
+            if key.0 != p && let Some(f) = self.memo.get(&key) { return Ok(f.clone()); }
+        }
         // What is done for one row at a time is told by the line above it.
         let tell = self.env.is_empty();
         let (at, mine) = (Instant::now(), self.steps.len());
@@ -238,6 +257,7 @@ impl<'a, 'd> Run<'a, 'd> {
         let mut f = self.make(s)?;
         // Of things that a condition picks, some may be missing.
         if !std::mem::take(&mut f.open).is_empty() { f.more = true; }
+        if self.strict && f.more { return Err(Error::invalid("incomplete search in derived predicate")); }
         let f = Rc::new(f);
         self.depth -= 1;
         if tell { let x = &mut self.steps[mine]; (x.yes, x.may, x.time) = (f.yes.len(), f.may.len(), at.elapsed()); }
@@ -470,7 +490,10 @@ impl<'a, 'd> Run<'a, 'd> {
             let mut known = vec![None; n];
             let want: Vec<bool> = (0..n).map(|c| c == s.key || c == s.col).collect();
             for (c, v) in &s.with { known[*c] = Some(v.clone()); }
-            if let Test::Is(v) = test { known[s.col] = Some(v.clone()); }
+            if let Test::Is(v) = test {
+                if !these.is_empty() && *v != Val::Unknown { self.db.get(&s.rel)?.prepare_filter(s.col); }
+                known[s.col] = Some(v.clone());
+            }
             let mask: Vec<bool> = known.iter().map(|k| k.is_some()).collect();
             // All at once, unless there are few or the relation cannot.
             let all = self.db.cost(&s.rel, &mask)?;
@@ -621,5 +644,32 @@ impl<'a, 'd> Routes<'a, 'd> {
             }
         }
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn equivalent_scans_share_work_only_within_one_evaluation() {
+        let visits = AtomicUsize::new(0);
+        let mut db = Database::default();
+        db.add(crate::vocabulary::Told::new("items", &["id", "value"], 10, |i, _, emit| {
+            visits.fetch_add(1, Ordering::Relaxed);
+            emit(&[Val::Id(i), Val::Int(i as i64)]);
+            Some(())
+        }));
+        let scan = |n| Set::from("items", vec![(1, Test::Is(Val::Int(n)))], 0);
+        let (a, b, c) = (scan(1), scan(1), scan(2));
+        let mut run = Run::new(&db);
+        assert!(run.set(&a).unwrap().yes.has(1));
+        assert!(run.set(&b).unwrap().yes.has(1));
+        assert_eq!(visits.load(Ordering::Relaxed), 10);
+        assert!(run.set(&c).unwrap().yes.has(2));
+        assert_eq!(visits.load(Ordering::Relaxed), 20);
+        assert!(Run::new(&db).set(&a).unwrap().yes.has(1));
+        assert_eq!(visits.load(Ordering::Relaxed), 30);
     }
 }

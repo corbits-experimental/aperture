@@ -1,6 +1,7 @@
 //! `cargo xtask layers`: fail when a crate depends on a layer it may not use,
 //! or when shared code tests for a language by its name.
 
+mod predicates;
 use serde_json::Value;
 use std::process::{Command, exit};
 
@@ -56,7 +57,7 @@ fn main() {
     let out = Command::new("cargo").args(["metadata", "--no-deps", "--format-version", "1"]).output().expect("cargo metadata");
     let meta: Value = serde_json::from_slice(&out.stdout).expect("metadata json");
     let pkgs = meta["packages"].as_array().unwrap();
-    let mut bad = 0u32;
+    let mut bad = predicates::check(std::path::Path::new(meta["workspace_root"].as_str().unwrap()),pkgs);
     let find = |n: &str| pkgs.iter().find(|p| p["name"] == n);
     for p in pkgs {
         let name = p["name"].as_str().unwrap();

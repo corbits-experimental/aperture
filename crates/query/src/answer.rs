@@ -5,25 +5,13 @@ use crate::fast::{self, Step};
 use crate::plan::{Plan, Set, Test};
 use crate::relation::{Database, Link, Val};
 use crate::sets::Bits;
-use crate::syntax::{Problem, wrong};
 use crate::words::Sort;
-use aperture_model::nearest;
 use aperture_model::{Error, Result};
 use serde_json::{Value, json};
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-/// How a thing is shown. `key` is the same in every version of a project.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Thing { pub label: String, pub place: String, pub key: String }
-/// One version of a project.
-pub trait World { fn db(&self) -> &Database<'_>; fn thing(&self, id: u32) -> Thing;
-    /// What to say along with the answer.
-    fn notes(&self) -> Vec<String> { vec![] }
-    /// What a property can be in any project. That this one has none of it is
-    /// an answer and no mistake, so that a rule can go from one to another.
-    fn known(&self, _property: &str) -> Vec<&'static str> { vec![] } }
-
+pub use crate::world::{Thing,World,named};
 pub struct Table { pub columns: Vec<String>, pub rows: Vec<Vec<Value>>, /// How sure each row is.
     pub sure: Vec<Sure>, /// Rows left out by the limit.
     pub more: usize, /// Rows left out as they rest only on a name.
@@ -44,47 +32,6 @@ pub fn keys(q: &Checked, w: &dyn World) -> Result<Keys> {
     for (r, sure) in fast::run(&q.plan, w.db())?.rows { *out.entry(r.iter().map(|i| w.thing(*i).key).collect()).or_default() |= sure; }
     Ok(out)
 }
-/// Do all things named in quotes exist?
-pub fn named(q: &Checked, w: &dyn World) -> Result<Vec<Problem>> {
-    let mut out = vec![];
-    for n in &q.named {
-        // What cannot be listed cannot be missed.
-        if n.of.is_some() && n.near.iter().any(|(r, ..)| w.db().get(r).is_ok_and(|r| r.cost(&vec![false; r.columns().len()]).is_none())) { continue; }
-        if !fast::run(&Plan::find(n.set.clone()), w.db())?.rows.is_empty() { continue; }
-        let (name, path) = (&n.text, n.path);
-        let mut all: Vec<String> = vec![];
-        for (rel, with, col) in &n.near { w.db().lookup(rel, &vec![None; w.db().get(rel)?.columns().len()], &[], &mut |r, _| if with.iter().all(|(c, t)| t.ok(&r[*c])) && let Val::Text(t) = &r[*col] { all.push(t.to_string()); })?; }
-        all.sort_unstable();
-        all.dedup();
-        if let Some(of) = &n.of {
-            if w.known(of).contains(&name.as_str()) { continue; }
-            all.retain(|v| !v.is_empty());
-            // Part of a name is what people know: `"Ada"` of `"Ada L."`.
-            let small = name.to_lowercase();
-            let like: Vec<&String> = all.iter().filter(|v| v.to_lowercase().contains(&small)).collect();
-            if let [one] = like[..] { out.push(wrong(n.at, format!("no `{of}` is \"{name}\"")).or(format!("\"{one}\""))); continue; }
-            if !like.is_empty() && all.len() > 12 {
-                let more = like.len().saturating_sub(5);
-                out.push(wrong(n.at, format!("no `{of}` is \"{name}\"; it is part of {}{}", like.iter().take(5).map(|v| format!("\"{v}\"")).collect::<Vec<_>>().join(", "), if more > 0 { format!(" and {more} more") } else { String::new() })));
-                continue;
-            }
-            let p = wrong(n.at, format!("no `{of}` is \"{name}\"{}", if all.len() <= 12 { format!("; there is {}", all.join(", ")) } else { String::new() }));
-            out.push(match nearest(name, all.iter().map(String::as_str)) { Some(n) => p.or(format!("\"{n}\"")), None => p });
-            continue;
-        }
-        if let Some(file) = &n.within {
-            let p = wrong(n.at, format!("no function, type or other symbol \"{name}\" is in \"{file}\""));
-            out.push(match nearest(name, all.iter().map(String::as_str)) { Some(n) => p.or(format!("\"{file}#{n}\"")), None => p });
-            continue;
-        }
-        let p = wrong(n.at, format!("the project has no {} \"{name}\"", if path { "file or directory" } else { "function, type or other symbol" }));
-        // The end of a path is what people remember.
-        let tail = all.iter().find(|p| path && p.ends_with(&format!("/{name}"))).map(String::as_str);
-        out.push(match tail.or_else(|| nearest(name.trim_end_matches('/'), all.iter().map(String::as_str))) { _ if !path && name.contains(['(', '$']) => wrong(n.at, "code stands in backticks, and a function that has it is a set").or(format!("(functions g where `{name}` in g)")), Some(n) => p.or(format!("\"{n}\"")), None if !path && !name.contains('*') => p.or(format!("`{name}($$$)` finds calls of what is not part of the project")), None => p });
-    }
-    Ok(out)
-}
-
 /// A pattern without a `/` is one of names. Where files could stand as well, it
 /// is said if it would fit some.
 fn read_as_names(q: &Checked, w: &dyn World) -> Result<Vec<String>> {
@@ -120,19 +67,10 @@ fn remarks(q: &Checked, w: &dyn World) -> Result<Vec<String>> { let mut n = seve
 /// How a value that nobody knows is shown.
 const UNKNOWN: &str = "unknown";
 fn number(v: &Value) -> f64 { v.as_f64().or_else(|| v.as_array().and_then(|a| a.first()?.as_f64())).unwrap_or(f64::MIN) }
-fn compare(a: &Value, b: &Value) -> Ordering { match (a, b) { (Value::String(a), Value::String(b)) => a.cmp(b), (Value::Bool(a), Value::Bool(b)) => a.cmp(b), _ => number(a).total_cmp(&number(b)) } }
+fn compare(a: &Value, b: &Value) -> Ordering { if let (Some(x), Some(y)) = (a.as_i64(), b.as_i64()) { return x.cmp(&y); } match (a, b) { (Value::String(a), Value::String(b)) => a.cmp(b), (Value::Bool(a), Value::Bool(b)) => a.cmp(b), _ => number(a).total_cmp(&number(b)) } }
 /// `12`, or `[12, 15]` if it is only known to lie between them.
 fn range(low: usize, high: usize) -> Value { if low == high { json!(low) } else { json!([low, high]) } }
-pub fn date(t: i64) -> String {
-    let z = t.div_euclid(86_400) + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    format!("{:04}-{m:02}-{:02}", yoe + era * 400 + (m <= 2) as i64, doy - (153 * mp + 2) / 5 + 1)
-}
+pub use aperture_model::date;
 
 /// `then` holds what an old version had, for `new since` and `gone since`.
 pub fn answer(q: &Checked, w: &dyn World, then: Option<&Keys>, near: Option<&Keys>, limit: usize, guesses: Option<usize>, places: bool) -> Result<Table> {
@@ -279,14 +217,19 @@ fn groups(q: &Checked, w: &dyn World, rows: &Rows, paths: &mut Option<Paths>) ->
         match c {
             Col::Rows => range(v.iter().filter(|i| rows[**i].1).count(), v.len()),
             Col::Different(p) => { let set = |sure: bool| v.iter().filter(|i| !sure || rows[**i].1).map(|i| rows[*i].0[*p]).collect::<std::collections::HashSet<_>>().len(); range(set(true), set(false)) }
-            Col::Sum(c) => { let p = place(c); let n = v.iter().map(|i| number(&nums[*i][p]).max(0.0)).sum::<f64>() as i64; if v.iter().any(|i| nums[*i][p] == UNKNOWN) { json!(format!("at least {n}")) } else { json!(n) } }
-            Col::Max(c) => { let p = place(c); if v.iter().any(|i| nums[*i][p] == UNKNOWN) { json!(UNKNOWN) } else { v.iter().map(|i| &nums[*i][p]).max_by(|a, b| compare(a, b)).cloned().unwrap_or(Value::Null) } }
+            Col::Sum(_) | Col::Max(_) if v.iter().any(|i| !rows[*i].1) => json!(UNKNOWN),
+            Col::Sum(c) => {
+                let p = place(c);
+                let total = v.iter().try_fold(0i128, |sum, i| Some(sum + i128::from(nums[*i][p].as_i64()?)));
+                total.and_then(|n| i64::try_from(n).ok()).map_or_else(|| json!(UNKNOWN), Value::from)
+            }
+            Col::Max(c) => { let p = place(c); if v.iter().any(|i| nums[*i][p] == UNKNOWN || nums[*i][p].is_array() || nums[*i][p].is_null()) { json!(UNKNOWN) } else { v.iter().map(|i| &nums[*i][p]).max_by(|a, b| compare(a, b)).cloned().unwrap_or(Value::Null) } }
             c => q.group.iter().position(|g| format!("{:?}", g.1) == format!("{c:?}")).map_or(Value::Null, |i| k[i].clone()),
         }
     };
     fn holds(h: &Having, value: &dyn Fn(&Col) -> Value) -> (bool, bool) {
         match h {
-            Having::Is(c, op, n) => { let v = value(c); if v.as_str().is_some_and(|v| v == UNKNOWN || v.starts_with("at least ")) { return (false, true); } let (a, b) = match &v { Value::Array(x) => (x[0].as_i64().unwrap_or(0), x[1].as_i64().unwrap_or(0)), v => { let n = number(v) as i64; (n, n) } }; fast::between(*op, a, b, *n) }
+            Having::Is(c, op, n) => { let v = value(c); if v.as_str().is_some_and(|v| v == UNKNOWN || v.starts_with("at least ")) { return (false, true); } let (a, b) = match &v { Value::Array(x) => (x[0].as_i64().unwrap_or(0), x[1].as_i64().unwrap_or(0)), v => { let n = v.as_i64().unwrap_or_else(|| number(v) as i64); (n, n) } }; fast::between(*op, a, b, *n) }
             Having::Not(h) => { let (a, b) = holds(h, value); (!b, !a) }
             Having::And(v) => v.iter().map(|h| holds(h, value)).fold((true, true), |a, b| (a.0 && b.0, a.1 && b.1)),
             Having::Or(v) => v.iter().map(|h| holds(h, value)).fold((false, false), |a, b| (a.0 || b.0, a.1 || b.1)),

@@ -19,6 +19,7 @@ pub fn is_whole(tree: &tree_sitter::Tree) -> bool { !tree.root_node().has_error(
 
 mod change;
 pub mod catalogue;
+mod batch;
 mod compose;
 pub mod flow;
 mod measure;
@@ -77,7 +78,16 @@ pub trait ImportResolver: Send + Sync {
 pub const NESTING: Limit = Limit::new("nesting", 500, "Levels of a syntax tree that the index and patterns look at. Code nested deeper counts as a parse error.").within(20, 20_000).indexed();
 pub const LIMITS: &[&Limit] = &[&NESTING];
 
+/// Snapshot-local language evidence, independent of report formatting.
+pub type ImportFilter = fn(&CodeGraph,&Edge<'_>)->Option<bool>;
+pub struct GraphPredicate {
+    /// Membership depends only on the file endpoints and their import edges.
+    pub import_local: Option<ImportFilter>,
+    pub schema: PredicateSchema,
+    pub compute: fn(&CodeGraph, &Progress) -> Result<PredicateBatch>,
+}
 pub trait LanguageModule: Send + Sync {
+    fn predicates(&self) -> Vec<GraphPredicate> { vec![] }
     fn id(&self) -> &'static str;
     fn version(&self) -> u32;
     /// Of the files that it reads, without the dot.
@@ -288,8 +298,25 @@ impl Need {
         Value::Object(self.params.iter().map(|(k, v)| (k.clone(), fill(v))).collect())
     }
 }
+/// The producer promises that its predicate results are pure functions of
+/// the request and this version. The host includes declared UTF-8 files in
+/// the request. A missing file is represented by null.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PredicateCache {
+    /// Probe external state before lookup; responses must confirm the revision.
+    #[serde(default,skip_serializing_if="std::ops::Not::not")]
+    pub revision:bool,
+    pub version: u32,
+    #[serde(default)]
+    pub files: Vec<String>,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Manifest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predicate_cache: Option<PredicateCache>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub predicates: Vec<PredicateSchema>,
     pub id: String,
     #[serde(default)]
     pub version: u32,
@@ -326,8 +353,9 @@ pub struct Manifest {
     pub part_of: Vec<String>,
 }
 impl Manifest {
+    pub fn predicate(mut self, schema: PredicateSchema) -> Self { self.predicates.push(schema); self }
     pub fn new(id: &str, question: &str) -> Self {
-        Manifest { id: id.into(), version: 1, question: question.into(), group: String::new(), words: vec![], details: String::new(), params: vec![], subject: String::new(), needs_history: false, reads: vec![], needs: Default::default(), part_of: vec![] }
+        Manifest { predicate_cache: None, predicates: vec![], id: id.into(), version: 1, question: question.into(), group: String::new(), words: vec![], details: String::new(), params: vec![], subject: String::new(), needs_history: false, reads: vec![], needs: Default::default(), part_of: vec![] }
     }
     pub fn param(mut self, name: &str, help: &str, default: impl Into<Value>) -> Self {
         self.params.push(Param { name: name.into(), help: help.into(), default: default.into(), takes: Takes::Text });
@@ -459,7 +487,42 @@ pub struct SymbolChange {
 /// Functions of a file by name, with a hash of the code of each and one of its
 /// text, which has comments and layout as well.
 pub type Bodies = Vec<(String, u64, u64)>;
+/// A pure, file-local computation. No filesystem, query or project context
+/// is available to it. All owners of identical input share the same value.
+pub struct FileProjection<'a> {
+    pub schema: &'a PredicateSchema,
+    pub producer_version: u32,
+    pub params: &'a Params,
+    pub compute: fn(&FileFacts, &Params) -> Value,
+}
+#[derive(Clone)]
+pub struct FileEpoch {
+    pub epoch: u64,
+    /// Changed files and both endpoints of added and removed import edges.
+    pub affected: Option<Arc<std::collections::BTreeSet<NodeId>>>,
+}
+/// Independent, bounded namespaces for replaceable predicate entries.
+/// The storage adapter alone decides how these map to physical keys.
+#[derive(Clone,Copy)]
+pub enum PredicateSlot { Batch(u8), Definition(u8) }
 pub trait FactsView: Sync {
+    /// A graph epoch is local to this engine. The optional change set is
+    /// exhaustive only relative to the immediately preceding epoch.
+    fn file_epoch(&self, _graph: &Arc<CodeGraph>) -> Option<FileEpoch> { None }
+    /// Transactional, bounded shards. Slot collisions are ordinary misses.
+    fn predicate_shards(&self, _slot:PredicateSlot, shards:&[u8]) -> Result<Vec<Option<Vec<u8>>>> {
+        Ok(vec![None;shards.len()])
+    }
+    fn publish_predicate(&self, _slot:PredicateSlot, _data:Vec<(u8,Vec<u8>)>) -> Result<()> { Ok(()) }
+    fn materialize(&self, p: FileProjection<'_>, progress: &Progress) -> Result<PredicateBatch> {
+        let mut rows = vec![];
+        for path in self.paths() {
+            progress.check()?;
+            let facts = self.facts(&path).ok_or_else(|| Error::invalid(format!("missing indexed facts for {path}")))?;
+            rows.push(Assertion::new(vec![path], (p.compute)(&facts, p.params)));
+        }
+        PredicateBatch::complete("indexed source files", rows).checked(p.schema)
+    }
     fn paths(&self) -> Vec<String>;
     fn facts(&self, path: &str) -> Option<Arc<FileFacts>>;
     /// May the whole history be read now? Fails if someone should ask for it
@@ -624,7 +687,50 @@ fn coerce(p: &Param, v: &Value) -> Result<Value> {
     }
 }
 
+/// The request memo is shared by vocabulary aliases and raw predicate inspection.
+/// The snapshot and trust boundary belong to the enclosing analysis context.
+impl AnalysisContext<'_> {
+    pub fn predicate(&self, name: &str, given: &serde_json::Map<String, Value>, old: bool) -> Result<Arc<PredicateBatch>> {
+        let (producer, m, schema) = self.analyses.iter().find_map(|a| {
+            let m = a.manifest();
+            let schema = m.predicates.iter().find(|p| p.name == name)?.clone();
+            Some((a,m,schema))
+        }).ok_or_else(|| Error::invalid(format!("no predicate `{name}`; is its plugin trusted?")))?;
+        if old && !producer.snapshot_safe(name) {
+            return Err(Error::invalid(format!("`{name}` requires the current project")));
+        }
+        if m.needs_history && self.vcs.is_none_or(|v| !matches!(v.head(), Ok(Some(_)))) {
+            return Err(Error::invalid(format!("{name} needs a Git repository with at least one commit")));
+        }
+        let mut values = self.config.defaults.get(&m.id).cloned().unwrap_or_default();
+        values.extend(given.clone());
+        let params = Params::build(&m, &values)?;
+        let key = format!("predicate {name} v{} {}", schema.version, Value::Object(params.0.clone()));
+        let make = || {
+            self.progress.check()?;
+            let cx = AnalysisContext { params, id: &m.id, nested: true, ..*self };
+            let batch = producer.produce(&cx, &schema)?.checked(&schema)?;
+            self.progress.check()?;
+            Ok(batch)
+        };
+        if producer.graph_local(name) {
+            (self.load_kept)()?.index.get(&key, make)
+        } else {
+            self.shared(&key, make)
+        }
+    }
+}
 pub trait Analysis: Send + Sync {
+    /// A report and its query projections can share the same computation.
+    fn produce(&self, _cx: &AnalysisContext, schema: &PredicateSchema) -> Result<PredicateBatch> {
+        Err(Error::invalid(format!("no producer for {}", schema.name)))
+    }
+    /// Only native providers that can run entirely against a historical index.
+    fn snapshot_safe(&self, _name: &str) -> bool { false }
+    /// A pure graph predicate can reuse a validated batch until the graph changes.
+    fn graph_local(&self, _name: &str) -> bool { false }
+    fn import_filter(&self, _name: &str) -> Option<ImportFilter> { None }
+    fn describe_scope(&self, _name:&str)->bool {false}
     fn manifest(&self) -> Manifest;
     fn run(&self, cx: &AnalysisContext) -> Result<Report>;
     /// Has the project configured what this needs? If not, reports leave it
@@ -697,6 +803,10 @@ pub mod toml_value {
         pub measures: Vec<Measure>,
         #[serde(rename = "fact")]
         pub facts: Vec<Fact>,
+        #[serde(rename = "relation")]
+        pub relations: Vec<ProjectRelation>,
+        #[serde(rename = "derive")]
+        pub derived: Vec<Derive>,
         /// SARIF files that other tools write, relative to the project.
         pub reports: Vec<String>,
         /// lcov files that say which lines ran in tests, relative to the
@@ -734,16 +844,50 @@ pub mod toml_value {
         #[serde(default)]
         pub better: String,
     }
+    /// A named query, optionally counting the distinct targets per source.
+    #[derive(Clone, Debug, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Derive {
+        pub word: String,
+        pub query: String,
+        #[serde(default)]
+        pub count: bool,
+    }
+    /// A directed relationship projected from two columns of an analysis table.
+    #[derive(Clone, Debug, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct ProjectRelation {
+        pub word: String,
+        #[serde(default)]
+        pub predicate: String,
+        #[serde(default)]
+        pub from: String,
+        #[serde(default)]
+        pub to: String,
+        #[serde(default)]
+        pub analysis: String,
+        #[serde(default)]
+        pub source: String,
+        #[serde(default)]
+        pub target: String,
+        #[serde(default)]
+        pub params: serde_json::Map<String, serde_json::Value>,
+    }
     /// Makes a property in the query language of what an analysis ranks.
     #[derive(Clone, Debug, Default, Serialize, Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Fact {
         pub word: String,
+        #[serde(default)]
+        pub predicate: String,
         /// file or function
+        #[serde(default)]
         pub of: String,
         /// number or text
         #[serde(rename = "type")]
+        #[serde(default)]
         pub sort: String,
+        #[serde(default)]
         pub analysis: String,
         #[serde(default)]
         pub params: serde_json::Map<String, serde_json::Value>,

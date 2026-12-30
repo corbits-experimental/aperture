@@ -2,6 +2,8 @@
 
 Every milestone of the first plan is built, as of 2026-12-25. [Architecture](architecture.md) describes the result.
 
+The [predicate guide](project-relations.md) describes the nine implementation steps, including the scope of persistence and incremental updates.
+
 ## Status
 
 | Milestone | State | Left |

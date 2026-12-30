@@ -371,7 +371,10 @@ impl Engine {
             st.edges_written = delta.add_edges.len();
             let patched = {
                 let mut g = self.graph.lock().unwrap();
-                self.epoch.fetch_add(1, Ordering::SeqCst);
+                let epoch = self.epoch.fetch_add(1, Ordering::SeqCst) + 1;
+                if self.track_files.load(Ordering::SeqCst) {
+                    *self.file_changes.lock().unwrap() = g.as_ref().map(|g| crate::file_epoch::changes(g, &delta, epoch));
+                }
                 // Someone still reads the old graph: they keep it, and the
                 // next question loads the new one.
                 let mine = g.as_mut().and_then(Arc::get_mut).map(|g| g.apply(&delta)).is_some();

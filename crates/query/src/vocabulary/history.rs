@@ -41,7 +41,7 @@ impl Supplier for History {
     }
     fn relations<'a>(&self, s: &'a Setting<'a>, db: &mut Database<'a>) {
         let (cx, g) = (s.cx, &s.graph);
-        let past = move || if s.history { let p = cx.whole_past("HEAD", s.commits)?; if p.log.len() == s.commits && let Some(c) = p.log.last() { s.note(format!("History was read back to {}, the last {} commits; `commits` reads more.", crate::answer::date(c.commit.time), s.commits)); } Ok(p) } else { Err(Error::invalid(if s.old { "history cannot be asked about at an old version" } else { "this is not a Git repository, so it has no history" })) };
+        let past = move || if s.history { let p = cx.whole_past("HEAD", s.commits)?; if p.log.len() == s.commits && let Some(c) = p.log.last() { s.note(format!("History was read back to {}, the last {} commits; `commits` reads more.", aperture_model::date(c.commit.time), s.commits)); } Ok(p) } else { Err(Error::invalid(if s.old { "history cannot be asked about at an old version" } else { "this is not a Git repository, so it has no history" })) };
         let commit = move |c: &Commit| { let short: String = c.id.chars().take(8).collect(); s.make("commit", &c.id, &format!("{short} {}", c.summary), None) };
         let person = move |n: &str| s.make("person", n, n, None);
         let dir = move |d: &str| s.make("directory", d, d, None);

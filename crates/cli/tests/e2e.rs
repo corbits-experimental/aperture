@@ -460,7 +460,8 @@ fn the_surface_has_a_budget() {
     // `floating-promises`: only the compiler can tell what is a promise.
     // `copied-passages`: `clones` compares whole functions, and agents copy
     // parts of them.
-    assert_eq!((commands, own), (36, 36));
+    // `predicates` exposes typed schemas and the evidence behind query words.
+    assert_eq!((commands, own), (36, 37));
 }
 
 /// What ties two directories, the rule that a connection prints, and what a
@@ -984,4 +985,172 @@ fn a_history_shows_commits_and_days() {
     let id = p.json(&["log"]).as_array().unwrap()[0]["commit"]["id"].as_str().unwrap().to_string();
     let (_, out, err) = p.raw(&["-f", "text", "history", "a.py#f"]);
     assert!(out.contains(&id[..10]) && out.contains("20") && out.contains('-'), "{out}{err}");
+}
+
+#[test]
+fn a_plugin_links_functions_to_files() {
+    let toml = r#"
+[[plugin]]
+name = "writes"
+command = ["python3", "outputs.py"]
+[[relation]]
+word = "produces"
+analysis = "outputs"
+from = "function"
+to = "file"
+source = "writer"
+target = "output"
+"#;
+    let plugin = r#"
+import json, sys
+req = json.load(sys.stdin)
+if req["op"] == "manifest":
+    print(json.dumps({"manifest": {"id": "outputs", "question": "Which files are generated?", "reads": ["symbols"]}}))
+else:
+    writer = next(s["id"] for s in req["data"]["symbols"] if s["name"] == "generate")
+    print(json.dumps({"report": {"title": "Generated", "shape": "table", "columns": ["output", "writer"], "rows": [["generated.py", writer]]}}))
+"#;
+    let p = P::new(&[("outputs.py", plugin), ("aperture.toml", toml), ("build.py", "def generate():\n    pass\n"), ("generated.py", "answer = 42\n")]);
+    let q = "find functions f where f produces \"generated.py\" show f.name";
+    let (c, o, e) = p.raw(&["--trust", "--bare", "-f", "json", "ask", q]);
+    assert_eq!(c, 0, "{e}");
+    assert_eq!(serde_json::from_str::<Value>(&o).unwrap()["rows"], serde_json::json!([["generate"]]));
+    assert!(p.raw(&["ask"]).1.contains("produces"));
+    let (c, _, e) = p.raw(&["--ephemeral", "--bare", "ask", q]);
+    assert!(c != 0 && e.contains("is this project trusted?"), "{e}");
+}
+
+#[test]
+fn trusted_predicates_are_discovered_and_bound_to_custom_entities() {
+    let p = P::new(&[
+        ("build.py", include_str!("../../../examples/plugins/build_targets.py")),
+        ("aperture.toml", "[[plugin]]\nname='targets'\ncommand=['python3','build.py']\n"),
+        ("a.py", "def f(): pass\n"),
+        ("build-targets.json", r#"{"app":{"files":["a.py"],"owner":"web"},"other":{"files":[]}}"#),
+    ]);
+    let q = "find targets t, files f where t compiles f show t.name, t.maintainer, f.path";
+    assert!(!p.raw(&["ask"]).1.contains("maintainer"));
+    let (code, help, err) = p.raw(&["--trust","ask"]);
+    assert!(code == 0 && help.contains("maintainer"), "{err} {help}");
+    let (code, out, err) = p.raw(&["--trust","--bare","-f","json","ask",q]);
+    assert_eq!(code,0,"{err}");
+    assert_eq!(serde_json::from_str::<Value>(&out).unwrap()["rows"], serde_json::json!([["app","web","a.py"]]));
+    p.write(&[("build-targets.json",r#"{"ghost":{"files":["missing.py"]}}"#)]);
+    let (code,_,err)=p.raw(&["--trust","ask","find targets t show t.name"]);
+    assert!(code != 0 && err.contains("missing.py"),"{err}");
+    std::fs::remove_file(p.root().join("build-targets.json")).unwrap();
+    let (code, _, err) = p.raw(&["--trust","--bare","ask","find files f where nothing compiles f"]);
+    assert!(code != 0 && err.contains("incomplete"),"{err}");
+}
+
+#[test]
+fn plugin_alias_validation_uses_only_available_manifests() {
+    let config = "[[plugin]]\nname='targets'\ncommand=['python3','build.py']\n\
+                  [[relation]]\nword='assembles'\npredicate='build.inputs'\n\
+                  [[derive]]\nword='unbuilt'\nquery='find files f where nothing assembles f'\n";
+    let p = P::new(&[
+        ("build.py", include_str!("../../../examples/plugins/build_targets.py")),
+        ("aperture.toml", config),
+        ("a.py", "def f(): pass\n"),
+    ]);
+    p.git(&["init","-q"]);
+    p.commit("base");
+    let q = "find files f where f.parse_errors = 0 and f.path = \"a.py\" show f.path";
+    assert_eq!(p.json(&["-f","json","ask",q])["rows"],json!([["a.py"]]));
+    let old = q.replace("f where", "f at \"HEAD\" where");
+    assert_eq!(p.json(&["--trust","-f","json","ask",&old])["rows"],json!([["a.py"]]));
+    p.write(&[("aperture.toml",&config.replace("build.inputs","build.typo"))]);
+    let (code,_,err)=p.raw(&["--trust","ask",q]);
+    assert!(code != 0 && err.contains("build.typo"),"{err}");
+}
+
+#[test]
+fn plugin_cannot_shadow_the_predicate_inspector() {
+    let p=P::new(&[
+        ("build.py",&include_str!("../../../examples/plugins/build_targets.py").replace("\"id\": \"build-targets\"","\"id\": \"predicates\"")),
+        ("aperture.toml","[[plugin]]\nname='targets'\ncommand=['python3','build.py']\n"),
+        ("a.py","def f(): pass\n"),
+    ]);
+    let r=p.json(&["--trust","-f","json","analyze","predicates"]);
+    assert!(r["rows"].as_array().unwrap().iter().any(|row|row[0]=="syntax.parse_errors"),"{r}");
+    assert!(!r.to_string().contains("build.inputs"));
+}
+
+#[test]
+fn plugin_reuse_requires_trust_and_complete_declared_inputs() {
+    let script=r#"
+import sys, json, pathlib
+r=json.load(sys.stdin)
+if r["op"]=="manifest":
+    m={"id":"metrics","question":"Test","predicates":[{"name":"test.score","word":"customscore","version":1,"key":["file"],"value":"integer"}]}
+    if pathlib.Path("cache").exists():
+        m["predicate_cache"]={"version":int(pathlib.Path("cache").read_text()),"files":["input"]}
+    print(json.dumps({"manifest":m}))
+else:
+    with open("runs","a") as f: f.write("x")
+    value=r["inputs"]["input"] if "inputs" in r else pathlib.Path("input").read_text()
+    print(json.dumps({"batch":{"scope":"all","coverage":"partial" if value is None else "complete","rows":[{"key":["a.ts"],"certain":True,"value":int(value or 0)}]}}))
+"#;
+    let p=P::new(&[("p.py",script),("a.ts","export const a=1;\n"),("cache","1"),("input","2"),("aperture.toml","[[plugin]]\nname='metrics'\ncommand=['python3','p.py']\n")]);
+    let q="derive selected = find files f where f.customscore > 1; find files f where f.selected and f.path = \"a.ts\" show f.path";
+    let ask=||p.json(&["--trust","-f","json","ask",q])["rows"].clone();
+    let count=||std::fs::read(p.root().join("runs")).unwrap().len();
+    assert_eq!(ask(),json!([["a.ts"]]));
+    assert_eq!(ask(),json!([["a.ts"]]));
+    assert_eq!(count(),1);
+    assert_ne!(p.raw(&["ask",q]).0,0);
+    assert_eq!(count(),1);
+    p.write(&[("input","1")]);
+    assert_eq!(ask(),json!([]));
+    assert_eq!(count(),2);
+    p.write(&[("cache","2")]);
+    assert_eq!(ask(),json!([]));
+    assert_eq!(count(),3);
+    std::fs::remove_file(p.root().join("input")).unwrap();
+    for _ in 0..2 {
+        let (code,_,err)=p.raw(&["--trust","ask",q]);
+        assert!(code!=0 && err.contains("incomplete"),"{err}");
+    }
+    assert_eq!(count(),5);
+    std::fs::remove_file(p.root().join("cache")).unwrap();
+    p.write(&[("input","3")]);
+    for _ in 0..2 {assert_eq!(ask(),json!([["a.ts"]]));}
+    assert_eq!(count(),7);
+}
+
+#[test]
+fn external_revision_is_probed_before_reuse_and_confirmed_on_miss() {
+    let script=r#"
+import sys,json,pathlib
+p=pathlib.Path
+r=json.load(sys.stdin)
+if r["op"]=="manifest":
+    print(json.dumps({"manifest":{"id":"metrics","question":"Test","predicate_cache":{"version":1,"revision":True},"predicates":[{"name":"test.score","word":"customscore","version":1,"key":["file"],"value":"integer"}]}}))
+elif r["op"]=="predicate_revision":
+    with open("probes","a") as f:f.write("x")
+    print(json.dumps({"revision":p("version").read_text()}))
+else:
+    with open("runs","a") as f:f.write("x")
+    v=r["revision"]
+    print(json.dumps({"revision":"changed" if p("race").exists() else v,"batch":{"scope":"all","coverage":"complete","rows":[{"key":["a.ts"],"certain":True,"value":int(v)}]}}))
+"#;
+    let p=P::new(&[("p.py",script),("a.ts","export const a=1;\n"),("version","2"),("aperture.toml","[[plugin]]\nname='metrics'\ncommand=['python3','p.py']\n")]);
+    let q="find files f where f.path = \"a.ts\" show f.customscore";
+    let ask=||p.json(&["--trust","-f","json","ask",q])["rows"].clone();
+    let count=|name|std::fs::read(p.root().join(name)).unwrap().len();
+    for _ in 0..2 {assert_eq!(ask(),json!([["a.ts",2]]));}
+    assert_ne!(p.raw(&["ask",q]).0,0);
+    assert_eq!((count("probes"),count("runs")),(2,1));
+    p.write(&[("version","3"),("race","x")]);
+    for _ in 0..2 {
+        let (code,_,err)=p.raw(&["--trust","ask",q]);
+        assert!(code!=0 && err.contains("revision changed"),"{err}");
+    }
+    std::fs::remove_file(p.root().join("race")).unwrap();
+    assert_eq!(ask(),json!([["a.ts",3]]));
+    assert_eq!(ask(),json!([["a.ts",3]]));
+    assert_eq!((count("probes"),count("runs")),(6,4));
+    p.write(&[("version","")]);
+    assert_ne!(p.raw(&["--trust","ask",q]).0,0);
+    assert_eq!(count("runs"),4);
 }

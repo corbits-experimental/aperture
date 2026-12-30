@@ -12,6 +12,37 @@ pub struct Rust;
 struct RustRules;
 
 impl LanguageModule for Rust {
+    fn predicates(&self) -> Vec<GraphPredicate> {
+        vec![GraphPredicate {
+            import_local: None,
+            schema: PredicateSchema::new("rust.trait_impl", "implements_trait", &["type","type"], None),
+            compute: |g, progress| {
+                let mut rows = vec![];
+                for (i, n) in g.symbols().filter(|(_, n)| n.lang() == "rust") {
+                    progress.check()?;
+                    let is_type = |j| SymbolKind::parse(g.at(j).sub()).is_some_and(|k| k.is_type());
+                    // The resolver normally attaches the edge to the receiver.
+                    // Some views retain the separate impl node.
+                    for (edge, j) in g.out(i).filter(|(e,j)| e.best() && e.kind == EdgeKind::Implements && g.at(*j).sub() == "trait") {
+                        let mut record = |t, confidence| {
+                            let mut row = Assertion::new(vec![g.at(t).id.to_string(),g.at(j).id.to_string()], ());
+                            row.certain = confidence > Confidence::Heuristic;
+                            row.evidence.insert(format!("{}:{} {} {:?}",edge.path(),edge.line,edge.view().as_str(),confidence));
+                            rows.push(row);
+                        };
+                        if is_type(i) {
+                            record(i, edge.confidence());
+                        } else if n.sub() == "impl" {
+                            for (target,t) in g.out(i).filter(|(e,t)| e.best() && e.kind.is_use() && *t != j && g.at(*t).name() == n.name() && is_type(*t)) {
+                                record(t, edge.confidence().min(target.confidence()));
+                            }
+                        }
+                    }
+                }
+                Ok(PredicateBatch::complete("resolved Rust impl blocks with a project type and trait",rows))
+            },
+        }]
+    }
     fn id(&self) -> &'static str { "rust" }
     fn version(&self) -> u32 { 12 }
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "rust" | "rs").then_some("rs") }

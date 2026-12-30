@@ -43,6 +43,29 @@ L0  model        aperture-model        ids, spans, facts, reports; no I/O
 
 Heavy modules are Cargo features of the facade, so you can embed Aperture with tree-sitter and the memory store but no C++ database.
 
+
+### Predicate boundaries
+
+- The model validates typed assertions. Producers own the schema, scope disclosure and any graph filter. The query registry consumes those capabilities without testing producer names. Registration validates declarations before execution; the projection code handles rows and endpoints.
+- The engine publishes file changes and maps typed cache slots to physical keys. Producers share the module API's batch validation and storage. The plugin host snapshots files and negotiates external revisions. The query evaluator only sees predicates.
+- A derived query uses the ordinary planner. The [incremental evaluator](../crates/query/src/vocabulary/incremental.rs) selects work, compares dependencies, runs the plan for dirty owners and publishes complete partitions. Its submodules separate plan eligibility, graph adjacency, reverse dependencies, target buckets, closure computation, row lookup and storage. A retained index must release the graph between requests so the engine can patch it in place.
+
+#### Dependencies inside the crates
+
+`cargo xtask layers` enforces [module boundaries](../xtask/src/predicates/boundaries.rs) in addition to Cargo dependencies. The query, engine and producer crates keep their public interfaces. These are the dependency directions to preserve:
+
+| Consumer | Shared responsibility | Boundary |
+|---|---|---|
+| Request handling and derived definitions | `compile` checks query text; `world` verifies references against a snapshot | Neither service imports the request handler, answer formatting or concrete suppliers. `ask::read` and `answer::World` remain public re-exports. |
+| Registration and derived suppliers | `schema` maps schemas to words; `entities` checks graph membership | Registration composes producers and adapters. The evaluator never calls the registry to enumerate a domain. |
+| Derived evaluation | `definition` validates definitions, `product` handles Cartesian access and `resident` memoizes completed rows | The cache receives a key and a computation. It cannot compile or evaluate a query on its own. |
+| Incremental maintenance | `reads` classifies dependencies; `observations` encodes evidence for `domain`, `closure` and `compare` | Comparison and target indexing share the same encoding. Neither encoding nor classification selects owners or publishes results. |
+| Snapshot lookup and shard storage | `partitions` maintains stable groups; `reverse` indexes predecessors | Only `snapshot` translates partitions to query-local rows. `storage` receives the facts port, cancellation and a byte limit. |
+| Engine adapters | `file_epoch` tracks graph changes, `predicate` evaluates file projections and `predicate_store` maps slots to physical keys | Tracking a delta requires no access to the fact store. Mapping slots requires no graph or producer schema. |
+| Predicate inspection | `predicates/inspect` renders checked batches | Language callbacks run through the producer interface, including when the user asks to inspect evidence. |
+
+Add new incremental modules to the ordered dependency table. A module may depend only on listed earlier peers. The checker rejects unclassified files, wildcard imports and forbidden direct references. `cargo test -p xtask` checks the table for cycles and exercises violations including renamed imports. These are Rust syntax checks; they cannot resolve every indirect call, macro expansion or re-export. `cargo test -p aperture-lib --test compose` compares incremental and ordinary evaluation and checks work counts independently of machine speed.
+
 ## Data model
 
 | Level | Identity | Purpose |
@@ -283,11 +306,15 @@ paths = ["qa/**"]
 fix_words = ["fix", "behebt"]
 ```
 
-A `[[fact]]` is worked out only when a query uses it, once for all rules of a check. Its analysis finds each file by `path`, or a function by the `id` that plugins get with `symbols`. It describes the project as it is now, so a query about an older version refuses it. `aperture ask` lists the word with the built-in ones.
+A ranking-backed `[[fact]]` is worked out only when a query uses it, once for all rules of a check. Its analysis finds each file by `path`, or a function by the `id` that plugins get with `symbols`. It describes the project as it is now, so a query about an older version refuses it. `aperture ask` lists the word with the built-in ones.
 
 A check that can't run appears as an error finding, so it never looks like a pass. A signal that fails is left out of the score, and the report says so.
 
 To test these interfaces, we rebuilt two of our reports from outside: `unused` as [a rule](../examples/checks/dead-code.toml) and `untested-changes` as [a plugin](../examples/plugins/untested_changes.py). Tests compare them with ours. The rule's counts differ by up to 10%, and the plugin gives up to 5% fewer rows.
+
+### Project relations
+
+Producers declare properties and relationships in their manifests. For example, `find files f, files g where f cochanges g` works with the built-in history producer. `aperture analyze predicates` lists schemas and `aperture analyze predicates history.co_change` shows the evidence. See [predicates](project-relations.md) for derived queries, project aliases, plugin examples, coverage, historical availability and storage.
 
 ### How to read some analyses
 

@@ -7,7 +7,7 @@
 use crate::relation::Val;
 use aperture_model::{Error, Result};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Op { Eq, Ne, Lt, Le, Gt, Ge }
 impl Op {
     pub fn ok<T: PartialOrd>(self, a: &T, b: &T) -> bool { match self { Op::Eq => a == b, Op::Ne => a != b, Op::Lt => a < b, Op::Le => a <= b, Op::Gt => a > b, Op::Ge => a >= b } }
@@ -21,7 +21,7 @@ impl Op {
 }
 
 /// A condition on one column.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Test { Is(Val), Than(Op, Val), /// In this directory, or this very file; empty means anywhere.
     Under(String), /// `*` is any text; with `path`, any but `/`, for which there is `**`.
     Like { glob: String, path: bool } }

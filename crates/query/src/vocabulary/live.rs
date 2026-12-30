@@ -27,7 +27,7 @@ impl<'a> Linked<'a> {
 impl Relation for Linked<'_> {
     fn name(&self) -> &str { self.name }
     fn columns(&self) -> &[&'static str] { &self.columns }
-    fn cost(&self, known: &[bool]) -> Option<f64> { Some(self.get().map_or(0.0, |n| n.cost(known))) }
+    fn cost(&self, known: &[bool]) -> Option<f64> { Some(self.net.get().and_then(|r| r.as_ref().ok()).map_or_else(|| if known.contains(&true) { 4.0 } else { 10_000.0 }, |n| n.cost(known))) }
     fn rows(&self, known: &[Option<Val>], _: &[bool], take: Take) -> Result<()> {
         let net = self.get()?;
         let mut give = |a: u32, b: u32, sure: bool| { let r = [Val::Id(a), Val::Id(b)]; if known.iter().zip(&r).all(|(k, v)| k.as_ref().is_none_or(|k| k == v)) { take(&r, sure); } };
@@ -123,15 +123,18 @@ impl<'a> Told<'a> {
     }
 }
 impl Relation for Told<'_> {
+    fn prepare_filter(&self,column:usize){
+        if column!=0 && self.by[column].get().is_none() && self.asked[column].fetch_add(1,Relaxed)>=OFTEN {
+            self.order(column);
+        }
+    }
     fn name(&self) -> &str { self.name }
     fn columns(&self) -> &[&'static str] { self.columns }
     fn open(&self) -> Option<usize> { self.open }
     fn cost(&self, known: &[bool]) -> Option<f64> {
         let n = self.count as f64;
         if known[0] { return Some(1.0); }
-        // Who weighs it again and again asks for one row after another.
-        let often = |c: &usize| self.by[*c].get().is_some() || self.asked[*c].fetch_add(1, Relaxed) > OFTEN;
-        Some((1..known.len()).filter(|c| known[*c]).filter(often).map(|c| n / self.order(c).1.max(1.0)).fold(n, f64::min))
+        Some((1..known.len()).filter(|c| known[*c]).filter_map(|c|self.by[c].get()).map(|index|n / index.1.max(1.0)).fold(n, f64::min))
     }
     fn rows(&self, known: &[Option<Val>], want: &[bool], take: Take) -> Result<()> {
         let mut take = |r: &[Val]| take(r, true);
@@ -140,5 +143,29 @@ impl Relation for Told<'_> {
         let ready = (1..known.len()).filter_map(|c| { let k = known[c].as_ref()?; (self.asked[c].fetch_add(1, Relaxed) > OFTEN || self.by[c].get().is_some()).then(|| self.saying(c, k)) }).min_by_key(|v| v.len());
         match ready { Some(v) => for (_, i) in v { ask(&self.tell, *i, known, want, &mut take); }, None => self.all(known, want, &mut take) }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_filters_build_one_index_without_work_during_costing() {
+        let reads=AtomicU32::new(0);
+        let r=Told::new("pairs",&["source","target"],100,|i,_,take|{
+            reads.fetch_add(1,Relaxed);
+            take(&[Val::Id(i),Val::Int(i as i64)]);
+            Some(())
+        });
+        for _ in 0..100 {assert_eq!(r.cost(&[false,true]),Some(100.));}
+        assert_eq!(reads.load(Relaxed),0);
+        for _ in 0..100 {r.prepare_filter(1);}
+        assert_eq!(reads.load(Relaxed),100);
+        assert_eq!(r.cost(&[false,true]),Some(1.));
+        let mut got=vec![];
+        r.rows(&[None,Some(Val::Int(45))],&[],&mut |r,_|got.push(r[0].clone())).unwrap();
+        assert_eq!(got,vec![Val::Id(45)]);
+        assert_eq!(reads.load(Relaxed),101);
     }
 }

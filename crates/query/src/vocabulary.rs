@@ -8,14 +8,20 @@
 mod code;
 mod coverage;
 pub mod declared;
+pub mod derived;
+pub mod project;
+pub mod registry;
 mod graph;
 pub mod history;
 mod live;
+mod incremental;
+mod entities;
+mod schema;
 
 pub use aperture_core::around::{Around, callable, is_type};
 pub use live::{Linked, Told};
 
-use crate::answer::{Thing, World};
+use crate::world::{Thing, World};
 use crate::relation::{Database, Relation, Take, Val};
 use crate::words::{Type, Words};
 use aperture_core::Abilities;
@@ -28,6 +34,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Brings words, and the relations that they speak of.
 pub trait Supplier: Send + Sync {
+    /// Complete snapshot relations whose semantic inputs can be compared across revisions.
+    fn reproducible(&self, _relation: &str) -> bool { false }
+    fn import_filter(&self, _relation:&str)->Option<ImportFilter>{None}
+    /// All inputs are fixed for the lifetime of one graph epoch.
+    fn graph_local(&self, relation:&str)->bool {self.import_filter(relation).is_some()}
+    fn current_only(&self, _relation: &str) -> Option<String> { None }
     fn words(&self) -> Words;
     fn relations<'a>(&self, s: &'a Setting<'a>, db: &mut Database<'a>);
 }
@@ -75,9 +87,11 @@ pub struct Setting<'a> { pub cx: &'a AnalysisContext<'a>, pub graph: Arc<CodeGra
     /// Does a use that could not be linked count for all that has its name?
     pub by_name: bool,
     /// What whoever reads the answer should know.
+    projections: Mutex<FxHashMap<&'static str, SharedRows>>,
     notes: Mutex<std::collections::BTreeSet<String>>, book: Mutex<Book>, ends: Mutex<FxHashMap<u32, Arc<[(u32, u32)]>>>, texts: Mutex<FxHashMap<u32, Option<Arc<str>>>>, unlinked: OnceLock<Arc<Unlinked>> }
 impl<'a> Setting<'a> {
-    pub fn new(cx: &'a AnalysisContext<'a>, commits: usize, now: i64, history: bool) -> Result<Self> { let graph = cx.graph()?; Ok(Setting { cx, around: cx.around()?, graph, commits, now, history: history && cx.vcs.is_some(), old: !history, by_name: true, notes: Default::default(), book: Default::default(), ends: Default::default(), texts: Default::default(), unlinked: OnceLock::new() }) }
+    fn materialize(&self) -> bool { self.cx.params.0.get("materialize").and_then(|v| v.as_bool()) != Some(false) }
+    pub fn new(cx: &'a AnalysisContext<'a>, commits: usize, now: i64, history: bool) -> Result<Self> { let graph = cx.graph()?; Ok(Setting { cx, around: cx.around()?, graph, commits, now, history: history && cx.vcs.is_some(), old: !history, by_name: true, projections: Default::default(), notes: Default::default(), book: Default::default(), ends: Default::default(), texts: Default::default(), unlinked: OnceLock::new() }) }
     /// Uses that lead nowhere for certain.
     pub(crate) fn unlinked(&self) -> &Unlinked {
         self.unlinked.get_or_init(|| {
@@ -190,7 +204,7 @@ impl Rows {
     }
     fn cost(&self, known: &[bool]) -> f64 {
         let n = self.all.len() as f64;
-        known.iter().enumerate().filter(|k| *k.1).map(|(c, _)| n / self.by(c).len().max(1) as f64).fold(n, f64::min)
+        known.iter().enumerate().filter(|k| *k.1).map(|(c, _)| self.by[c].get().map_or_else(|| n.sqrt(), |by| n / by.len().max(1) as f64)).fold(n, f64::min)
     }
     fn take(&self, known: &[Option<Val>], take: Take) {
         let fits = |r: &[Val]| known.iter().zip(r).all(|(k, v)| k.as_ref().is_none_or(|k| k == v));
@@ -204,21 +218,48 @@ impl Rows {
 }
 /// Facts, each with whether it is certain.
 pub type Facts = Vec<(Vec<Val>, bool)>;
-type Make<'a> = Box<dyn Fn() -> Result<Facts> + 'a>;
+/// A prepared table may index stable entities or ordinary query-local rows.
+/// The setting is supplied only while reading, never retained by an index.
+trait RowIndex: Send+Sync {
+    fn len(&self)->usize;
+    fn owners(&self)->Option<usize>{None}
+    fn cost(&self, known:&[bool])->f64;
+    fn read(&self, setting:Option<&Setting>, known:&[Option<Val>], take:Take)->Result<()>;
+}
+impl RowIndex for Rows {
+    fn len(&self)->usize {self.all.len()}
+    fn cost(&self, known:&[bool])->f64{self.cost(known)}
+    fn read(&self,_:Option<&Setting>,known:&[Option<Val>],take:Take)->Result<()>{self.take(known,take);Ok(())}
+}
+type IndexRows=Arc<dyn RowIndex>;
+type SharedRows = Arc<OnceLock<std::result::Result<IndexRows, String>>>;
+type Make<'a> = Box<dyn Fn() -> Result<IndexRows> + 'a>;
 /// A relation that is worked out once, when first asked.
-pub struct Listed<'a> { name: &'static str, columns: &'static [&'static str], make: Make<'a>, rows: OnceLock<std::result::Result<Rows, String>>, open: Option<usize> }
+pub struct Listed<'a> { setting:Option<&'a Setting<'a>>, name: &'static str, columns: &'static [&'static str], make: Make<'a>, rows: SharedRows, open: Option<usize> }
 impl<'a> Listed<'a> {
-    pub fn new(name: &'static str, columns: &'static [&'static str], make: impl Fn() -> Result<Facts> + 'a) -> Self { Listed { name, columns, make: Box::new(make), rows: OnceLock::new(), open: None } }
+    pub fn new(name: &'static str, columns: &'static [&'static str], make: impl Fn() -> Result<Facts> + 'a) -> Self {
+        Self::prepared(name, columns, move || make().map(|rows| Arc::new(Rows::new(rows, columns.len())) as IndexRows))
+    }
+    fn prepared(name: &'static str, columns: &'static [&'static str], make: impl Fn() -> Result<IndexRows> + 'a) -> Self {
+        Listed { setting:None,name, columns, make: Box::new(make), rows: Default::default(), open: None }
+    }
+    /// Nested definitions have separate databases but use the same identities
+    /// and evidence. Reuse intermediate rows within this Setting only.
+    fn shared(mut self, s: &'a Setting<'a>) -> Self {
+        self.setting=Some(s);
+        self.rows=s.projections.lock().unwrap().entry(self.name).or_default().clone();
+        self
+    }
     /// This column may be unknown.
     pub fn open(self, column: usize) -> Self { Listed { open: Some(column), ..self } }
-    fn get(&self) -> Result<&Rows> { self.rows.get_or_init(|| (self.make)().map(|r| Rows::new(r, self.columns.len())).map_err(|e| e.to_string())).as_ref().map_err(|e| Error::invalid(e.trim_start_matches("invalid: ").to_string())) }
+    fn get(&self) -> Result<&dyn RowIndex> { self.rows.get_or_init(|| (self.make)().map_err(|e| e.to_string())).as_deref().map_err(|e| Error::invalid(e.trim_start_matches("invalid: ").to_string())) }
 }
 impl Relation for Listed<'_> {
     fn name(&self) -> &str { self.name }
     fn open(&self) -> Option<usize> { self.open }
     fn columns(&self) -> &[&'static str] { self.columns }
-    fn cost(&self, known: &[bool]) -> Option<f64> { Some(self.get().map_or(0.0, |r| r.cost(known))) }
-    fn rows(&self, known: &[Option<Val>], _: &[bool], take: Take) -> Result<()> { self.get()?.take(known, take); Ok(()) }
+    fn cost(&self, known: &[bool]) -> Option<f64> { Some(self.rows.get().and_then(|r| r.as_ref().ok()).map_or_else(|| if known.contains(&true) { 4.0 } else { 10_000.0 }, |r| r.cost(known))) }
+    fn rows(&self, known: &[Option<Val>], _: &[bool], take: Take) -> Result<()> { self.get()?.read(self.setting,known,take) }
 }
 /// A relation whose first column must be given, such as a pattern or a
 /// revision; the facts of each are worked out once.
@@ -285,3 +326,17 @@ pub fn yes(b: bool) -> Val { Val::Int(b as i64) }
 /// Every directory above a path, the nearest first.
 pub fn above(path: &str) -> impl Iterator<Item = &str> { path.char_indices().rev().filter(|c| c.1 == '/').map(|(i, _)| &path[..i]).chain((!path.is_empty()).then_some(".")) }
 
+
+#[cfg(test)]
+mod producer_tests {
+    use super::*;
+    #[test]
+    fn costing_does_not_materialize_producers() {
+        let list=Listed::new("project", &["from","to"],||panic!("executed table producer"));
+        let graph=Linked::new("project",["from","to"],||panic!("executed graph producer"));
+        for mask in [[false,false],[true,false],[false,true],[true,true]] {
+            assert!(list.cost(&mask).is_some());
+            assert!(graph.cost(&mask).is_some());
+        }
+    }
+}

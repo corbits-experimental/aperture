@@ -12,11 +12,15 @@
 
 pub mod answer;
 pub mod ask;
+mod compile;
+mod world;
+mod dependencies;
 pub mod check;
 pub mod fast;
 pub mod net;
 pub mod sets;
 pub mod plan;
+pub mod predicates;
 pub mod project_rules;
 pub mod relation;
 pub mod repair;

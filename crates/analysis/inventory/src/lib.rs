@@ -7,7 +7,14 @@ use std::collections::BTreeMap;
 
 pub struct Inventory;
 impl Analysis for Inventory {
-    fn manifest(&self) -> Manifest { Manifest::new("inventory", "What is in this project, by language?").group("project").words("languages,size,lines of code,statistics").param("path", "directory or glob", "") }
+    fn snapshot_safe(&self, name: &str) -> bool { name == "syntax.parse_errors" }
+    fn produce(&self, cx: &AnalysisContext, schema: &PredicateSchema) -> Result<PredicateBatch> {
+        cx.files.materialize(FileProjection {
+            schema, producer_version: self.manifest().version, params: &cx.params,
+            compute: |f,_| f.parse_errors.into(),
+        }, cx.progress)
+    }
+    fn manifest(&self) -> Manifest { Manifest::new("inventory", "What is in this project, by language?").predicate(PredicateSchema::new("syntax.parse_errors","parse_errors", &["file"], Some(Scalar::Integer))).group("project").words("languages,size,lines of code,statistics").param("path", "directory or glob", "") }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let ok = cx.scope()?;
         let mut by: BTreeMap<&str, [u64; 6]> = BTreeMap::new();

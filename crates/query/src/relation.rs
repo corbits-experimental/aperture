@@ -28,6 +28,9 @@ pub trait Relation {
     /// Roughly how many facts one lookup returns when these columns are
     /// known; `None` if it cannot be asked that way.
     fn cost(&self, known: &[bool]) -> Option<f64>;
+    /// An equality filter is about to execute. A relation can prepare an
+    /// index after repeated uses without doing work during cost estimation.
+    fn prepare_filter(&self, _column:usize) {}
     /// Every fact that agrees with the known values. The same fact may come
     /// twice; it is certain if it is so once. For `want`, see [`wants`].
     fn rows(&self, known: &[Option<Val>], want: &[bool], take: Take) -> Result<()>;
@@ -55,6 +58,12 @@ pub trait Relation {
 #[derive(Default)]
 pub struct Database<'a> { relations: Vec<Box<dyn Relation + 'a>>, pub limits: Limits, pub progress: Progress }
 impl<'a> Database<'a> {
+    pub(crate) fn incomplete(&self) -> bool { self.relations.iter().any(|r| r.gave_up()) }
+    /// Substitute an equivalent lookup strategy in this private query database.
+    pub(crate) fn replace(&mut self, r:impl Relation+'a){
+        let slot=self.relations.iter_mut().find(|p|p.name()==r.name()).expect("registered relation");
+        *slot=Box::new(r);
+    }
     pub fn add(&mut self, r: impl Relation + 'a) -> &mut Self { self.relations.push(Box::new(r)); self }
     pub fn get(&self, name: &str) -> Result<&(dyn Relation + 'a)> {
         self.relations.iter().find(|r| r.name() == name).map(|r| &**r).ok_or_else(|| {
@@ -86,6 +95,19 @@ impl<'a> Database<'a> {
         if r.columns().len() != known.len() { return Err(Error::invalid(format!("`{name}` has the columns {}", r.columns().join(", ")))); }
         let n = known.len();
         let open = r.open();
+        // Single-key property and adjacency reads dominate joins. Use the
+        // same cost comparison as the subset planner, without heap masks.
+        if n<=16 && open.is_none_or(|c|known[c].is_none())
+            && let Some(key)=known.iter().position(Option::is_some)
+            && known[key+1..].iter().all(Option::is_none) {
+            let mut mask=[false;16];
+            let scan=r.cost(&mask[..n]);
+            mask[key]=true;
+            if r.cost(&mask[..n]).is_some_and(|bound|scan.is_none_or(|full|bound<full)){
+                for (i,required) in mask[..n].iter_mut().enumerate(){*required|=wants(want,i);}
+                return r.rows(known,&mask[..n],take);
+            }
+        }
         let given: Vec<usize> = (0..n).filter(|i| known[*i].is_some() && open != Some(*i)).collect();
         let mut best: Option<(f64, u32)> = None;
         for pick in 0..1u32 << given.len() {
