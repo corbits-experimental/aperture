@@ -29,8 +29,11 @@ type Place<'a> = (&'a str, &'a dyn Fn(&str) -> bool);
 fn s(n: usize) -> &'static str { if n == 1 { "" } else { "s" } }
 
 fn between(cx: &AnalysisContext, (a, from): Place, (b, to): Place, tests: bool) -> Result<Report> {
-    // What stands in both is on neither side of the border.
-    let c = connection(cx, &|p| from(p) && !to(p), &|p| to(p) && !from(p), tests)?;
+    // Of a directory and one inside it, the border is that of the inner one.
+    // What else stands in both is on neither side.
+    let inside = |x: &str, y: &str| y == "." || x.strip_prefix(y).is_some_and(|r| r.starts_with('/'));
+    let (inner, outer) = (inside(a, b), inside(b, a));
+    let c = connection(cx, &|p| from(p) && (inner || !to(p)), &|p| to(p) && (outer || !from(p)), tests)?;
     let g = cx.graph()?;
     let mut by: BTreeMap<u32, (bool, u32, Vec<&connection::Used>)> = BTreeMap::new();
     for u in &c.uses { let x = by.entry(u.name).or_default(); x.0 |= u.sure; x.1 += u.times; x.2.push(u); }
@@ -56,7 +59,7 @@ fn between(cx: &AnalysisContext, (a, from): Place, (b, to): Place, tests: bool) 
     if c.tests > 0 { r = r.note(format!("{} more name{} used by test code alone (tests=true).", c.tests, if c.tests == 1 { " is" } else { "s are" })); }
     if may == 0 { return Ok(r); }
     let id: String = format!("{a}-uses-{b}").chars().map(|c| if c.is_alphanumeric() { c } else { '-' }).collect();
-    let query = format!("find files h where h in \"{b}\" and (anything f where f in \"{a}\"{}) uses h", if tests { "" } else { " and not f.is_test" });
+    let query = format!("find files h where h in \"{b}\"{} and (anything f where f in \"{a}\"{}{}) uses h", if inner { format!(" and not h in \"{a}\"") } else { String::new() }, if outer { format!(" and not f in \"{b}\"") } else { String::new() }, if tests { "" } else { " and not f.is_test" });
     Ok(r.note(format!("To keep it from growing, in aperture.toml:\n\n[[rule]]\nid = \"{id}\"\nquery = '{query}'\nat_most = {files}\nmessage = \"{a} may use at most {files} file{} of {b}\"\nseverity = \"error\"\n", s(files))))
 }
 

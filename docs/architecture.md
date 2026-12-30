@@ -297,6 +297,9 @@ To test these interfaces, we rebuilt two of our reports from outside: `unused` a
 - **`untested`** means that no test reaches the function through known calls. It is not measured coverage.
 - **`architecture`** gives the propagation cost: the share of the project that an average change can reach.
 - **`complexity`** counts branches as `cyclomatic`; `cognitive` also counts how deeply they are nested.
+- **`complexity metric=folded`** is the cognitive complexity a function would have if every function with a single caller were inlined into that caller, in whichever file it stands. Extracting such helpers lowers `cognitive` but not `folded`, so `complexity-changed` can tell complexity that was `moved` from complexity that is gone. It does not predict repeated fixes better than `cognitive` does.
+- **`left-out`** compares a changed file with the commits that changed it before, and a new file with those that added one of its kind to its directory. We also tried imports, calls and leftover mentions of removed names as evidence: they were wrong too often. `share` sets how sure it has to be.
+- **`centrality`** (PageRank) shows what the project rests on. It is for finding your way: it did not tell which code will need fixes (seven projects) or which files a change forgot (six) reliably better than plain counts.
 
 ### Where data goes
 

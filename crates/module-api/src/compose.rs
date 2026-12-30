@@ -46,7 +46,9 @@ impl Part {
 
 /// The rule of findings about a check itself, which have no place in the code.
 pub const FAILED: &str = "part-failed";
-fn failed(id: &str, message: String) -> Finding { Finding::new(FAILED, Severity::Error, Location::default(), message, format!("{FAILED}:{id}")) }
+/// A check that could not run, which is no silent success and does not keep
+/// the others from running.
+pub fn failed(id: &str, message: String) -> Finding { Finding::new(FAILED, Severity::Error, Location::default(), message, format!("{FAILED}:{id}")) }
 
 /// Which of `all` to use: those that offer themselves, in the order they were
 /// registered, unless the project says otherwise. Names may be unknown.

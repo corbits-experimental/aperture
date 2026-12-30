@@ -1,0 +1,15 @@
+[package]
+name = "aperture-lang-css"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Part of Aperture (aperture-code). CSS"
+repository.workspace = true
+license-file.workspace = true
+
+[dependencies]
+aperture-model.workspace = true
+aperture-module-api.workspace = true
+aperture-syntax-kit.workspace = true
+tree-sitter.workspace = true
+tree-sitter-css = "0.25"

@@ -8,7 +8,7 @@ mod compared;
 mod reach;
 pub use api::ApiChanges;
 pub use checks::{ComplexityGrew, MergeConflicts, NewCopies};
-pub use compared::{ComplexityChanged, CopiesRemoved, ImportsChanged, ReachGrew};
+pub use compared::{ComplexityChanged, CopiesRemoved, ImportsChanged, LostUses, ReachGrew};
 pub use reach::{AffectedTests, ChangeReach, ChangedSymbols, UnrunChanges, Untested, UntestedChanges};
 
 use aperture_model::*;
@@ -24,7 +24,11 @@ impl Analysis for Review {
     }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let only = cx.params.str("only");
-        if !only.is_empty() { return cx.part(only); }
+        if !only.is_empty() {
+            let r = cx.part(only)?;
+            // Without this, nothing to look at reads like nothing found.
+            return Ok(if cx.change()?.all.files.is_empty() { r.note("Nothing changed, so there was nothing to check.") } else { r });
+        }
         let c = cx.change()?;
         let title = format!("Review of {}", c.title);
         if c.all.files.is_empty() { return Ok(Report::new(title, Shape::Sections { sections: vec![] }).note("Nothing changed.")); }

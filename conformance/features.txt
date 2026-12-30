@@ -35,6 +35,7 @@ names.merged | ts | declarations that are merged
 names.same | py | defined again
 names.global | ts py | globals
 names.unrelated | all | same name, but something else
+names.contextual | ts | names that are keywords elsewhere, such as `using`
 members.method | all | methods
 members.field | all | fields, read, written and called through
 members.static | ts rust py | static members
@@ -101,7 +102,14 @@ flow.collections | all | through lists, maps and loops
 diff.added | git | functions that a commit adds and takes away
 diff.changed | git | functions that it changes, by body or declaration
 diff.moved | git | functions that it renames or moves
+diff.rebound | git | names in a moved function that mean something else there
+diff.imports | git | imports that a commit adds and takes away, of other files than code too
+diff.declared | git | how a changed function is declared now, where a type has its name
+diff.unused | git | functions that lose their last use, or that nothing uses yet
 diff.unchanged | git | functions that stay the same, though what is around them does not
+api.left_behind | git | calls in files that a change of a function did not touch
+api.elsewhere | git | names that a Python module still answers for when its own definition is gone
+api.inherited | git | methods that a class still has from another when its own are gone
 history.created | git | the commit that adds a function
 history.changed | git | commits that change it
 history.unchanged | git | commits that only change what is around it
@@ -110,3 +118,11 @@ history.deleted | git | deleted and restored
 history.merge | git | branches and merges
 history.languages | git | methods of each language
 history.blame | git | whose lines they are
+styles.class | css | classes of a CSS module, by the scripts that import it
+styles.selector | css | selector lists, nested rules, :not and :global
+styles.composes | css | composes, also from another file
+styles.property | css | custom properties and var()
+styles.keyframes | css | keyframes and the animations that run them
+styles.import | css | @import
+styles.condition | css | rules in @media, @container and @supports
+styles.declaration | css | which rules set a property

@@ -34,6 +34,8 @@ enum Val<'e> { Path(&'e str), Is(Ty), Member(Ty, &'e str) }
 
 /// The end of the name that `s` starts with.
 fn word(s: &str) -> usize { s.find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$' | '/' | '-' | '#'))).unwrap_or(s.len()) }
+/// Where the bracket that `s` starts with closes; if it never does, because the
+/// expression was cut off, its last byte.
 fn closing(s: &str) -> usize {
     let mut open = 0;
     for (i, c) in s.char_indices() { match c { '(' | '<' | '[' | '{' => open += 1, ')' | '>' | ']' | '}' => { open -= 1; if open == 0 { return i; } } _ => {} } }
@@ -203,13 +205,13 @@ impl Project {
         if e.starts_with("(=") {
             let n = closing(e);
             *s = &e[n + 1..];
-            return Some(Val::Is(Ty::Fn(vec![], Box::new(self.value(at, &e[2..n], depth + 1)))));
+            return Some(Val::Is(Ty::Fn(vec![], Box::new(self.value(at, e.get(2..n)?, depth + 1)))));
         }
         // `[x]` is a list, `[x,y]` are several in a row.
         if e.starts_with('[') {
             let n = closing(e);
             *s = &e[n + 1..];
-            let mut all: Vec<Ty> = apart(&e[1..n]).into_iter().map(|x| self.value(at, x, depth + 1)).collect();
+            let mut all: Vec<Ty> = apart(e.get(1..n)?).into_iter().map(|x| self.value(at, x, depth + 1)).collect();
             return Some(Val::Is(if all.len() == 1 { Ty::Lib("List".into(), vec![all.remove(0)]) } else { Ty::Row(all) }));
         }
         let n = word(e);
@@ -232,7 +234,7 @@ impl Project {
             b'(' => {
                 let n = closing(from);
                 *s = &from[n + 1..];
-                let (first, back) = handed(&from[1..n]);
+                let (first, back) = handed(from.get(1..n)?);
                 let back = back.map(|b| self.value(at, b, depth + 1));
                 let first = first.map(|x| self.value(at, x, depth + 1)).or_else(|| back.as_ref().map(|b| Ty::Fn(vec![], Box::new(b.clone()))));
                 self.called(at, v, With { made: &std::mem::take(made), first: first.as_ref() }, back, depth)
@@ -240,7 +242,7 @@ impl Project {
             b'[' => {
                 let n = closing(from);
                 *s = &from[n + 1..];
-                let k = &from[1..n];
+                let k = from.get(1..n)?;
                 // `New[string](3)` in Go: what the function is made for.
                 if s.starts_with('(') && let Val::Path(p) = v && self.path(at, p, depth).iter().any(|x| matches!(x, Found::Def(f, d) if self.def(*f, *d).kind.is_callable())) {
                     if k != "*" { *made = Ty::several(&mut &*format!("<{k}>"), &mut |n, a| self.type_called(at, n, a, depth + 1)); }
@@ -550,7 +552,8 @@ impl Project {
         match t {
             Ty::Any(v) => v.iter().flat_map(|t| self.members(t, name, want, depth + 1)).collect(),
             Ty::Def(k, args) => {
-                let v = self.inherited(*k, name, want, 6, false);
+                let mut v = self.inherited(*k, name, want, 6, false);
+                for t in self.twins(*k) { v.extend(self.inherited(t, name, want, 6, false)); }
                 if !v.is_empty() { return vec![(*k, args.clone(), v)]; }
                 self.inner(t, depth).map_or(vec![], |t| self.members(&t, name, want, depth + 1))
             }

@@ -21,7 +21,7 @@ cargo run --release -p aperture-conformance -- gaps rust  # lists what is not ri
    `known/`: lines may only go away.
 
 For TypeScript, set `APERTURE_TEST_TYPESCRIPT` to the folder of the `typescript`
-package. Python has to be 3.14 or newer; `PYTHON` chooses which one runs.
+package, and for CSS `APERTURE_TEST_LIGHTNINGCSS` to that of `lightningcss`. Python has to be 3.14 or newer; `PYTHON` chooses which one runs.
 
 ## Files
 
@@ -52,6 +52,7 @@ package. Python has to be 3.14 or newer; `PYTHON` chooses which one runs.
   | Go | `go list` and `go/types` |
   | Rust | rustdoc's links, rustc's MIR, and what rustc rejects when a definition is renamed |
   | Python | Python itself, running the case with every name wrapped |
+  | CSS | Lightning CSS, and Node, which runs the scripts and notes the classes they ask for |
   | Git | `git log -L`, `git log --follow`, `git blame` |
 
   Data flow cases (`flow.…`) are run to see which values arrive (`src/flow.rs`).

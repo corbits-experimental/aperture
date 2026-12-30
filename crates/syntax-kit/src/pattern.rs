@@ -69,14 +69,17 @@ fn hole(t: &str) -> Option<P> {
 }
 /// What can stand for `$$$` where a body must hold more than a name: a case,
 /// a field, a method, an arm.
-const FILLERS: [(&str, &str); 7] = [("case ", ":"), ("", "() {}"), ("fn ", "() {}"), ("", " => {}"), ("", ": 0,"), ("", ": _T,"), ("func ", "() {}")];
+const FILLERS: [(&str, &str); 8] = [("case ", ":"), ("", "() {}"), ("fn ", "() {}"), ("", " => {}"), ("", ": 0,"), ("", ": _T,"), ("func ", "() {}"), ("", ": 0;")];
 /// The text with one of them for every `$$$` alone in its body or line.
-fn filled(p: &str, (a, b): (&str, &str)) -> Option<String> {
+/// `inline` also takes one that stands beside others on its line, as in
+/// `.a { $$$ color: red; $$$ }`.
+fn filled(p: &str, (a, b): (&str, &str), inline: bool) -> Option<String> {
     let (mut out, mut at, mut any) = (String::new(), 0, false);
     while let Some(i) = p[at..].find(MANY).map(|i| i + at) {
         let end = i + MANY.len() + p[i + MANY.len()..].bytes().take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || *b == b'_').count();
         let line = |c: &char| *c == '\n' || !c.is_whitespace();
-        let alone = p[..i].chars().rev().find(line).is_none_or(|c| matches!(c, '{' | '\n')) && p[end..].chars().find(line).is_none_or(|c| matches!(c, '}' | '\n'));
+        let beside = || p[..i].chars().rev().find(|c| !c.is_whitespace()).is_none_or(|c| matches!(c, '{' | ';' | '}')) && p[end..].starts_with(char::is_whitespace) && p[end..].trim_start().starts_with(|c: char| c.is_alphanumeric() || matches!(c, '}' | '-' | '.' | '_'));
+        let alone = inline && beside() || p[..i].chars().rev().find(line).is_none_or(|c| matches!(c, '{' | '\n')) && p[end..].chars().find(line).is_none_or(|c| matches!(c, '}' | '\n'));
         out.push_str(&p[at..i]);
         if alone { any = true; out.push_str(a); }
         out.push_str(&p[i..end]);
@@ -89,7 +92,7 @@ fn filler(t: &str) -> Option<P> {
     let i = t.find(MANY)?;
     let name: String = t[i + MANY.len()..].chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_').collect();
     let t = t.trim_end_matches([',', ';']);
-    FILLERS.iter().any(|(a, b)| t.strip_prefix(a).and_then(|t| t.strip_prefix(MANY)).and_then(|t| t.strip_prefix(name.as_str())) == Some(b.trim_end_matches(','))).then(|| P::Many(if name == "_" { String::new() } else { name }))
+    FILLERS.iter().any(|(a, b)| t.strip_prefix(a).and_then(|t| t.strip_prefix(MANY)).and_then(|t| t.strip_prefix(name.as_str())) == Some(b.trim_end_matches([',', ';']))).then(|| P::Many(if name == "_" { String::new() } else { name }))
 }
 fn separator(n: Node) -> bool { !n.is_named() && matches!(n.kind(), "," | ";" | "\n") }
 fn comment(n: Node) -> bool { n.is_extra() || n.kind().ends_with("comment") }
@@ -117,7 +120,7 @@ impl Pattern {
         let ended: String = plain.lines().map(|l| if hole(l.trim()).is_some() && !l.trim_end().ends_with(';') { format!("{l};\n") } else { format!("{l}\n") }).collect();
         // Where it can stand alone it is read so, whatever else it might be:
         // `switch (x) { }` in a class would be a method.
-        let bodies: Vec<String> = [plain.clone(), ended.trim_end().to_string()].into_iter().chain(FILLERS.iter().filter_map(|f| filled(&plain, *f))).collect();
+        let bodies: Vec<String> = [plain.clone(), ended.trim_end().to_string()].into_iter().chain(FILLERS.iter().filter_map(|f| filled(&plain, *f, false))).chain(FILLERS.iter().filter_map(|f| filled(&plain, *f, true))).collect();
         for (a, b) in frames {
             for body in &bodies {
                 let src = format!("{a}{body}{b}");

@@ -149,3 +149,20 @@ declare global { function shout(): void }
 export {};
 === main.ts
 shout();
+@ using_is_a_name_too names.contextual
+=== main.ts
+interface Plug { name: string; run(): void }
+export function choose(all: Plug[]) {
+  const pick = (name: string) => {
+    const using = all.filter((p) => p.name === name);
+    const names = using
+      .map(({ name }) => name);
+    using.forEach((p) => p.run());
+    return { using, names, of: (n: string) => pick(n) };
+  };
+  return pick("a");
+}
+export function hold(open: () => Disposable) {
+  using held = open();
+  return choose([]).using.length + (held ? 1 : 0);
+}

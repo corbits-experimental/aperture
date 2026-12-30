@@ -29,11 +29,11 @@ const EXTS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 
 impl LanguageModule for TypeScript {
     fn id(&self) -> &'static str { "typescript" }
-    fn version(&self) -> u32 { 14 }
+    fn version(&self) -> u32 { 15 }
     fn extension(&self, name: &str) -> Option<&'static str> { match name { "typescript" | "ts" => Some("ts"), "tsx" => Some("tsx"), "javascript" | "js" => Some("js"), _ => None } }
     fn extensions(&self) -> &'static [&'static str] { &EXTS }
     fn config_files(&self) -> &[&'static str] { &["tsconfig.json", "tsconfig.base.json", "tsconfig.app.json", "jsconfig.json", "package.json"] }
-    fn parse(&self, path: &str, src: &str) -> Option<Tree> { kit::parse(&language(path).0, src) }
+    fn parse(&self, path: &str, src: &str) -> Option<Tree> { kit::parse(&language(path).0, &using_as_name(src)) }
     fn extract(&self, path: &str, src: &str, tree: &Tree, limits: &Limits) -> FileFacts {
         let mut f = kit::extract(&TsRules(language(path).1), path, src, tree, limits);
         // `export { a }` and `module.exports = { a }` stand apart from `a`.
@@ -41,6 +41,11 @@ impl LanguageModule for TypeScript {
         let shown: std::collections::HashSet<String> = f.defs.iter().filter(|d| d.parent.is_none() && (d.exported || lists.contains(&d.name))).map(|d| d.name.clone()).collect();
         // What is added to an object goes wherever the object goes.
         for d in f.defs.iter_mut().filter(|d| d.parent.is_none() && match &d.owner { Some(o) => shown.contains(o), None => lists.contains(&d.name) }) { (d.exported, d.public) = (true, true); }
+        // In the Component Story Format each export of the file is a story, which
+        // Storybook finds by itself.
+        if path.rsplit('/').next().is_some_and(|n| n.contains(".stories.")) {
+            for d in f.defs.iter_mut().filter(|d| d.parent.is_none() && d.exported) { d.metrics.push(("framework".into(), 1.0)); }
+        }
         f
     }
     fn packages(&self, p: &dyn ProjectView) -> Vec<Package> { TsResolver::new(p).packages(p) }
@@ -51,10 +56,28 @@ impl LanguageModule for TypeScript {
     fn vocabulary(&self) -> &'static Vocabulary { &VOCAB }
     fn library(&self) -> &'static str { include_str!("library.txt") }
 }
+/// `using` begins a declaration only where a name follows it on its line, and
+/// is a name like any other elsewhere. The grammar takes it for the keyword
+/// throughout, so there it parses another name of that length: positions stay
+/// the same, and names are read from the text itself.
+fn using_as_name(src: &str) -> std::borrow::Cow<'_, str> {
+    const WORD: &str = "using";
+    let part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    let mut out = std::borrow::Cow::Borrowed(src);
+    for (at, _) in src.match_indices(WORD) {
+        let after = &src[at + WORD.len()..];
+        if src[..at].ends_with(part) || after.starts_with(part) { continue; }
+        let next = after.trim_start_matches([' ', '\t']);
+        let word = &next[..next.find(|c| !part(c)).unwrap_or(next.len())];
+        let declares = next.len() < after.len() && !word.is_empty() && !word.starts_with(|c: char| c.is_ascii_digit()) && !matches!(word, "in" | "of" | "instanceof" | "as" | "satisfies");
+        if !declares { out.to_mut().replace_range(at..at + WORD.len(), "_sing"); }
+    }
+    out
+}
 static SEMANTICS: Semantics = Semantics {
     instance: &["this"], parent: &["super", "super()"], constructor: Some("constructor"),
     settings: &["json"], visibility: &["export", "default", "declare", "public"],
-    types_vanish: true, declarations_merge: true, subtyping: Subtyping::Structural,
+    sees: &["css"], types_vanish: true, declarations_merge: true, subtyping: Subtyping::Structural,
     ..Semantics::DEFAULT
 };
 static VOCAB: Vocabulary = Vocabulary {
@@ -122,6 +145,22 @@ impl Rules for TsRules {
         let mut v = Vec::new();
         bound(p, &mut v);
         out.extend(v.into_iter().map(|x| Local { name: kit::text(x, src).into(), scope: span(s) }));
+    }
+    /// `styles["is-open"]`, and the custom properties in `"var(--gap)"`.
+    fn spelled<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str, out: &mut Vec<(Span, Ref)>) {
+        if n.kind() != "string_fragment" { return; }
+        let t = kit::text(n, src);
+        let part = at.parent(n).and_then(|s| at.parent(s)).filter(|p| p.kind() == "subscript_expression" && p.child_by_field_name("index").map(|i| i.id()) == at.parent(n).map(|s| s.id()));
+        if let Some(o) = part.and_then(|p| p.child_by_field_name("object")).filter(|o| o.kind() == "identifier") {
+            out.push((span(n), Ref { kind: RefKind::Read, qualifier: Some(kit::text(o, src).into()) }));
+        }
+        let word = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
+        for (i, _) in t.match_indices("--").filter(|(i, _)| !t[..*i].ends_with(word)) {
+            let long = t[i..].find(|c| !word(c)).unwrap_or(t.len() - i);
+            // `--save` of a command stands before a space or an equals sign.
+            let whole = long == t.len() || t[..i].trim_end().ends_with("var(") || t[i + long..].trim_start().starts_with(':');
+            if long > 2 && whole { out.push((Span::new(n.start_byte() + i, n.start_byte() + i + long), Ref { kind: RefKind::Read, qualifier: None })); }
+        }
     }
     fn reference<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref> {
         let p = at.parent(n)?;
@@ -346,6 +385,8 @@ impl TsResolver {
 }
 impl ImportResolver for TsResolver {
     fn for_all(&self, path: &str) -> bool { path.ends_with(".d.ts") }
+    /// `import styles from "./x.module.css"` gives all its classes.
+    fn names_file(&self, _: &str, _: &str, name: &str, path: &str) -> bool { name == "default" && path.ends_with(".css") }
     fn resolve(&self, from: &str, i: &ImportFact, p: &dyn ProjectView) -> Vec<ImportTarget> {
         let s = i.specifier.as_str();
         if s.is_empty() { return vec![]; }

@@ -92,3 +92,30 @@ fn on_a_line_that_did_not_change() {
         assert!(r.contains("catch-dropped"), "{id}: {r}");
     }
 }
+
+#[test]
+fn what_is_gone_altogether() {
+    let go = "package a\n\nfunc f(p string) error {\n\th, err := os.Open(p)\n\tif err != nil {\n\t\treturn err\n\t}\n\tdefer h.Close()\n\treturn read(h)\n}\n";
+    let (v, says) = lost(&[("a.go", go)], &[("a.go", &go.replace("\tdefer h.Close()\n", ""))]);
+    assert_eq!(v, ["cleanup-dropped a.go:3"], "{says}");
+    assert_eq!(says, "f ran h.Close() on every way out and no longer does at all");
+    // Nothing is opened any more, or whoever calls has to close it now.
+    for new in ["package a\n\nfunc f(p string) error {\n\th, err := os.ReadFile(p)\n\tif err != nil {\n\t\treturn err\n\t}\n\treturn read(h)\n}\n", "package a\n\nfunc f(p string) (*os.File, error) {\n\th, err := os.Open(p)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tread(h)\n\treturn h, nil\n}\n"] {
+        let (v, says) = lost(&[("a.go", go)], &[("a.go", new)]);
+        assert!(v.is_empty(), "{v:?} {says}");
+    }
+    let ts = "export async function f(s: S, l: L) {\n  const x = await l.take(1);\n  try {\n    await s.put(x);\n  } finally {\n    x.release();\n  }\n}\n";
+    assert_eq!(lost(&[("a.ts", ts)], &[("a.ts", "export async function f(s: S, l: L) {\n  const x = await l.take(1);\n  await s.put(x);\n}\n")]).0, ["cleanup-dropped a.ts:1"]);
+}
+#[test]
+fn a_promise_is_no_answer() {
+    let ts = "export async function f(s: S) {\n  if (!(await s.has(1))) return;\n  s.go();\n}\n";
+    let (v, says) = lost(&[("a.ts", ts)], &[("a.ts", &ts.replace("(await s.has(1))", "s.has(1)"))]);
+    assert_eq!(v, ["await-dropped a.ts:2"], "{says}");
+    let ts = "export async function f(s: S) {\n  try {\n    return await s.get(1);\n  } catch (e) {\n    return null;\n  }\n}\n";
+    assert_eq!(lost(&[("a.ts", ts)], &[("a.ts", &ts.replace("await ", ""))]).0, ["await-dropped a.ts:3"]);
+    // Nobody catches here, so whoever calls gets the same promise.
+    none("export async function f(s: S) {\n  s.log(1);\n  return await s.get(1);\n}\n", "export async function f(s: S) {\n  s.log(1);\n  return s.get(1);\n}\n");
+    // It is given something else, and is still the only one.
+    assert_eq!(lost(&[("a.ts", "export async function f(s: S) {\n  s.log(1);\n  await s.boot({ a: 1 }).catch(e => s.log(e));\n}\n")], &[("a.ts", "export async function f(s: S) {\n  s.log(1);\n  await s.boot();\n}\n")]).0, ["catch-dropped a.ts:3"]);
+}

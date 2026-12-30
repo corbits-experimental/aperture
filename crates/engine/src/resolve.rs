@@ -45,6 +45,8 @@ pub(crate) struct Project {
     /// What a language lets all files see, by its number: names, and modules
     /// that a file declares for an import to find, `declare module "left"`.
     for_all: FxHashMap<(usize, u64), Vec<(u32, u32)>>,
+    /// By language: see `Semantics::sees`.
+    sees: Vec<Vec<usize>>,
     modules: FxHashMap<(usize, u64), Vec<(u32, u32)>>,
     /// Tells this project from others once all tables are complete.
     ready: u64,
@@ -216,7 +218,7 @@ impl Project {
         let configs = view.read.into_inner().unwrap().into_iter().collect::<Vec<_>>();
         let configs = if configs.is_empty() { prev.map(|p| p.configs.clone()).unwrap_or_default() } else { configs };
         let l = |l| e.config.limits.size(l);
-        let mut p = Project { ready: 0, semantics: e.modules.languages.iter().map(|l| l.semantics()).collect(), rounds: l(&ROUNDS), guesses: l(&GUESSES), deep: l(&super::types::DEEP) as u8, memo: (0..64).map(|_| Default::default()).collect(), within: Default::default(), declared: Default::default(), blanket: vec![], stand_ins: Default::default(), configs, files, index, members: Default::default(), owned: Default::default(), holders: Default::default(), bases: Default::default(), libraries: e.modules.languages.iter().map(|l| Library::new(l.library())).collect(), methods: Default::default(), monikers: Default::default(), shared, for_all: Default::default(), modules: Default::default(), resolvers, root: e.root().into(), paths };
+        let mut p = Project { ready: 0, semantics: e.modules.languages.iter().map(|l| l.semantics()).collect(), sees: e.modules.languages.iter().map(|l| l.semantics().sees.iter().filter_map(|s| e.modules.languages.iter().position(|o| o.id() == *s)).collect()).collect(), rounds: l(&ROUNDS), guesses: l(&GUESSES), deep: l(&super::types::DEEP) as u8, memo: (0..64).map(|_| Default::default()).collect(), within: Default::default(), declared: Default::default(), blanket: vec![], stand_ins: Default::default(), configs, files, index, members: Default::default(), owned: Default::default(), holders: Default::default(), bases: Default::default(), libraries: e.modules.languages.iter().map(|l| Library::new(l.library())).collect(), methods: Default::default(), monikers: Default::default(), shared, for_all: Default::default(), modules: Default::default(), resolvers, root: e.root().into(), paths };
         p.link_tables();
         p.link_declared();
         p.link_within();
@@ -411,7 +413,7 @@ impl Project {
     fn link_added(&mut self) {
         let here = |v: Vec<Found>| v.into_iter().find_map(|x| match x { Found::Def(f, d) if self.def(f, d).kind.is_callable() => Some((f, d)), _ => None });
         let mut added: Vec<((Kind, u64), (u32, u32))> = (0..self.files.len() as u32).into_par_iter().flat_map_iter(|f| {
-            let v = self.facts(f).into_iter().flat_map(|x| x.holds()).filter(|e| e.of == NONE && !e.name.starts_with(FOR_ALL)).filter_map(|e| {
+            let v = self.facts(f).into_iter().flat_map(|x| x.holds()).filter(|e| e.of == NONE && !e.name.starts_with(FOR_ALL) && !e.name.starts_with(GIVEN)).filter_map(|e| {
                 let (of, name) = e.name.rsplit_once('.')?;
                 let find = |p: &str| match p.rsplit_once('.') { Some((q, n)) => self.by_path(f, NONE, q, n, 1).unwrap_or_default(), None => self.scope(f, p, NONE) };
                 let k = self.a_type(&find(of))?;
@@ -631,6 +633,11 @@ impl Project {
                 let e = self.export(f, name, &mut Seen::default());
                 if !e.is_empty() { return e; }
             }
+            // The value of a custom property comes from whatever element is
+            // around, so that of this file does not hide those of others.
+            if let [Found::Def(_, d), ..] = v[..] && x.def(d).kind == SymbolKind::CustomProperty && let Some(all) = self.files[f as usize].lang.and_then(|l| self.for_all.get(&(l, h(name)))) {
+                return all.iter().map(|x| Found::Def(x.0, x.1)).collect();
+            }
             return v;
         }
         // The rest is the same wherever the same imports hold, and names repeat.
@@ -700,7 +707,9 @@ impl Project {
             let whole = nearest(&|i| i.names().any(|n| n.name() == "*" && !n.alias().is_empty()));
             if let Some((_, i)) = whole.into_iter().find(|(_, i)| self.target_files(f, *i).next().is_some_and(|t| t != f && self.held(t, NONE, PACKAGE) == Some(name))) { out.extend(self.targets(f, i)); }
         }
-        if out.is_empty() && let Some(l) = self.files[f as usize].lang { out.extend(self.for_all.get(&(l, h(name))).into_iter().flatten().map(|x| Found::Def(x.0, x.1))); }
+        if out.is_empty() && let Some(l) = self.files[f as usize].lang {
+            for l in std::iter::once(l).chain(self.sees[l].iter().copied()) { out.extend(self.for_all.get(&(l, h(name))).into_iter().flatten().map(|x| Found::Def(x.0, x.1))); }
+        }
         out.sort();
         out.dedup();
         out
@@ -753,6 +762,20 @@ impl Project {
             Some(d) if self.def(f, d).kind.is_type() => Some(Kind { file: f, def: d }),
             _ => self.a_type(&self.scope(f, &name, NONE)),
         }
+    }
+    /// The same type in other files of its package, of which each is read
+    /// under a condition of its own: `//go:build linux`.
+    pub(super) fn twins(&self, k: Kind) -> Vec<Kind> {
+        let d = self.def(k.file, k.def);
+        if d.parent.is_some() { return vec![]; }
+        self.shared.names.get(&(self.shared.of[k.file as usize], h(d.name))).into_iter().flatten().filter(|x| x.0 != k.file).map(|x| Kind { file: x.0, def: x.1 })
+            .filter(|t| { let t = self.def(t.file, t.def); t.kind.is_type() && t.parent.is_none() && t.name == d.name }).collect()
+    }
+    /// Code that is itself read under a condition means what stands beside it.
+    fn beside(&self, f: u32, v: &mut Vec<Found>) {
+        let of = |x: &Found| match *x { Found::Def(g, d) => { let q = self.def(g, d); Some((g, q.owner.map(str::to_string).or_else(|| q.parent.map(|p| self.def(g, p).name.to_string()))?, q.name.to_string())) } _ => None };
+        let here: Vec<_> = v.iter().filter_map(of).filter(|x| x.0 == f).collect();
+        if !here.is_empty() { v.retain(|x| of(x).is_none_or(|x| x.0 == f || self.shared.of[x.0 as usize] != self.shared.of[f as usize] || !here.iter().any(|y| (&y.1, &y.2) == (&x.1, &x.2)))); }
     }
     /// A member of the type or of its declared ancestors.
     pub(super) fn inherited(&self, k: Kind, name: &str, want: Want, depth: u8, skip_own: bool) -> Vec<(u32, u32)> {
@@ -828,6 +851,7 @@ impl Project {
             if self.semantics(f).separate_names { v.retain(|t| !self.is_macro(t)); }
             return (v, Confidence::Scoped);
         };
+        if q == GIVEN { return (self.fixture(f, name, r.in_def), Confidence::Scoped); }
         if q == MACROS { return (self.macros(f, name, r.in_def), Confidence::Scoped); }
         let defs = |v: Vec<(u32, u32)>| v.into_iter().map(|(f, d)| Found::Def(f, d)).collect::<Vec<_>>();
         let want = if r.kind == RefKind::Call { Want::Call } else { Want::Value };
@@ -847,10 +871,19 @@ impl Project {
             // The type of what stands before the name has it, or nobody here does.
             let t = self.value(At { file: f, def: r.in_def, made: &[] }, q, depth);
             let v: Vec<_> = self.members(&t, name, want, depth).into_iter().flat_map(|m| defs(m.2)).collect();
-            if !v.is_empty() { let mut v = v; v.sort(); v.dedup(); return (v, Confidence::Scoped); }
+            if !v.is_empty() { let mut v = v; v.sort(); v.dedup(); if v.len() > 1 { self.beside(f, &mut v); } return (v, Confidence::Scoped); }
             match t {
-                Ty::Lib(..) | Ty::Row(_) | Ty::Fn(..) => return (vec![], Confidence::Scoped),
+                Ty::Row(_) | Ty::Fn(..) => return (vec![], Confidence::Scoped),
                 Ty::Def(k, _) if matches!(self.def(k.file, k.def).kind, SymbolKind::Class | SymbolKind::Struct | SymbolKind::Enum) => return (vec![], Confidence::Scoped),
+                // A type from outside this project may be a map as well.
+                _ if rules.keys_are_values && q.starts_with(':') && r.kind == RefKind::Read => {
+                    let v = self.scope(f, name, r.in_def);
+                    // Of a type from outside only parts that are public can be set,
+                    // and these are written with a capital.
+                    let sure = matches!(t, Ty::Def(..)) || matches!(t, Ty::Lib(..)) && !name.starts_with(char::is_uppercase);
+                    return (v, if sure { Confidence::Scoped } else { Confidence::Heuristic });
+                }
+                Ty::Lib(..) => return (vec![], Confidence::Scoped),
                 _ if value && !written || self.outside(f, r.in_def, q) => return (vec![], Confidence::Scoped),
                 _ => {}
             }
@@ -878,6 +911,23 @@ impl Project {
     /// `kit.greet = other`, where `kit` is a module.
     fn is_module(&self, f: u32, r: &RefFact, x: &FileFacts) -> bool { let q = x.name(r.qualifier); !q.contains(['.', ':']) && matches!(self.scope(f, q, r.in_def)[..], [Found::Module(_)]) }
     fn is_macro(&self, t: &Found) -> bool { matches!(t, Found::Def(f, d) if self.def(*f, *d).kind == SymbolKind::Macro) }
+    /// The function whose result a test runner passes to the parameter `name`
+    /// of `to`: the nearest, which is never `to` itself.
+    fn fixture(&self, f: u32, name: &str, to: u32) -> Vec<Found> {
+        let file = &self.files[f as usize];
+        let Some(l) = file.lang else { return vec![] };
+        let key = format!("{GIVEN}{name}");
+        let class = (to != NONE).then(|| self.def(f, to).parent).flatten();
+        let near = self.resolvers[l].fixtures(&file.path).into_iter().filter_map(|p| self.index.get(&p).copied());
+        for g in std::iter::once(f).chain(near) {
+            let made = |g: u32, by: &str| self.named(g, by).filter(|d| (g, *d) != (f, to) && self.def(g, *d).kind.is_callable()).filter(|d| { let p = self.def(g, *d).parent; p.is_none() || g == f && p == class }).max_by_key(|d| self.def(g, *d).parent.is_some()).map(|d| Found::Def(g, d));
+            if let Some(d) = self.held(g, NONE, &key).and_then(|by| made(g, by)) { return vec![d]; }
+            // `from .fixtures import client`.
+            let other = self.scope(g, name, NONE).into_iter().find(|t| matches!(t, Found::Def(h, d) if *h != g && self.held(*h, NONE, &key) == Some(self.def(*h, *d).name)));
+            if let Some(d) = other { return vec![d]; }
+        }
+        vec![]
+    }
     /// What `name!` means. A macro is known by its path, or by its name alone
     /// to what follows it: the modules after it, those in them, and what
     /// follows a module that says to pass its macros on.
@@ -1028,7 +1078,7 @@ impl Project {
                 names.extend(n.iter().flat_map(|n| [n.name.clone(), n.alias.clone()]));
             }
             let held = |f: Option<&File>| f.iter().filter_map(|f| Some((f, f.facts.as_ref()?))).flat_map(|(f, x)| x.holds().map(|h| (f.ids.get(h.of as usize).copied(), told(x, h).to_string(), steady(h.holds, x)))).collect::<FxHashSet<_>>();
-            for (_, n, is) in held(a).symmetric_difference(&held(b)) { names.extend(n.rsplit_once('.').map(|x| x.1.to_string())); names.insert(if n == PACKAGE { is.clone() } else { n.clone() }); }
+            for (_, n, is) in held(a).symmetric_difference(&held(b)) { names.extend(n.rsplit_once('.').map(|x| x.1.to_string())); names.extend(n.strip_prefix(GIVEN).map(String::from)); names.insert(if n == PACKAGE { is.clone() } else { n.clone() }); }
         }
         // Members and ancestors may now belong to another type of that name.
         let same = self.files.len() == old.files.len() && self.files.iter().zip(&old.files).all(|(a, b)| a.path == b.path);

@@ -1,5 +1,7 @@
 //! Checks imports against the layers declared in `aperture.toml`.
 
+use aperture_core::Abilities;
+use aperture_core::dependence::Kind;
 use aperture_core::layers::Layers;
 use aperture_model::*;
 use aperture_module_api::*;
@@ -25,6 +27,7 @@ impl Analysis for Layering {
             _ => Default::default(),
         };
         let (mut items, mut weight, mut accepted) = (Vec::new(), BTreeMap::<(usize, usize), (u64, bool)>::new(), 0usize);
+        let mut imported = BTreeSet::new();
         for e in g.edges().filter(|e| e.kind == EdgeKind::Imports) {
             let (a, b) = (g.node(e.src()).unwrap(), g.node(e.dst()).unwrap());
             if b.kind != NodeKind::File || !ok(&a) || c.layering.ignore_tests && cx.tests.file(a.path()) { continue; }
@@ -32,6 +35,7 @@ impl Analysis for Layering {
             if c.layering.ignore_type_only && mech == "type-only" { continue; }
             let (Some(x), Some(y)) = (layers.at(a.path()), layers.at(b.path())) else { continue };
             if x == y { continue; }
+            imported.insert((e.src(), e.dst()));
             let (from, to) = (&c.layers[x], &c.layers[y]);
             let bad = !layers.allows(x, y);
             let w = weight.entry((x, y)).or_default();
@@ -43,6 +47,21 @@ impl Analysis for Layering {
             if base.contains(&fp) { accepted += 1; continue; }
             let what = if names.is_empty() { String::new() } else { format!(" for {names}") };
             items.push(Finding::new("layer-violation", Severity::Error, Location { id: Some(a.id), path: a.path().to_string(), line: e.line }, format!("{} must not use {}: {} imports {}{what} ({mech})", from.name, to.name, a.path(), b.path()), fp));
+        }
+        // What is used by its full path, as `crate::a::run()`, needs no import.
+        for t in cx.ties()?.iter().filter(|t| t.kind == Kind::Plain && t.imports == 0) {
+            let (a, b) = (g.at(t.from as usize), g.at(t.to as usize));
+            if b.kind != NodeKind::File || !ok(&a) || imported.contains(&(a.id, b.id)) || c.layering.ignore_tests && cx.tests.file(a.path()) { continue; }
+            let (Some(x), Some(y)) = (layers.at(a.path()), layers.at(b.path())) else { continue };
+            if x == y { continue; }
+            let bad = !layers.allows(x, y);
+            let w = weight.entry((x, y)).or_default();
+            w.0 += 1;
+            w.1 |= bad;
+            if !bad { continue; }
+            let fp = format!("{:016x}", stable_hash_parts(&["layer", a.path(), b.path()]));
+            if base.contains(&fp) { accepted += 1; continue; }
+            items.push(Finding::new("layer-violation", Severity::Error, Location { id: Some(a.id), path: a.path().to_string(), line: t.line }, format!("{} must not use {}: {} uses {} (without an import)", c.layers[x].name, c.layers[y].name, a.path(), b.path()), fp));
         }
         items.sort_by(|a, b| (&a.at.path, a.at.line, &a.message).cmp(&(&b.at.path, b.at.line, &b.message)));
         items.dedup_by(|a, b| a.fingerprint == b.fingerprint && a.at.line == b.at.line);

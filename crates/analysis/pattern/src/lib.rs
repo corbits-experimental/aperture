@@ -88,7 +88,7 @@ pub struct Find;
 impl Analysis for Find {
     fn manifest(&self) -> Manifest {
         Manifest::new("pattern", "Where is code like this example? $X is any one part, $$$X any number of parts, and a repeated name must repeat the code.").group("search").words("structural search,AST,by example")
-            .param("pattern", "a complete expression, statement or definition, such as `$X.unwrap()`", "").about().param("language", "typescript, tsx, javascript, rust, python or go; empty for every language of the project in which it is code", "")
+            .param("pattern", "a complete expression, statement or definition, such as `$X.unwrap()`", "").about().param("language", "typescript, tsx, javascript, rust, python, go or css; empty for every language of the project in which it is code", "")
             .param("inside", "only within code like this", "").param("not_inside", "not within code like this", "").param("has", "only if it contains code like this", "").param("not_has", "only if it contains no code like this", "")
             .param("path", "directory or glob", "").param("limit", "rows", 100u64)
     }
@@ -116,21 +116,25 @@ impl Analysis for PatternRules {
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let mut items = vec![];
         for (r, here) in cx.rules(|r| r.query.is_empty())? {
-            let err = |e: Error| Error::invalid(format!("rule {}: {e}", r.id));
-            let severity = r.check()?;
-            let mut seen: BTreeMap<u64, u32> = BTreeMap::new();
-            for h in search(cx, &r.language, &[&r.pattern, &r.inside, &r.not_inside, &r.has, &r.not_has], &here).map_err(err)? {
-                let mut message = r.message.clone();
-                // Longer names first, so that $AB is not read as $A.
-                let mut b = h.bindings.clone();
-                b.sort_by_key(|x| std::cmp::Reverse(x.0.len()));
-                for (k, v) in &b { message = message.replace(&format!("${k}"), &short(&v.split_whitespace().collect::<Vec<_>>().join(" "), 80)); }
-                // The same code in the same file is told apart by its order.
-                let id = stable_hash_parts(&[&r.id, &h.path, &h.text.split_whitespace().collect::<Vec<_>>().join(" ")]);
-                let nth = seen.entry(id).and_modify(|n| *n += 1).or_insert(0);
-                items.push(Finding::new(&r.id, severity, Location::of(h.path, h.line), message, format!("{:016x}", id.wrapping_add(*nth as u64))));
-            }
+            if let Err(e) = matches(cx, r, &here, &mut items) { items.push(failed(&r.id, e.to_string())); }
         }
         Ok(Report::findings("Rules by pattern", items, cx.params.usize("limit")))
     }
+}
+fn matches(cx: &AnalysisContext, r: &toml_value::Rule, here: &(dyn Fn(&str) -> bool + Sync), items: &mut Vec<Finding>) -> Result<()> {
+    let err = |e: Error| Error::invalid(format!("rule {}: {e}", r.id));
+    let severity = r.check()?;
+    let mut seen: BTreeMap<u64, u32> = BTreeMap::new();
+    for h in search(cx, &r.language, &[&r.pattern, &r.inside, &r.not_inside, &r.has, &r.not_has], here).map_err(err)? {
+        let mut message = r.message.clone();
+        // Longer names first, so that $AB is not read as $A.
+        let mut b = h.bindings.clone();
+        b.sort_by_key(|x| std::cmp::Reverse(x.0.len()));
+        for (k, v) in &b { message = message.replace(&format!("${k}"), &short(&v.split_whitespace().collect::<Vec<_>>().join(" "), 80)); }
+        // The same code in the same file is told apart by its order.
+        let id = stable_hash_parts(&[&r.id, &h.path, &h.text.split_whitespace().collect::<Vec<_>>().join(" ")]);
+        let nth = seen.entry(id).and_modify(|n| *n += 1).or_insert(0);
+        items.push(Finding::new(&r.id, severity, Location::of(h.path, h.line), message, format!("{:016x}", id.wrapping_add(*nth as u64))));
+    }
+    Ok(())
 }

@@ -172,3 +172,52 @@ fn uses_that_are_easily_missed() {
     assert_eq!((of("Cart"), of("Plain"), of("Word"), of("Far"), of("diff"), of("other")), (vec!["f".to_string()], vec![], vec![], vec!["f".into()], vec!["run".into()], vec![]));
     assert_eq!((of("_kept"), of("Deep").len()), (vec!["g".to_string()], 1));
 }
+
+/// From a commit of Flask, which removed overrides that only noted the access.
+#[test]
+fn what_a_type_still_inherits_is_not_removed() {
+    let d = tempfile::tempdir().unwrap();
+    let a = changed(d.path(), &[
+        ("pyproject.toml", "[project]\nname = \"p\"\n"), ("src/p/__init__.py", ""),
+        ("src/p/sessions.py", "from collections import OrderedDict\nclass Mixin:\n    accessed = True\n    def close(self, now): pass\n    def near(self): pass\nclass Session(OrderedDict, Mixin):\n    accessed = False\n    def get(self, key, default=None):\n        self.accessed = True\n        return super().get(key, default)\n    def close(self): pass\n    def near(self): pass\n    def mine(self): pass\nclass Plain:\n    def mine(self): pass\n"),
+    ], &[
+        ("src/p/sessions.py", "from collections import OrderedDict\nclass Mixin:\n    accessed = True\n    def close(self, now): pass\n    def near(self): pass\nclass Session(OrderedDict, Mixin):\n    pass\nclass Plain:\n    pass\n"),
+    ], &[]);
+    let v = api(&a).0;
+    let of = |name: &str| v.iter().filter(|x| x.2.contains(name)).map(|x| (x.0.as_str(), x.1)).collect::<Vec<_>>();
+    assert!(of("Session.accessed").is_empty() && of("Session.get").is_empty() && of("Session.near").is_empty(), "{v:?}");
+    // The one it inherits asks for more.
+    assert_eq!(of("Session.close"), [("api-signature", Severity::Warning)], "{v:?}");
+    // `OrderedDict` might have it, for all that can be told here.
+    assert_eq!(of("Session.mine"), [("api-removed", Severity::Warning)], "{v:?}");
+    assert_eq!(of("Plain.mine"), [("api-removed", Severity::Error)], "{v:?}");
+}
+
+/// Go calls the empty interface `any`: another spelling is no other type.
+#[test]
+fn another_spelling_of_a_type_is_no_change() {
+    let d = tempfile::tempdir().unwrap();
+    let a = changed(d.path(), &[("go.mod", "module example.com/p\n"), ("p.go", "package p\n\nfunc Print(v interface{}) map[string]interface{} { return nil }\nfunc Wide(v interface{}) {}\n")],
+        &[("p.go", "package p\n\nfunc Print(v any) map[string]any { return nil }\nfunc Wide(v string) {}\n")], &[]);
+    let v = api(&a).0;
+    assert!(v.len() == 1 && v[0].2.starts_with("Wide"), "{v:?}");
+}
+
+#[test]
+fn what_a_python_module_still_answers_for() {
+    let (d, _) = project(&[("pyproject.toml", "[project]\nname = \"p\"\n"), ("src/p/__init__.py", "def f(x: int) -> int:\n    return x\ndef old():\n    return 1\ndef lost():\n    return 2\n")]);
+    git(d.path(), &["init", "-q", "-b", "main"]);
+    commit(d.path(), "one");
+    let now = |text: &str| { write(d.path(), &[("src/p/__init__.py", text)]); api(&open(d.path())).0 };
+    // What a type checker reads is nothing to callers.
+    let v = now("from typing import overload\n@overload\ndef f(x: int) -> int: ...\n@overload\ndef f(x: str) -> str: ...\ndef f(x):\n    return x\ndef old():\n    return 1\ndef lost():\n    return 2\n");
+    assert!(v.is_empty(), "{v:?}");
+    let v = now("def f(x: int) -> int:\n    return x\ndef __getattr__(name):\n    if name == 'old':\n        return f\n    raise AttributeError(name)\n");
+    assert!(matches!(&v[..], [(_, Severity::Error, m)] if m.contains("lost was removed")), "{v:?}");
+    // Which names this one knows is only seen when it runs.
+    let v = now("def f(x: int) -> int:\n    return x\ndef __getattr__(name):\n    return find(name)\n");
+    assert!(v.len() == 2 && v.iter().all(|x| x.1 == Severity::Warning && x.2.contains("answers for any name")), "{v:?}");
+    // Nothing of before is left, but there is something.
+    let v = now("def other():\n    return 1\n");
+    assert!(v.len() == 3 && v.iter().all(|x| x.0 == "api-removed"), "{v:?}");
+}

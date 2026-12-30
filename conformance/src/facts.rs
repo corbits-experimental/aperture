@@ -12,6 +12,8 @@
 //! - `public`: whether its package offers a definition to other projects;
 //! - `test`: whether a file is one of tests;
 //! - `flow`: whether what `source()` gives reaches a call of `sink`;
+//! - `declares`: the rules of a style sheet that set a property, by what the
+//!   declaration is in, and `shaped`, by a pattern with other declarations;
 //! - `cycle`: the files that a file depends on in a circle, by `cycles`.
 use aperture_lib::{Aperture, model::*};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -104,6 +106,16 @@ pub fn of(root: &Path) -> Facts {
             let r = ap.analyze("ask", serde_json::json!({ "query": q, "limit": 1_000_000 }).as_object().unwrap()).unwrap_or_else(|e| panic!("{q}: {e}"));
             let Shape::Table { rows, .. } = r.shape else { continue };
             for r in rows { let place = r[0].as_str().and_then(|s| s.rsplit(' ').next()).unwrap_or_default().to_string(); out.insert(("flow".into(), place), Said { answers: ["yes".to_string()].into(), certain: r.get(2).is_none_or(|c| c != "possibly"), call: false }); }
+        }
+    }
+    for p in ["font-weight", "outline"].into_iter().filter(|_| g.files().any(|(_, n)| n.path().ends_with(".css"))) {
+        for (facet, q) in [("declares", format!("find `{p}: $$$;` x, symbols s where x in s show s.path, s.line, s.name")), ("shaped", format!("find `.$C {{ $$$ {p}: $$$; $$$ }}` x show x.path, x.line"))] {
+            let Shape::Table { rows, .. } = ap.analyze("ask", serde_json::json!({ "query": q, "limit": 1_000_000 }).as_object().unwrap()).unwrap().shape else { continue };
+            for r in rows {
+                let c = |i: usize| r[i].as_str().map_or(r[i].to_string(), String::from);
+                let from = r.len() - if facet == "declares" { 3 } else { 2 };
+                out.entry((facet.into(), format!("{}:{p}", c(from)))).or_insert(Said { certain: true, ..Default::default() }).answers.insert((from..r.len()).map(c).collect::<Vec<_>>().join(":"));
+            }
         }
     }
     // Which types fit which interface, asked as everyone would.

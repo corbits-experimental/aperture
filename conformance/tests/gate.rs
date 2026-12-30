@@ -11,6 +11,7 @@ fn gate(language: &str) {
 }
 #[test] fn typescript() { gate("typescript"); }
 #[test] fn go() { gate("go"); }
+#[test] fn css() { gate("css"); }
 #[test] fn rust() { gate("rust"); }
 #[test] fn python() { gate("python"); }
 #[test] fn git() { gate("git"); }

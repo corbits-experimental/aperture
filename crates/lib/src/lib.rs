@@ -113,10 +113,11 @@ impl aperture_query::vocabulary::Supplier for Extensions {
 }
 
 pub use aperture_analysis_reported::read as read_sarif;
+pub use aperture_query::answer::date;
 fn ask() -> aperture_query::Ask { aperture_query::Ask { suppliers: query_words() } }
 
 /// Every built-in language.
-pub fn languages() -> Vec<Arc<dyn aperture_module_api::LanguageModule>> { vec![Arc::new(aperture_lang_typescript::TypeScript), Arc::new(aperture_lang_rust::Rust), Arc::new(aperture_lang_python::Python), Arc::new(aperture_lang_go::Go)] }
+pub fn languages() -> Vec<Arc<dyn aperture_module_api::LanguageModule>> { vec![Arc::new(aperture_lang_typescript::TypeScript), Arc::new(aperture_lang_rust::Rust), Arc::new(aperture_lang_python::Python), Arc::new(aperture_lang_go::Go), Arc::new(aperture_lang_css::Css)] }
 /// Every built-in module. Embedders can add to or remove from the result.
 pub fn modules() -> Modules {
     use aperture_analysis_centrality as centrality;
@@ -137,10 +138,10 @@ pub fn modules() -> Modules {
             Arc::new(centrality::Centrality), Arc::new(centrality::CallCount), Arc::new(centrality::Impact), Arc::new(aperture_analysis_complexity::Complexity), Arc::new(aperture_analysis_allocation::Allocation),
             Arc::new(centrality::Map), Arc::new(structure::Communities), Arc::new(structure::Architecture), Arc::new(structure::Bridges), Arc::new(structure::Smells),
             Arc::new(structure::DirectoryCycles), Arc::new(structure::HubFiles), Arc::new(structure::HubDirectories), Arc::new(structure::UnstableDependencies), Arc::new(structure::LargeDirectories),
-            Arc::new(aperture_analysis_pattern::Find), Arc::new(aperture_analysis_checks::Rules), Arc::new(aperture_analysis_checks::Budgets), Arc::new(aperture_analysis_pattern::PatternRules), Arc::new(aperture_query::QueryRules { ask: ask() }), Arc::new(aperture_analysis_reported::Reported), Arc::new(similarity::Similar), Arc::new(similarity::Clones), Arc::new(history::Hotspots), Arc::new(history::CoChange), Arc::new(history::Ownership), Arc::new(history::Trend), Arc::new(risk::Risk), Arc::new(risk::Signals), Arc::new(history::FunctionHotspots), Arc::new(history::BugOrigins),
+            Arc::new(aperture_analysis_pattern::Find), Arc::new(aperture_analysis_checks::Rules), Arc::new(aperture_analysis_checks::Budgets), Arc::new(aperture_analysis_pattern::PatternRules), Arc::new(aperture_query::QueryRules { ask: ask() }), Arc::new(aperture_analysis_reported::Reported), Arc::new(similarity::Similar), Arc::new(similarity::Clones), Arc::new(similarity::CopiedPassages), Arc::new(history::Hotspots), Arc::new(history::CoChange), Arc::new(history::Ownership), Arc::new(history::Trend), Arc::new(risk::Risk), Arc::new(risk::Signals), Arc::new(history::FunctionHotspots), Arc::new(history::BugOrigins),
             Arc::new(aperture_analysis_checks::ready("resource-leaks")), Arc::new(aperture_analysis_checks::ready("stale-abort-check")), Arc::new(aperture_analysis_compiler::FloatingPromises), Arc::new(aperture_analysis_parameters::ConstantParameters),
             // Reports list their parts in this order.
-            Arc::new(review::Review), Arc::new(risk::ChangeRisk), Arc::new(aperture_analysis_measures::Measures), Arc::new(review::ChangedSymbols), Arc::new(review::ApiChanges), Arc::new(review::Problems), Arc::new(review::ChangeReach), Arc::new(review::AffectedTests), Arc::new(review::UntestedChanges), Arc::new(review::UnrunChanges), Arc::new(review::ComplexityChanged), Arc::new(review::ImportsChanged), Arc::new(review::ReachGrew), Arc::new(review::CopiesRemoved), Arc::new(aperture_analysis_behaviour::LostBehaviour), Arc::new(history::LeftOut),
+            Arc::new(review::Review), Arc::new(risk::ChangeRisk), Arc::new(aperture_analysis_measures::Measures), Arc::new(review::ChangedSymbols), Arc::new(review::ApiChanges), Arc::new(review::Problems), Arc::new(review::ChangeReach), Arc::new(review::AffectedTests), Arc::new(review::UntestedChanges), Arc::new(review::UnrunChanges), Arc::new(review::ComplexityChanged), Arc::new(review::ImportsChanged), Arc::new(review::ReachGrew), Arc::new(review::CopiesRemoved), Arc::new(review::LostUses), Arc::new(aperture_analysis_behaviour::LostBehaviour), Arc::new(history::LeftOut),
             Arc::new(review::ComplexityGrew), Arc::new(review::NewCopies), Arc::new(review::MergeConflicts),
             Arc::new(review::Untested), Arc::new(inventory::Unused), Arc::new(inventory::Markers), Arc::new(inventory::Doctor),
             Arc::new(ask()),
@@ -154,6 +155,7 @@ pub fn modules() -> Modules {
         indexers: vec![],
         limits: limits(),
         open: Some(beside::open),
+        in_its_version: Some(aperture_core::past::in_its_version),
         texts: vec![Arc::new(aperture_annotations::Searched)],
         changes: Some(aperture_versions::changes),
     }

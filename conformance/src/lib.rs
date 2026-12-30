@@ -12,7 +12,7 @@ use facts::Facts;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-pub const LANGUAGES: [&str; 5] = ["typescript", "go", "rust", "python", "git"];
+pub const LANGUAGES: [&str; 6] = ["typescript", "go", "rust", "python", "git", "css"];
 
 /// One thing an oracle says about a case.
 #[derive(Clone, Debug, PartialEq)]
@@ -150,7 +150,7 @@ pub fn features() -> Vec<(String, Vec<String>, String)> {
 
 /// Features down, languages across: right of all, and how many are wrong.
 pub fn table(all: &BTreeMap<String, (Vec<Case>, Vec<Checked>)>) -> String {
-    let mut out = String::from("| Feature | TypeScript | Go | Rust | Python | Git |\n|---|---|---|---|---|---|\n");
+    let mut out = String::from("| Feature | TypeScript | Go | Rust | Python | Git | CSS |\n|---|---|---|---|---|---|---|\n");
     for (feature, of, what) in features() {
         write!(out, "| `{feature}`: {what} |").unwrap();
         for l in LANGUAGES {

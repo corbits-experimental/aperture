@@ -88,7 +88,7 @@ impl Analysis for Risk {
             .note(format!("{} commits considered. A reason to look closer, not a verdict.", past.log.len()));
         r.notes.extend(missing);
         if let Some(p) = top { r = r.next("function-hotspots", &[("path", &p)], "shows which functions of the first file keep changing"); }
-        Ok(r)
+        Ok(if cx.vcs.is_some_and(|v| v.cut_off()) { r.note("This is a shallow clone: what happened before its oldest commit is not counted. `git fetch --unshallow` brings it.") } else { r })
     }
 }
 
@@ -134,7 +134,7 @@ impl Analysis for ChangeRisk {
             v => return Err(Error::invalid(format!("view `{v}`; use change or commits"))),
         };
         r.notes.extend(missing);
-        Ok(r)
+        Ok(if cx.vcs.is_some_and(|v| v.cut_off()) { r.note("This is a shallow clone: what happened before its oldest commit is not counted. `git fetch --unshallow` brings it.") } else { r })
     }
 }
 

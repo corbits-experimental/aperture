@@ -367,3 +367,48 @@ def named(x):
 @named("b")
 def one():
     return 1
+@ created_on_a_branch history.merge
+=== Ann: first
++++ m.py
+def one():
+    return 1
+
+
+def two():
+    return 2
+=== Bob: created
+$ git checkout -q -b created_on_a_branch
++++ m.py
+def one():
+    return 1
+
+
+def two():
+    return 2
+
+
+def three(x):
+    return x + 3
+=== Ann: other
+$ git checkout -q main
++++ m.py
+def one():
+    return 10
+
+
+def two():
+    return 2
+=== Ann: joined
+$ git merge -q --no-ff -m created_on_a_branch/joined created_on_a_branch
+=== Bob: edited
++++ m.py
+def one():
+    return 10
+
+
+def two():
+    return 2
+
+
+def three(x):
+    return x + 30

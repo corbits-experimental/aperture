@@ -2,8 +2,10 @@
 
 use crate::titled;
 use aperture_core::drift::{drift, grown};
+use aperture_core::folded::Folded;
 use aperture_core::copies::{ALIKE, Form, LEAST, closest, forms};
 use aperture_core::past;
+use aperture_core::unused::{self, Known, Users};
 use aperture_model::*;
 use aperture_module_api::*;
 use serde_json::{Value, json};
@@ -18,24 +20,38 @@ fn table(cx: &AnalysisContext, title: &str, columns: &[&str], mut rows: Vec<Vec<
 }
 fn to_from(a: f64, b: f64) -> Value { if a == b { json!(b) } else { json!(format!("{a} → {b}")) } }
 
+/// If folded complexity fell by less than this share of what cognitive did,
+/// the change moved complexity and did not remove it.
+const MOVED: f64 = 1.0 / 3.0;
 pub struct ComplexityChanged;
 impl Analysis for ComplexityChanged {
-    fn manifest(&self) -> Manifest { Manifest::new("complexity-changed", "Which functions did this change make harder or easier to follow?").group("change").words("simplified,harder,easier,cognitive").of_change().param("growth", "ignore smaller differences", 5u64).param("limit", "rows", 20u64).part_of("review") }
+    fn manifest(&self) -> Manifest {
+        let mut m = Manifest::new("complexity-changed", "Which functions did this change make harder or easier to follow?").group("change").words("simplified,harder,easier,cognitive").of_change().param("growth", "ignore smaller differences", 5u64).param("limit", "rows", 20u64).part_of("review");
+        m.details = "`folded` is the cognitive complexity with every single-use helper that the change adds inlined into its caller. A function counts as `moved`, not as `easier`, if that fell by less than a third as much as `cognitive`: its complexity went into the helpers.".into();
+        m
+    }
     fn run(&self, cx: &AnalysisContext) -> Result<Report> {
         let (c, g, least) = (cx.change()?, cx.graph()?, cx.params.usize("growth") as f64);
         // What is a problem is listed there.
         let listed: BTreeSet<NodeId> = match (cx.run)("complexity-grew", json!({ "from": cx.params.str("from"), "to": cx.params.str("to"), "limit": usize::MAX })) { Ok(Report { shape: Shape::Findings { items }, .. }) if cx.nested => items.iter().filter_map(|f| f.at.id).collect(), _ => BTreeSet::new() };
+        let added = c.all.symbols.iter().filter(|s| s.change == "added").filter_map(|s| g.idx(s.id?)).collect();
+        let folded = Folded::of_helpers(cx, &added)?;
         let mut rows: Vec<(f64, &str, Vec<Value>)> = c.all.symbols.iter().filter(|s| !matches!(s.change.as_str(), "added" | "removed") && s.complexity.0 > 0).filter_map(|s| {
             let n = s.id.and_then(|i| g.node(i)).filter(|n| !listed.contains(&n.id) && !cx.tests.symbol(n))?;
             let (a, b) = (s.complexity.0 as f64, s.complexity.1 as f64);
             let now = metric(&n, "cognitive").unwrap_or(0.0);
             let was = s.measured.iter().find(|m| m.0 == "cognitive").map_or(now, |m| m.1);
             let by = if (now - was).abs() > (b - a).abs() { now - was } else { b - a };
-            (by.abs() >= least).then(|| (by, n.path(), vec![json!(if by > 0.0 { "harder" } else { "easier" }), json!(s.name), json!(format!("{}:{}", n.path(), n.line)), to_from(a, b), to_from(was, now)]))
+            if by.abs() < least { return None; }
+            let i = g.idx(n.id)?;
+            let r = folded.region(i);
+            let change = if by > 0.0 { "harder" } else if !r.helpers.is_empty() && was - r.cognitive < (was - now) * MOVED { "moved" } else { "easier" };
+            let helpers = match (r.helpers.len(), r.other_files(&g, i)) { (0, _) => String::new(), (k, 0) => k.to_string(), (k, 1) => format!("{k}, in 1 other file"), (k, f) => format!("{k}, in {f} other files") };
+            Some((by, n.path(), vec![json!(change), json!(s.name), json!(format!("{}:{}", n.path(), n.line)), to_from(a, b), to_from(was, now), to_from(was, r.cognitive), json!(helpers)]))
         }).collect();
         rows.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()).then(a.1.cmp(b.1)));
         let all = rows.len();
-        Ok(titled(cx, &c, table(cx, "Functions that got harder or easier", &["change", "function", "at", "complexity", "cognitive"], rows.into_iter().map(|r| r.2).collect(), all)))
+        Ok(titled(cx, &c, table(cx, "Functions that got harder or easier", &["change", "function", "at", "complexity", "cognitive", "folded", "new single-use helpers"], rows.into_iter().map(|r| r.2).collect(), all)))
     }
 }
 
@@ -84,5 +100,53 @@ impl Analysis for CopiesRemoved {
         rows.sort_by_key(|r| r[..2].iter().map(|v| v.to_string()).collect::<Vec<_>>());
         let all = rows.len();
         Ok(titled(cx, &c, table(cx, "Copies that are gone", &["removed", "from", "same as", "in"], rows, all)))
+    }
+}
+
+/// What the change left behind: nothing uses it any more, though it was used
+/// before; or it came with the change, and nothing uses it yet.
+pub struct LostUses;
+impl Analysis for LostUses {
+    fn manifest(&self) -> Manifest {
+        let mut m = Manifest::new("lost-uses", "What did this change leave behind that nothing uses any more, or add that nothing uses?").group("change").words("leftover,dead code,unused after,last caller removed,replaced but kept,orphaned").of_change().param("unsure", "also list what a use may mean that could not be linked", false).param("limit", "rows", 50u64).part_of("review");
+        m.details = "Compares who uses each symbol before and after, so it also finds what an export hides from `unused`, in files that the change does not touch, too. What lost its last use is a warning, unless other projects may use it; so is what only tests use now. What only such leftovers use can go with them, and is a note; so is what is new and unused, or used by tests alone. Members of types are left out, as they may satisfy an interface.".into();
+        m
+    }
+    fn run(&self, cx: &AnalysisContext) -> Result<Report> {
+        let (c, unsure, mut maybe) = (cx.change()?, cx.params.bool("unsure"), 0);
+        let (was, is) = past::both(cx, unused::known)?;
+        // Where each was, if it moved or has another name.
+        let old: BTreeMap<(&str, &str), Place> = c.all.symbols.iter().filter(|s| s.old_path.is_some() || s.old_name.is_some()).map(|s| ((s.path.as_str(), s.name.as_str()), (s.old_path.clone().unwrap_or_else(|| s.path.clone()), s.old_name.clone().unwrap_or_else(|| s.name.clone())))).collect();
+        let files: BTreeMap<&str, &str> = c.all.files.iter().filter_map(|f| Some((f.path.as_str(), f.old_path.as_deref()?))).collect();
+        // Of several under one name, that one is used is enough.
+        let mut before: BTreeMap<(&str, &str), Users> = BTreeMap::new();
+        for k in &was { let u = before.entry((&k.path, &k.name)).or_insert(k.users); *u = k.users.max(*u); }
+        let mut now: BTreeMap<(&str, &str), (Users, &Known)> = BTreeMap::new();
+        for k in &is { let u = now.entry((&k.path, &k.name)).or_insert((k.users, k)); u.0 = k.users.max(u.0); }
+        let (mut items, mut gone) = (vec![], vec![]);
+        for ((path, name), (users, k)) in now {
+            if users == Users::Code { continue; }
+            let from = old.get(&(path, name)).cloned().unwrap_or_else(|| (files.get(path).unwrap_or(&path).to_string(), name.to_string()));
+            let then = before.get(&(from.0.as_str(), from.1.as_str())).copied();
+            let (rule, what) = match (then, users) {
+                (Some(Users::Code), Users::Tests) => ("only-tests-use", "is used by tests alone now"),
+                (Some(Users::Code | Users::Tests), Users::Nobody) => ("lost-last-use", "lost its last use"),
+                (None, Users::Nobody) if k.offered != Some(true) => ("added-unused", "is new, and nothing uses it"),
+                (None, Users::Tests) if k.offered != Some(true) => ("added-for-tests", "is new, and only tests use it"),
+                _ => continue,
+            };
+            if k.doubted && !unsure { maybe += 1; continue; }
+            let severity = if then.is_some() && k.offered == Some(false) { Severity::Warning } else { Severity::Note };
+            if then.is_some() { gone.extend(is.iter().position(|o| std::ptr::eq(o, k))); }
+            let others = if k.offered == Some(false) { "" } else { ", unless other projects use it" };
+            items.push(Finding { guessed: k.doubted, ..Finding::new(rule, severity, k.at.clone(), format!("{} {name} {what}{others}", k.kind), format!("{:016x}", stable_hash_parts(&[rule, path, name]))) });
+        }
+        for (f, root) in unused::followers(&is, &gone) {
+            let k = &is[f];
+            items.push(Finding::new("only-leftovers-use", Severity::Note, k.at.clone(), format!("{} {} is used by leftovers alone, from {} on", k.kind, k.name, is[root].name), format!("{:016x}", stable_hash_parts(&["only-leftovers-use", &k.path, &k.name]))));
+        }
+        items.sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| b.rule.cmp(&a.rule)).then_with(|| (&a.at.path, a.at.line).cmp(&(&b.at.path, b.at.line))));
+        let r = Report::findings("Left without a use", items, cx.params.usize("limit"));
+        Ok(titled(cx, &c, if maybe > 0 { r.note(format!("{maybe} more are left out: something of their name is used, and could not be linked; `unsure=true` lists them.")) } else { r }))
     }
 }

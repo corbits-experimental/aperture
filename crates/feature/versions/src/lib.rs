@@ -25,6 +25,49 @@ pub const LIMITS: &[&Limit] = &[&MOVES];
 /// What [`aperture_engine::Modules::changes`] asks for.
 pub fn changes(e: &Engine, from: &str, to: Option<&str>) -> Result<Changes> { History(e).changes(from, to) }
 
+/// Where an import leads, as far as its text says: a path without extension.
+fn place(specifier: &str, path: &str) -> String {
+    let mut up: Vec<&str> = path.split('/').collect();
+    up.pop();
+    let dots = specifier.len() - specifier.trim_start_matches('.').len();
+    if dots == 0 { return specifier.replace("::", "/"); }
+    if !specifier.contains('/') && specifier != "." && specifier != ".." {
+        // Python: one dot is this package, each other one a level up.
+        up.truncate(up.len().saturating_sub(dots - 1));
+        up.extend(specifier[dots..].split('.').filter(|x| !x.is_empty()));
+    } else { for x in specifier.split('/') { match x { "" | "." => {} ".." => { up.pop(); } x => up.push(x) } } }
+    up.join("/")
+}
+/// Could both be the same place, one of them written in full?
+fn leads(a: &str, b: &str) -> bool {
+    let parts = |x: &str| -> Vec<String> {
+        // `p.util`, `p/util.py` and `p/util/index.ts`.
+        let x = if x.contains('/') { let (d, f) = x.rsplit_once('/').unwrap_or(("", x)); format!("{d}/{}", f.split('.').next().unwrap_or(f)) } else { match x.rsplit_once('.') { Some((a, "py" | "js" | "ts" | "tsx" | "jsx" | "mjs" | "rs" | "go")) => a.into(), _ => x.replace('.', "/") } };
+        let mut v: Vec<String> = x.split('/').filter(|x| !x.is_empty()).map(Into::into).collect();
+        if v.len() > 1 && matches!(v.last().map(String::as_str), Some("index" | "__init__" | "mod")) { v.pop(); }
+        v
+    };
+    let (a, b) = (parts(a), parts(b));
+    a.ends_with(&b) || b.ends_with(&a)
+}
+/// Names in the code of `d` that both files import, but from different places,
+/// and those that each file defines for itself, but not alike.
+fn rebound((a, was, d): (&FileFacts, &str, &DefFact), (b, now): (&FileFacts, &str), came: &dyn Fn(&str, &str, &str) -> bool) -> Vec<String> {
+    let inside = |s: &Span| s.start >= d.span.start && s.end <= d.span.end;
+    // Relative to where it is written, in words whose meaning depends on more than the path.
+    let import = |f: &FileFacts, path: &str, x: &str| f.imports.iter().filter(|m| m.in_def.is_none() && !["self", "super", "crate"].iter().any(|s| m.specifier.split("::").next() == Some(s)))
+        .find_map(|m| m.names.iter().find(|n| n.alias == x).map(|n| (place(&m.specifier, path), n.name.clone(), m.specifier.clone())));
+    let own = |f: &FileFacts, x: &str| f.defs.iter().find(|y| y.parent.is_none() && y.name == x && y.kind != SymbolKind::Impl).map(|y| y.ast_hash);
+    let names: std::collections::BTreeSet<&str> = a.refs.iter().filter(|r| inside(&r.span)).map(|r| if r.qualifier == NONE { a.name(r.name) } else { a.name(r.qualifier).split(|c: char| !c.is_alphanumeric() && c != '_' && c != '$').next().unwrap_or("") }).filter(|x| !x.is_empty() && *x != d.name).collect();
+    names.into_iter().filter_map(|x| {
+        if let (Some(p), Some(q)) = (import(a, was, x), import(b, now, x)) {
+            return ((!leads(&p.0, &q.0) || p.1 != q.1) && !came(&p.1, &p.0, &q.0)).then(|| if p.1 != q.1 { format!("{x}: {} of {}, now {} of {}", p.1, p.2, q.1, q.2) } else { format!("{x}: {}, now {}", p.2, q.2) });
+        }
+        (own(a, x)? != own(b, x)?).then(|| format!("{x}: that of {was}, now that of {now}"))
+    }).collect()
+}
+/// Moved with its file and otherwise the same: told from the others until the end.
+const ALONG: &str = "moved along";
 /// A project through time.
 pub struct History<'a>(pub &'a Engine);
 impl History<'_> {
@@ -53,7 +96,9 @@ impl History<'_> {
                 let new = ch.new_blob.and_then(|b| facts.get(&b));
                 let old = ch.old_blob.and_then(|b| facts.get(&b));
                 let Some((nf, ni)) = new.and_then(|f| Some((f, find(f, &q)?))) else {
-                    if ch.new_blob.is_some() && !out.is_empty() { break 'file; }
+                    // A branch beside the one it was written on. Before it was
+                    // written there is nothing to find: that commit ends this.
+                    if ch.new_blob.is_some() && !out.is_empty() { continue; }
                     if let Some(p) = &ch.old_path { path = p.clone(); }
                     continue;
                 };
@@ -80,10 +125,11 @@ impl History<'_> {
                             let all = v.diff(&format!("{}^", c.commit.id), Some(&c.commit.id)).unwrap_or_default();
                             let others: Vec<(String, BlobId)> = all.iter().filter(|x| x.path != path).filter_map(|x| Some((x.old_path.clone().unwrap_or_else(|| x.path.clone()), x.old_blob?))).collect();
                             let fs = self.0.facts_for(&others)?;
-                            let after: FxHashMap<String, Option<BlobId>> = all.iter().map(|x| (x.old_path.clone().unwrap_or_else(|| x.path.clone()), x.new_blob)).collect();
                             let src = others.iter().zip(&fs).find_map(|(w, f)| { let f = f.as_ref()?; Some((w.0.clone(), f.qualified_name(twin(f, d)?))) });
-                            if let Some((p, oq)) = src {
-                                let _ = after;
+                            // Or edited on the way, as `diff` tells it?
+                            let src = match src { None => self.pairs(&all)?.into_iter().map(|x| x.0).find(|x| x.change != "added" && x.change != "removed" && x.path == path && x.name == q && x.kind == kind).map(|x| (x.old_path.unwrap_or_else(|| path.clone()), x.old_name.unwrap_or_else(|| q.clone()))), src => src };
+                            if let Some((p, oq)) = src.filter(|(p, oq)| (p, oq) != (&path, &q)) {
+                                if p == path { out.push(rev("renamed")); q = oq; if out.len() >= limit { break 'file; } continue; }
                                 out.push(rev("moved"));
                                 (path, q) = (p, oq);
                                 if out.len() >= limit { break 'file; }
@@ -147,10 +193,9 @@ impl History<'_> {
         files.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(files)
     }
-    pub fn changes(&self, from: &str, to: Option<&str>) -> Result<Changes> {
-        // Told from the others until the end.
-        const ALONG: &str = "moved along";
-        let files = self.changed_files(from, to)?;
+    /// What became of the symbols in files that changed, each with its place
+    /// among those of its name in the file.
+    fn pairs(&self, files: &[FileChange]) -> Result<Vec<(SymbolChange, usize)>> {
         let olds: Vec<Option<(String, BlobId)>> = files.iter().map(|c| Some((c.old_path.clone().unwrap_or_else(|| c.path.clone()), c.old_blob?))).collect();
         let news: Vec<Option<(String, BlobId)>> = files.iter().map(|c| Some((c.path.clone(), c.new_blob?))).collect();
         let load = |x: &[Option<(String, BlobId)>]| -> Result<Vec<Option<Ff>>> {
@@ -160,11 +205,12 @@ impl History<'_> {
         };
         let (of, nf) = (load(&olds)?, load(&news)?);
         // `nth`: which of those of its name in the file.
-        #[derive(Clone)] struct D { path: String, q: String, d: DefFact, nth: usize }
+        #[derive(Clone)] struct D { path: String, q: String, d: DefFact, nth: usize, file: usize }
         let (mut gone, mut fresh, mut out): (Vec<D>, Vec<D>, Vec<(SymbolChange, usize)>) = Default::default();
-        let mk = |change: &str, a: Option<&D>, b: Option<&D>| { let x = b.or(a).unwrap(); (SymbolChange { change: change.into(), kind: x.d.kind.as_str().into(), name: x.q.clone(), path: x.path.clone(), old_path: a.zip(b).filter(|(a, b)| a.path != b.path).map(|(a, _)| a.path.clone()), old_name: a.zip(b).filter(|(a, b)| a.q != b.q).map(|(a, _)| a.q.clone()), before: a.map(|a| a.d.signature.clone()).unwrap_or_default(), after: b.map(|b| b.d.signature.clone()).unwrap_or_default(), exported: x.d.exported, was_exported: a.is_some_and(|a| a.d.exported), references: 0, id: None, line: None, complexity: (a.map_or(0, |a| metric(&a.d, "complexity") as u32), b.map_or(0, |b| metric(&b.d, "complexity") as u32)), measured: a.map(|a| a.d.metrics.clone()).unwrap_or_default() }, x.nth) };
+        let mk = |change: &str, a: Option<&D>, b: Option<&D>| { let x = b.or(a).unwrap(); (SymbolChange { change: change.into(), kind: x.d.kind.as_str().into(), name: x.q.clone(), path: x.path.clone(), old_path: a.zip(b).filter(|(a, b)| a.path != b.path).map(|(a, _)| a.path.clone()), old_name: a.zip(b).filter(|(a, b)| a.q != b.q).map(|(a, _)| a.q.clone()), before: a.map(|a| a.d.signature.clone()).unwrap_or_default(), after: b.map(|b| b.d.signature.clone()).unwrap_or_default(), exported: x.d.exported, was_exported: a.is_some_and(|a| a.d.exported), references: 0, id: None, line: None, rebound: vec![], complexity: (a.map_or(0, |a| metric(&a.d, "complexity") as u32), b.map_or(0, |b| metric(&b.d, "complexity") as u32)), measured: a.map(|a| a.d.metrics.clone()).unwrap_or_default() }, x.nth) };
         for i in 0..files.len() {
-            let list = |f: &Option<Ff>, p: &Option<(String, BlobId)>| -> Vec<D> { let mut seen: FxHashMap<String, usize> = FxHashMap::default(); match (f, p) { (Some(f), Some(p)) => f.defs.iter().enumerate().filter(|(_, d)| d.kind != SymbolKind::Impl).map(|(i, d)| { let mut d = d.clone(); let line = |at: u32| f.line_starts.partition_point(|s| *s <= at); d.metrics.push(("lines".into(), (line(d.span.end.saturating_sub(1).max(d.span.start)) - line(d.span.start) + 1) as f64)); let q = f.qualified_name(i); let n = seen.entry(q.clone()).or_insert(0); *n += 1; D { path: p.0.clone(), nth: *n - 1, q, d } }).collect(), _ => vec![] } };
+            let at = i;
+            let list = |f: &Option<Ff>, p: &Option<(String, BlobId)>| -> Vec<D> { let mut seen: FxHashMap<String, usize> = FxHashMap::default(); match (f, p) { (Some(f), Some(p)) => f.defs.iter().enumerate().filter(|(_, d)| d.kind != SymbolKind::Impl).map(|(i, d)| { let mut d = d.clone(); let line = |at: u32| f.line_starts.partition_point(|s| *s <= at); d.metrics.push(("lines".into(), (line(d.span.end.saturating_sub(1).max(d.span.start)) - line(d.span.start) + 1) as f64)); let q = f.qualified_name(i); let n = seen.entry(q.clone()).or_insert(0); *n += 1; D { path: p.0.clone(), nth: *n - 1, q, d, file: at } }).collect(), _ => vec![] } };
             let (a, b) = (list(&of[i], &olds[i]), list(&nf[i], &news[i]));
             // Several of one name pair by what is the same: all of it, then the
             // parameters, as those of overloads, and then by their order.
@@ -197,6 +243,8 @@ impl History<'_> {
             if a.fingerprint.is_empty() || a.fingerprint.len() != b.fingerprint.len() { return a.signature == b.signature; }
             a.fingerprint.iter().zip(&b.fingerprint).filter(|(x, y)| x == y).count() * 10 >= a.fingerprint.len() * 3
         };
+        // How much of the text is left, of 100, where that can be told.
+        let left = |a: &DefFact, b: &DefFact| if a.fingerprint.is_empty() || a.fingerprint.len() != b.fingerprint.len() || a.nodes.min(b.nodes) < 20 { 0 } else { a.fingerprint.iter().zip(&b.fingerprint).filter(|(x, y)| x == y).count() * 100 / a.fingerprint.len() };
         let mut used = FxHashSet::default();
         let mut hits: Vec<Option<(usize, bool)>> = vec![None; gone.len()];
         for exact in [true, false] {
@@ -212,13 +260,34 @@ impl History<'_> {
                 if let Some((i, _)) = hits[n] { used.insert(i); }
             }
         }
+        // Another name and a small edit: only where nothing else comes near.
+        let (olds, news): (Vec<usize>, Vec<usize>) = ((0..gone.len()).filter(|n| hits[*n].is_none() && gone[*n].d.kind.is_callable()).collect(), (0..fresh.len()).filter(|i| !used.contains(i) && fresh[*i].d.kind.is_callable()).collect());
+        if olds.len() * news.len() <= 1_000_000 {
+            let near = |n: usize| { let mut v: Vec<(usize, usize)> = news.iter().map(|i| (left(&gone[n].d, &fresh[*i].d), *i)).filter(|x| x.0 >= 50).collect(); v.sort_unstable_by(|a, b| b.cmp(a)); v };
+            for &n in &olds {
+                let v = near(n);
+                let Some(&(l, i)) = v.first().filter(|x| x.0 >= 75 && v.get(1).is_none_or(|y| y.0 + 15 <= x.0)) else { continue };
+                if olds.iter().any(|m| *m != n && left(&gone[*m].d, &fresh[i].d) + 15 > l) || !used.insert(i) { continue; }
+                hits[n] = Some((i, false));
+            }
+        }
         for (g, hit) in gone.iter().zip(&hits) {
             let Some((i, same)) = hit else { out.push(mk("removed", Some(g), None)); continue };
             let f = &fresh[*i];
             // With an old path, `modified` and `signature` mean both.
             out.push(mk(if g.d.signature != f.d.signature && !same { "signature" } else if !same { "modified" } else if f.path != g.path { "moved" } else { "renamed" }, Some(g), Some(f)));
+            if f.path != g.path && let (Some(a), Some(b)) = (&of[g.file], &nf[f.file]) {
+                // What it uses may have moved in the same change.
+                let came = |name: &str, from: &str, to: &str| gone.iter().zip(&hits).any(|(g, h)| g.q == name && h.is_some_and(|(i, _)| leads(from, &g.path) && leads(to, &fresh[i].path)));
+                out.last_mut().expect("just added").0.rebound = rebound((a, &g.path, &g.d), (b, &f.path), &came);
+            }
         }
         for (_, f) in fresh.iter().enumerate().filter(|(i, _)| !used.contains(i)) { out.push(mk("added", None, Some(f))); }
+        Ok(out)
+    }
+    pub fn changes(&self, from: &str, to: Option<&str>) -> Result<Changes> {
+        let files = self.changed_files(from, to)?;
+        let mut out = self.pairs(&files)?;
         // Only the changed files matter, so the whole graph is not needed.
         let mut uses: FxHashMap<NodeId, usize> = FxHashMap::default();
         let paths: std::collections::BTreeSet<String> = out.iter().map(|c| c.0.path.clone()).collect();

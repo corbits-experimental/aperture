@@ -518,7 +518,7 @@ impl Reader {
     }
     /// What is stated counts; else the first word on something, unless a
     /// later one disagrees.
-    fn keep(&mut self, of: Option<u32>, name: String, holds: Option<String>, stated: bool) {
+    pub(crate) fn keep(&mut self, of: Option<u32>, name: String, holds: Option<String>, stated: bool) {
         let of = of.unwrap_or(NONE);
         let holds = holds.filter(|h| h.len() <= self.long);
         match self.at.get(&(of, name.clone())) {

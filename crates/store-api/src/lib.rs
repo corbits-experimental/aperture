@@ -179,6 +179,8 @@ pub struct LineCount { pub path: String, pub added: u32, pub deleted: u32 }
 /// Version history. `None` as the newer side is the working tree.
 pub trait Vcs: Send + Sync {
     fn head(&self) -> Result<Option<String>>;
+    /// Were older commits left out when the repository was copied here?
+    fn cut_off(&self) -> bool { false }
     /// Number of commits before `rev` in its first-parent history.
     fn position(&self, rev: &str) -> Result<i64>;
     /// First-parent history, newest first, with renames detected. A merge

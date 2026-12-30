@@ -3,7 +3,7 @@ use aperture_lib::{Aperture, fronts};
 use aperture_lib::engine::*;
 use aperture_lib::annotations::{AnnotationFilter, new_annotation_id};
 use aperture_lib::model::*;
-use aperture_lib::store_api::Direction;
+use aperture_lib::store_api::{Direction, NodeQuery};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -121,7 +121,7 @@ impl Service {
         let lists = matches!(r.op.as_str(), "catalogue" | "analyses" | "extensions");
         let new = self.aperture.asks_first() && !self.aperture.indexed();
         if new && !lists && !matches!(r.op.as_str(), "refresh" | "rebuild" | "limits" | "render") { return Err(Error::invalid(NO_INDEX)); }
-        if !matches!(r.op.as_str(), "rebuild" | "limits" | "render") && !(new && lists) { self.refresh(watch)?; }
+        if !matches!(r.op.as_str(), "rebuild" | "limits" | "render") && !lists { self.refresh(watch)?; }
         let out = if r.op == "precise" {
             // Takes the gate itself, and only to store the result.
             a.done()?;
@@ -291,6 +291,10 @@ impl Service {
         let mut r = Report::new(if d == Direction::In { "Callers" } else { "Callees" }, Shape::Tree { root: tree });
         if let Shape::Tree { root } = &r.shape && !root.children.is_empty() && !cut { r.notes.push(format!("{}: {}.", if d == Direction::In { "Direct callers" } else { "Called directly" }, root.children.len())); }
         if cut { r = r.note("Cut at the limit; raise `limit` for more."); }
+        if d == Direction::In && let Shape::Tree { root } = &r.shape && let Some(id) = root.at.as_ref().and_then(|l| l.id) && let Some(n) = e.nodes(&NodeQuery { ids: Some(vec![id]), ..Default::default() })?.pop()
+            && SymbolKind::parse(&n.sub).is_some_and(|k| k.is_member()) && !e.nodes(&NodeQuery { kind: Some(NodeKind::File), paths: Some(vec![n.path.clone()]), ..Default::default() })?.iter().any(|f| f.seen_by(ViewId::Scip)) {
+            r = r.note(format!("Only calls whose receiver is known are here. With those that may mean it: ask 'find functions f where f calls \"{}#{}\"'", n.path, n.qname));
+        }
         // Who sees no more takes this for all.
         if open > 0 { r = r.note(format!("{open} of these {}, not shown: `depth` (`-d`), now {n}, is how many steps away they may be.{}", match (d == Direction::In, open) { (true, 1) => "has callers itself", (true, _) => "have callers themselves", (_, 1) => "calls others", _ => "call others" }, if d == Direction::In { format!(" All of them as a list, however many steps away: ask 'find functions f where f calls+ \"{t}\"'") } else { format!(" All of them as a list, however many steps away: ask 'find functions f where \"{t}\" calls+ f'") })); }
         Ok(Out::One(js(r)?))
@@ -315,6 +319,7 @@ impl Service {
         a.done()?;
         let only: Vec<&str> = only.split(',').map(str::trim).filter(|w| !w.is_empty()).collect();
         if let Some(w) = only.iter().find(|w| !CHANGES.contains(w)) { return Err(Error::invalid(format!("`only` is one or more of {}, with a comma between them, and not `{w}`", CHANGES.join(", ")))); }
+        if let Some(k) = kind.as_ref().filter(|k| *k != "file" && SymbolKind::parse(k).is_none()) { return Err(Error::invalid(format!("`kind` is `file` or one kind of symbol, such as function, method or struct, and not `{k}`"))); }
         let within = aperture_lib::module_api::within(&path)?;
         // As Git has it: what moved out of a directory is gone from
         // there, and what moved in is new there.
@@ -359,6 +364,9 @@ pub fn to_report(title: &str, d: &Value) -> Report {
     fn flat(v: &Value, pre: &str, out: &mut Vec<(String, Value)>) {
         if let Value::Object(o) = v {
             for (k, x) in o {
+                // A commit is asked about by its name; other ids are for programs.
+                if let Some(c) = x.as_str().filter(|c| k == "id" && o.contains_key("summary") && c.len() >= 40) { out.push((format!("{pre}commit"), c[..10].into())); }
+                if let Some(t) = x.as_i64().filter(|_| matches!(k.as_str(), "time" | "last_change")) { out.push((format!("{pre}{k}"), aperture_lib::date(t).into())); continue; }
                 if matches!(k.as_str(), "id" | "children" | "ast_hash" | "target_hash") { continue; }
                 if x.is_object() { flat(x, &format!("{pre}{k}."), out); } else if let Value::Array(a) = x { if a.iter().all(|x| !x.is_object() && !x.is_array()) { out.push((format!("{pre}{k}"), a.iter().map(|x| x.as_str().map_or_else(|| x.to_string(), String::from)).collect::<Vec<_>>().join(", ").into())); } } else { out.push((format!("{pre}{k}"), x.clone())); }
             }
@@ -369,7 +377,7 @@ pub fn to_report(title: &str, d: &Value) -> Report {
     let (mut cols, mut all): (Vec<String>, Vec<Vec<(String, Value)>>) = Default::default();
     for r in rows { let mut o = vec![]; flat(r, "", &mut o); for (k, _) in &o { if !cols.contains(k) { cols.push(k.clone()); } } all.push(o); }
     // What something is and where stands before all that is known of it.
-    const FIRST: [&str; 7] = ["change", "kind", "name", "old_name", "path", "old_path", "line"];
+    const FIRST: [&str; 8] = ["commit", "change", "kind", "name", "old_name", "path", "old_path", "line"];
     cols.sort_by_key(|c| FIRST.iter().position(|f| f == c).unwrap_or(FIRST.len()));
     let rows = all.into_iter().map(|o| cols.iter().map(|c| o.iter().find(|x| x.0 == *c).map_or(Value::Null, |x| x.1.clone())).collect()).collect();
     Report::new(title, Shape::Table { columns: cols, rows })

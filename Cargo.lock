@@ -158,6 +158,7 @@ dependencies = [
 name = "aperture-analysis-complexity"
 version = "0.2.0"
 dependencies = [
+ "aperture-core",
  "aperture-model",
  "aperture-module-api",
  "aperture-store-api",
@@ -294,6 +295,7 @@ dependencies = [
  "aperture-module-api",
  "aperture-store-api",
  "rayon",
+ "rustc-hash",
  "serde_json",
 ]
 
@@ -434,6 +436,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "aperture-lang-css"
+version = "0.2.0"
+dependencies = [
+ "aperture-model",
+ "aperture-module-api",
+ "aperture-syntax-kit",
+ "tree-sitter",
+ "tree-sitter-css",
+]
+
+[[package]]
 name = "aperture-lang-go"
 version = "0.2.0"
 dependencies = [
@@ -517,6 +530,7 @@ dependencies = [
  "aperture-core",
  "aperture-engine",
  "aperture-flow",
+ "aperture-lang-css",
  "aperture-lang-go",
  "aperture-lang-python",
  "aperture-lang-rust",
@@ -3798,6 +3812,16 @@ dependencies = [
  "cc",
  "regex",
  "streaming-iterator",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-css"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5cbc5e18f29a2c6d6435891f42569525cf95435a3e01c2f1947abcde178686f"
+dependencies = [
+ "cc",
  "tree-sitter-language",
 ]
 

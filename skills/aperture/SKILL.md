@@ -42,8 +42,9 @@ REV is the branch, tag or commit you were asked to compare with: for "since `v2`
 | Which tests to run | `aperture review REV --only affected-tests` |
 | Changed code without tests | `aperture review REV --only untested-changes` |
 | What else it affects | `aperture review REV --only change-reach` |
-| Functions that got harder or easier to read | `aperture review REV --only complexity-changed` |
-| Copies it added; copies it removed | `aperture review REV --only new-copies`; `… --only copies-removed` |
+| Functions that got harder or easier to read; `moved` means their complexity only went into new helpers | `aperture review REV --only complexity-changed` |
+| Copies it added, whole functions or parts; copies it removed | `aperture review REV --only new-copies`; `… --only copies-removed` |
+| Code that lost its last use, and what only that code uses; code that only tests use now; new code that nothing uses | `aperture review REV --only lost-uses` |
 | Imports that came or went | `aperture review REV --only imports-changed` |
 | Files that pull in much more code now | `aperture review REV --only reach-grew` |
 | Error handling or `await` that got lost | `aperture review REV --only lost-behaviour` |
@@ -68,8 +69,8 @@ Run `aperture analyze NAME`:
 | Structural weak spots | `smells` |
 | Files in the wrong directory | `communities` |
 | Files that alone connect two parts | `bridges` |
-| Functions that are hard to follow | `complexity` |
-| Copied code | `clones` |
+| Functions that are hard to follow | `complexity`; `complexity metric=folded` counts single-use helpers as part of their caller |
+| Copied functions; copied parts of functions | `clones`; `copied-passages` |
 | Dead code | `unused` |
 | Risky code without tests | `untested` |
 | Parameters that are always the same | `constant-parameters` |

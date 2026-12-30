@@ -296,3 +296,144 @@ fn words_of_one_language_are_names_in_another() {
     assert_eq!(refs(&a, "Door.Open"), ["a.go:9 CALLS"]);
     assert_eq!(refs(&a, "Gate.Open"), ["a.go:11 CALLS"]);
 }
+
+/// From Flask, where `src/flask/sansio` stands in `src/flask`.
+#[test]
+fn a_directory_and_one_inside_it_are_tied() {
+    let d = tempfile::tempdir().unwrap();
+    write(d.path(), &[("p/__init__.py", ""), ("p/a.py", "from p.sans.b import b\ndef a(): b()\n"), ("p/c.py", "def c(): pass\n"), ("p/sans/__init__.py", ""), ("p/sans/b.py", "from p.c import c\ndef b(): c()\n")]);
+    let a = open(d.path());
+    let of = |x: &str, y: &str| {
+        let r = a.analyze("connection", &serde_json::from_value(serde_json::json!({ "path": x, "on": y })).unwrap()).unwrap();
+        let rule = r.notes.iter().find_map(|n| n.split("query = '").nth(1)?.split('\'').next().map(String::from)).unwrap();
+        let Shape::Table { rows, .. } = a.analyze("ask", &serde_json::from_value(serde_json::json!({ "query": rule })).unwrap()).unwrap().shape else { panic!() };
+        (r.title, rows.len())
+    };
+    assert_eq!(of("p/sans", "p"), ("p/sans uses 1 file of p through 1 name, 1 time".to_string(), 1));
+    assert_eq!(of("p", "p/sans"), ("p uses 1 file of p/sans through 1 name, 1 time".to_string(), 1));
+}
+
+#[test]
+fn a_move_is_seen_before_it_is_made() {
+    // Files of one Go package see each other without an import, until one leaves.
+    let (_d, a) = project(&[("go.mod", "module m\n\ngo 1.22\n"), ("a/one.go", "package a\n\nfunc One() int { return Two() }\n"), ("a/two.go", "package a\n\nfunc Two() int { return 2 }\n\nfunc Back() int { return One() }\n"), ("b/b.go", "package b\n")]);
+    let circles = |a: &aperture_lib::Aperture, params: serde_json::Value| format!("{:?}", a.analyze("cycles", &serde_json::from_value(params).unwrap()).unwrap().shape).matches("depend on each other").count();
+    assert_eq!((circles(&a, serde_json::json!({"depth": 1})), circles(&a, serde_json::json!({"depth": 1, "move": "a/two.go -> b"}))), (0, 1));
+    // Two directories that do not exist yet; one deeper than the depth.
+    let (_d, a) = project(&[("p/x.py", "from p import y\n\ndef x():\n    return y.y()\n"), ("p/y.py", "from p import x\n\ndef y():\n    return x.x()\n"), ("p/__init__.py", "")]);
+    assert_eq!((circles(&a, serde_json::json!({"depth": 1})), circles(&a, serde_json::json!({"depth": 1, "move": "p/x.py -> new, p/y.py -> other"})), circles(&a, serde_json::json!({"depth": 1, "move": "p/x.py -> p/deep/er"}))), (0, 1, 0));
+}
+
+/// From CPython's `turtle.py`: what an attribute is stays open once something
+/// unknown was assigned to it, which must not hide its calls.
+#[test]
+fn calls_on_an_unknown_receiver_are_possible() {
+    let (_d, a) = project(&[("a.py", "class Stack:\n    def push(self, item): pass\nclass Raw:\n    def __init__(self, n):\n        self.buf = Stack()\n    def other(self):\n        self.buf = make(n)\n    def run(self):\n        self.buf.push(1)\n        Stack().push(2)\n")]);
+    let Shape::Table { rows, columns } = a.analyze("ask", serde_json::json!({ "query": "find calls c where c calls \"a.py#Stack.push\" show c.line" }).as_object().unwrap()).unwrap().shape else { panic!() };
+    assert_eq!(rows.len(), 2, "{columns:?} {rows:?}");
+}
+
+/// From `compare.Eq` and `compare.Eqer` of hugo.
+#[test]
+fn a_function_is_not_the_method_of_its_name() {
+    let (_d, a) = project(&[("go.mod", "module m\n"), ("b/two.go", "package b\n\nfunc One() {}\n\ntype Eqer struct{}\n\nfunc (Eqer) Eq() { One() }\n\nfunc Eq() {}\n\nfunc (Eqer) Less() { One() }\n")]);
+    let ask = |q: &str| { let Shape::Table { rows, .. } = a.analyze("ask", serde_json::json!({ "query": q }).as_object().unwrap()).unwrap().shape else { return 0 }; rows.len() };
+    assert_eq!(ask("find functions f where \"b/two.go#Eq\" calls f"), 0);
+    assert_eq!(ask("find functions f where \"b/two.go#Eqer.Eq\" calls f"), 1);
+    assert_eq!(ask("find functions f where \"b/two.go#Less\" calls f"), 1);
+}
+/// Go imports a package, not the files of it whose names are used.
+#[test]
+fn a_package_is_imported_whole() {
+    let (_d, a) = project(&[("go.mod", "module m\n"), ("a/a.go", "package a\n\nimport \"m/b\"\n\nfunc A() { b.One() }\n"), ("b/one.go", "package b\n\nfunc One() {}\n"), ("b/two.go", "package b\n\nimport \"m/c\"\n\nfunc Two() { c.C() }\n"), ("b/two_test.go", "package b\n\nimport \"m/d\"\n\nfunc TestTwo() { d.D() }\n"), ("c/c.go", "package c\n\nfunc C() {}\n"), ("d/d.go", "package d\n\nfunc D() {}\n")]);
+    let ask = |d: &str| { let Shape::Table { rows, .. } = a.analyze("ask", serde_json::json!({ "query": format!("find files f where f.directory = \"a\" and f imports+ (files g where g.directory = \"{d}\")") }).as_object().unwrap()).unwrap().shape else { return 0 }; rows.len() };
+    assert_eq!((ask("c"), ask("d")), (1, 0));
+}
+/// `crate::high::f()` needs no import, and is one all the same.
+#[test]
+fn a_layer_is_used_by_its_full_path_too() {
+    let d = tempfile::tempdir().unwrap();
+    write(d.path(), &[("aperture.toml", "[[layer]]\nname = \"high\"\npaths = [\"src/high.rs\"]\nmay_use = [\"low\"]\n[[layer]]\nname = \"low\"\npaths = [\"src/low.rs\"]\n"), ("Cargo.toml", "[package]\nname = \"r\"\nversion = \"0.1.0\"\n"), ("src/lib.rs", "pub mod low;\npub mod high;\n"), ("src/high.rs", "pub fn f() -> u8 { crate::low::a() }\n"), ("src/low.rs", "pub fn a() -> u8 { 1 }\n\npub fn b() -> u8 { crate::high::f() }\n")]);
+    let a = open(d.path());
+    let Shape::Findings { items } = a.analyze("layering", &Default::default()).unwrap().shape else { panic!() };
+    assert_eq!(items.iter().map(|i| format!("{}:{}", i.at.path, i.at.line)).collect::<Vec<_>>(), ["src/low.rs:3"], "{items:?}");
+}
+
+/// Pytest passes fixtures by the names of parameters. From flask's `client`.
+#[test]
+fn a_fixture_is_used_by_the_tests_that_ask_for_it() {
+    let (_d, a) = project(&[
+        ("app.py", "def make():\n    return 1\n"),
+        ("tests/conftest.py", "import pytest\nfrom app import make\nfrom kit import far\n\n@pytest.fixture\ndef client():\n    return make()\n\n@pytest.fixture(name=\"db\")\ndef db_fixture(client):\n    return client\n"),
+        ("tests/kit.py", "import pytest\n\n@pytest.fixture\ndef far():\n    return 1\n"),
+        ("tests/test_a.py", "import pytest\n\ndef test_a(client):\n    assert client\n\ndef test_b(db, tmp_path):\n    assert db\n\n@pytest.mark.usefixtures(\"client\")\ndef test_c():\n    pass\n\ndef test_d(far):\n    pass\n\ndef helper(client):\n    return client\n"),
+        ("tests/own/test_e.py", "import pytest\n\n@pytest.fixture\ndef client(client):\n    return client\n\ndef test_e(client):\n    assert client\n"),
+        ("other/test_f.py", "def test_f(client):\n    assert client\n"),
+    ]);
+    let users = |of: &str| -> Vec<String> { let mut v: Vec<String> = a.refs(of, Policy::Best, &[], 50).unwrap().references.iter().map(|r| format!("{}:{}", r.path, r.line)).collect(); v.sort(); v };
+    assert_eq!(users("tests/conftest.py#client"), ["tests/conftest.py:10", "tests/own/test_e.py:4", "tests/test_a.py:3", "tests/test_a.py:9"]);
+    assert_eq!(users("tests/conftest.py#db_fixture"), ["tests/test_a.py:6"]);
+    assert_eq!(users("tests/kit.py#far"), ["tests/conftest.py:3", "tests/test_a.py:13"]);
+    assert_eq!(users("tests/own/test_e.py#client"), ["tests/own/test_e.py:7"]);
+}
+
+/// From opencode's `provider.ts`: its most complex function is an argument.
+#[test]
+fn a_function_given_to_a_call_has_a_complexity() {
+    let (_d, a) = project(&[("a.ts", "import { make } from './i'\nexport const state = make(async () => {\n  let n = 0\n  for (const a of [1, 2]) { if (a > 1) { n++ } }\n  return n\n})\nexport const plain = async () => { if (1 > 2) { return 1 } return 2 }\nexport const size = 1 > 2 ? 3 : 4\n"), ("i.ts", "export const make = (f: () => unknown) => f\n")]);
+    let Shape::Ranking { items, .. } = a.analyze("complexity", &Default::default()).unwrap().shape else { panic!() };
+    let of = |n: &str| items.iter().find(|i| i.label == n).map(|i| i.value);
+    assert_eq!((of("state"), of("plain"), of("size")), (Some(3.0), Some(2.0), None));
+}
+
+#[test]
+fn what_the_go_tools_call_or_never_build_is_not_unused() {
+    let (_d, a) = project(&[
+        ("go.mod", "module x\n"),
+        ("a.go", "package main\n\nimport _ \"unsafe\"\n\n//go:linkname entry other.entry\nfunc entry()\n\nfunc inAssembly(n int) int\n\n//export fromC\nfunc fromC() {}\n\nfunc forgotten() {}\n\nfunc main() {}\n"),
+        ("testdata/b.go", "package b\n\nfunc example() {}\n"),
+    ]);
+    let Shape::Findings { items } = a.analyze("unused", &Default::default()).unwrap().shape else { panic!() };
+    let said: Vec<&str> = items.iter().map(|i| i.message.as_str()).collect();
+    assert_eq!(said, ["function forgotten has no known uses"]);
+}
+
+#[test]
+fn uses_through_an_interface_are_told() {
+    let (_d, a) = project(&[
+        ("go.mod", "module x\n"),
+        ("a.go", "package x\n\ntype Rule interface {\n\tEqual() bool\n}\n\ntype A struct{}\n\nfunc (a A) Equal() bool { return true }\n\nfunc all(v []Rule) {\n\tfor _, r := range v {\n\t\tr.Equal()\n\t}\n}\n"),
+    ]);
+    let r = a.refs("a.go#A.Equal", Policy::Best, &[], 100).unwrap();
+    assert_eq!(r.total, 0);
+    assert_eq!(r.through.iter().map(|t| (t.symbol.qualified_name.as_str(), t.uses)).collect::<Vec<_>>(), [("Rule.Equal", 1)]);
+    assert!(r.caution.unwrap().starts_with("Calls through a supertype may reach it as well: 1 of Rule.Equal."));
+    assert!(a.refs("a.go#Rule.Equal", Policy::Best, &[], 100).unwrap().through.is_empty());
+}
+
+/// A style is used by the component that asks for it, and a rule keeps one
+/// that has a home from being written again.
+#[test]
+fn style_sheets() {
+    let files = [
+        ("aperture.toml", "[[rule]]\nid = \"one-fade\"\nlanguage = \"css\"\npattern = \"mask-image: $X\"\nmessage = \"compose fade.module.css\"\nseverity = \"error\"\nexcept = [\"fade.module.css\"]\n"),
+        ("tokens.css", ":root { --ramp: transparent, black; --old: 1px; }\n.page { margin: 0; }\n"),
+        ("fade.module.css", ".fade { mask-image: linear-gradient(to top, var(--ramp)); }\n"),
+        ("box.module.css", ".box { composes: fade from \"./fade.module.css\"; }\n.box:hover { color: red; }\n.is-open { top: 0; }\n.dead { top: 0; }\n"),
+        ("box.tsx", "import styles from './box.module.css'\nexport function Box(p: { open: boolean }) { return <div className={p.open ? styles['is-open'] : styles.box} /> }\nexport const all = (kind: string) => 'npm i --old ' + kind\n"),
+    ];
+    let (d, a) = project(&files);
+    assert_eq!(names(&a.outline("box.module.css").unwrap()), ["selector box", "selector box", "selector is-open", "selector dead"]);
+    // The two rules are one class.
+    assert_eq!(refs(&a, "box.module.css#box"), ["box.tsx:2 REFERENCES"]);
+    assert_eq!(refs(&a, "box.module.css#is-open"), ["box.tsx:2 REFERENCES"]);
+    assert_eq!(refs(&a, "--ramp"), ["fade.module.css:1 REFERENCES"]);
+    assert_eq!(refs(&a, "fade.module.css#fade"), ["box.module.css:1 REFERENCES import"]);
+    let said = |id: &str| -> Vec<String> { let Shape::Findings { items } = a.analyze(id, &Default::default()).unwrap().shape else { panic!() }; items.iter().map(|i| format!("{}: {}", i.at.path, i.message)).collect() };
+    assert_eq!(said("unused"), ["box.module.css: selector dead has no known uses", "tokens.css: custom_property --old has no known uses"]);
+    assert_eq!(said("rules"), Vec::<String>::new());
+    // Written again beside the first one.
+    std::fs::write(d.path().join("box.module.css"), ".box { mask-image: linear-gradient(to left, var(--ramp)); }\n.is-open { top: 0; }\n").unwrap();
+    a.refresh().unwrap();
+    assert_eq!(said("rules"), ["box.module.css: compose fade.module.css"]);
+}

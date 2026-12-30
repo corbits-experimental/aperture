@@ -45,7 +45,12 @@ fn is_false(b: &bool) -> bool { !*b }
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Refs { pub symbol: SymbolRef, pub total: usize, pub by_confidence: BTreeMap<Confidence, usize>, pub references: Vec<Reference>,
     /// Set when no precise view covers the symbol's language.
+    /// Members of supertypes that this one stands in for. What uses them may reach
+    /// it, but which one it reaches is only decided at run time.
+    #[serde(skip_serializing_if = "Vec::is_empty")] pub through: Vec<Through>,
     #[serde(skip_serializing_if = "Option::is_none")] pub caution: Option<String> }
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Through { pub symbol: SymbolRef, pub uses: usize }
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SearchHit { pub score: f32, #[serde(flatten)] pub node: SymbolRef }
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -147,6 +152,8 @@ impl Engine {
             match v.len() {
                 0 => Err(Error::not_found(format!("symbol {what}"))),
                 1 => Ok(v.remove(0)),
+                // Declared in several places of a file, it is still one thing.
+                _ if self.semantics(&v[0].lang).declarations_merge && v[1..].iter().all(|r| (&r.path, &r.sub, &r.qname) == (&v[0].path, &v[0].sub, &v[0].qname)) => Ok(v.remove(0)),
                 n => Err(Error::invalid(format!("`{what}` is ambiguous ({n} matches). Use one of:\n{}{}", v.iter().take(10).map(|r| format!("  {}  {} {} at {}:{}", r.id, r.sub, r.qname, r.path, r.line)).collect::<Vec<_>>().join("\n"), if n > 10 { "\n  …" } else { "" }))),
             }
         };
@@ -294,7 +301,23 @@ impl Engine {
         }).collect();
         let exact = self.in_paths(vec![n.path.clone()], Some(NodeKind::File))?.first().is_some_and(|f| f.seen_by(ViewId::Scip));
         let caution = (!exact).then(|| format!("No precise index covers {}; these come from name resolution and may miss dynamic or inferred uses.", n.path));
-        Ok(Refs { symbol: (&n).into(), total, by_confidence: by, references, caution })
+        let through = self.through(&n)?;
+        let said = (!through.is_empty()).then(|| format!("Calls through a supertype may reach it as well: {}. `refs` of those lists them.", through.iter().map(|t| format!("{} of {}", t.uses, t.symbol.qualified_name)).collect::<Vec<_>>().join(", ")));
+        let caution = [said, caution].into_iter().flatten().reduce(|a, b| format!("{a} {b}"));
+        Ok(Refs { symbol: (&n).into(), total, by_confidence: by, references, through, caution })
+    }
+    fn through(&self, n: &NodeRow) -> Result<Vec<Through>> {
+        if !SymbolKind::parse(&n.sub).is_some_and(|k| k.is_callable()) || !n.qname.contains(['.', ':']) { return Ok(vec![]); }
+        let g = self.code_graph()?;
+        let Some(i) = g.idx(n.id) else { return Ok(vec![]) };
+        let d = self.kept(&g).index.get("dispatch", || Ok(Dispatch::new(&g, &|l| self.semantics(l))))?;
+        let of = |m: usize| g.inc(m).filter(|(e, _)| e.best() && matches!(e.kind, EdgeKind::Calls | EdgeKind::References)).count();
+        let used: Vec<(NodeId, usize)> = d.above(i).map(|m| (g.at(m).id, of(m))).filter(|x| x.1 > 0).collect();
+        if used.is_empty() { return Ok(vec![]); }
+        let mut out: Vec<Through> = self.nodes(&NodeQuery { ids: Some(used.iter().map(|x| x.0).collect()), ..Default::default() })?.iter()
+            .map(|m| Through { symbol: m.into(), uses: used.iter().find(|x| x.0 == m.id).map_or(0, |x| x.1) }).collect();
+        out.sort_by(|a, b| b.uses.cmp(&a.uses).then_with(|| (&a.symbol.path, a.symbol.line).cmp(&(&b.symbol.path, b.symbol.line))));
+        Ok(out)
     }
 
     /// Callers (`In`), at the line of the call, or callees (`Out`), at that of

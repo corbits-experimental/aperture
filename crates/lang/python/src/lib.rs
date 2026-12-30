@@ -11,7 +11,7 @@ pub struct Python;
 struct PyRules;
 impl LanguageModule for Python {
     fn id(&self) -> &'static str { "python" }
-    fn version(&self) -> u32 { 11 }
+    fn version(&self) -> u32 { 12 }
     fn extension(&self, name: &str) -> Option<&'static str> { matches!(name, "python" | "py").then_some("py") }
     fn extensions(&self) -> &'static [&'static str] { &["py", "pyi"] }
     fn parse(&self, _: &str, src: &str) -> Option<Tree> { kit::parse(&tree_sitter_python::LANGUAGE.into(), src) }
@@ -53,7 +53,9 @@ impl LanguageModule for Python {
 static SEMANTICS: Semantics = Semantics {
     instance: &["self"], class: &["cls", "Self"], parent: &["super", "super()"], constructor: Some("__init__"),
     index_files: &["__init__"], settings: &["toml", "cfg"], hidden: Some('_'),
-    ancestors: Ancestors::Linear, parts_are_called: false,
+    ancestors: Ancestors::Linear, parts_are_called: false, any_name: Some("__getattr__"),
+    // Says more to a type checker; callers do nothing else.
+    spellings: &[("@overload ", ""), ("@typing.overload ", ""), ("@t.overload ", "")],
     ..Semantics::DEFAULT
 };
 static VOCAB: Vocabulary = Vocabulary {
@@ -74,6 +76,8 @@ static VOCAB: Vocabulary = Vocabulary {
     implicit: &["__*__"],
     inert: &["object", "ABC", "Generic", "Protocol", "NamedTuple", "TypedDict"],
 };
+/// Modules that come with Python, of all versions 3.
+const STANDARD: &str = include_str!("standard.txt");
 /// Operators and the methods they run.
 const OPERATORS: &[(&str, &str)] = &[("+", "__add__"), ("-", "__sub__"), ("*", "__mul__"), ("/", "__truediv__"), ("//", "__floordiv__"), ("%", "__mod__"), ("**", "__pow__"), ("@", "__matmul__"), ("|", "__or__"), ("&", "__and__"), ("^", "__xor__"), ("<<", "__lshift__"), (">>", "__rshift__")];
 /// Is `self.name` assigned in this code?
@@ -85,6 +89,23 @@ fn comes_up(code: &str, me: &str, name: &str) -> bool {
 }
 fn at_module_level<'t>(at: Path<'_, 't>, n: Node<'t>) -> bool { ancestor(at, n, &["function_definition", "class_definition", "lambda"]).is_none() }
 
+/// The name of a function that `@pytest.fixture` marks, by which tests ask for it.
+fn fixture<'a>(f: Node, d: Node, src: &'a str) -> Option<&'a str> {
+    let own = kit::text(f.child_by_field_name("name")?, src);
+    children(d).filter(|x| x.kind() == "decorator").filter_map(|x| x.named_child(0)).find_map(|x| {
+        let of = if x.kind() == "call" { x.child_by_field_name("function")? } else { x };
+        if kit::text(of, src).rsplit('.').next() != Some("fixture") { return None; }
+        let said = x.child_by_field_name("arguments").and_then(|a| children(a).find(|k| k.kind() == "keyword_argument" && k.child_by_field_name("name").is_some_and(|n| kit::text(n, src) == "name"))).and_then(|k| k.child_by_field_name("value")).filter(|v| v.kind() == "string");
+        Some(said.map_or(own, |v| kit::text(v, src).trim_matches(['"', '\''])))
+    })
+}
+/// A parameter that pytest passes: one of a test or of a fixture.
+fn is_given<'t>(at: Path<'_, 't>, n: Node<'t>, src: &str) -> bool {
+    let Some(p) = at.parent(n) else { return false };
+    let list = if p.kind() == "typed_parameter" { at.parent(p) } else { Some(p) };
+    let Some(f) = list.filter(|l| l.kind() == "parameters").and_then(|l| at.parent(l)).filter(|f| f.kind() == "function_definition") else { return false };
+    f.child_by_field_name("name").is_some_and(|x| kit::text(x, src).starts_with("test")) || at.parent(f).is_some_and(|d| d.kind() == "decorated_definition" && fixture(f, d, src).is_some())
+}
 fn public(name: Node, src: &str) -> bool { let t = kit::text(name, src); !t.starts_with('_') || t.ends_with("__") }
 const TARGETS: &[&str] = &["identifier", "pattern_list", "tuple_pattern", "list_pattern"];
 
@@ -257,19 +278,28 @@ impl Rules for PyRules {
         } else { leaves(p, &["identifier"], &mut v); }
         out.extend(v.into_iter().map(|x| Local { name: kit::text(x, src).into(), scope: span(s) }));
     }
+    fn fixture<'t>(&self, n: Node<'t>, src: &str) -> Option<(String, String)> {
+        let f = Some(n).filter(|n| n.kind() == "decorated_definition")?.child_by_field_name("definition").filter(|f| f.kind() == "function_definition")?;
+        Some((fixture(f, n, src)?.into(), kit::text(f.child_by_field_name("name")?, src).into()))
+    }
     fn reference<'t>(&self, at: Path<'_, 't>, n: Node<'t>, src: &str) -> Option<Ref> {
         let p = at.parent(n)?;
+        if is_given(at, n, src) { return Some(Ref { kind: RefKind::Read, qualifier: Some(GIVEN.into()) }); }
         let is = |f: &str| p.child_by_field_name(f).is_some_and(|x| x.id() == n.id());
         let callee = |x: Node| at.parent(x).is_some_and(|g| g.kind() == "call" && g.child_by_field_name("function").is_some_and(|f| f.id() == x.id()));
+        // `Base` in `class A(Base[int])` is what the class extends, as in `class A(Base)`.
+        let base = |x: Node<'t>| {
+            let of = at.parent(x).filter(|s| s.kind() == "subscript" && s.child_by_field_name("value").is_some_and(|v| v.id() == x.id())).unwrap_or(x);
+            at.parent(of).is_some_and(|l| l.kind() == "argument_list" && at.parent(l).is_some_and(|g| g.kind() == "class_definition"))
+        };
         if p.kind() == "attribute" && is("attribute") {
             let o = kit::text(p.child_by_field_name("object")?, src);
             let q = if o.len() <= 80 && o.chars().all(|c| c.is_alphanumeric() || "_.".contains(c)) { o.to_string() } else { "?".into() };
-            let base = at.parent(p).is_some_and(|l| l.kind() == "argument_list" && at.parent(l).is_some_and(|g| g.kind() == "class_definition"));
             let write = at.parent(p).is_some_and(|a| a.kind() == "assignment" && a.child_by_field_name("left") == Some(p));
-            return Some(Ref { kind: if base { RefKind::Extends } else if callee(p) { RefKind::Call } else if write { RefKind::Write } else { RefKind::Read }, qualifier: Some(q) });
+            return Some(Ref { kind: if base(p) { RefKind::Extends } else if callee(p) { RefKind::Call } else if write { RefKind::Write } else { RefKind::Read }, qualifier: Some(q) });
         }
         if p.kind() == "keyword_argument" && is("name") { return None; }
-        if p.kind() == "argument_list" && at.parent(p).is_some_and(|g| g.kind() == "class_definition") { return Some(Ref { kind: RefKind::Extends, qualifier: None }); }
+        if base(n) { return Some(Ref { kind: RefKind::Extends, qualifier: None }); }
         if ancestor(at, n, &["type"]).is_some() { return Some(Ref { kind: RefKind::Type, qualifier: None }); }
         Some(Ref { kind: if callee(n) { RefKind::Call } else { RefKind::Read }, qualifier: None })
     }
@@ -296,6 +326,8 @@ impl Rules for PyRules {
                 }
                 "type_parameter" => first = p.named_child(0).is_some_and(|x| x.id() == c.id()),
                 "binary_operator" | "tuple" | "list" | "parenthesized_expression" => {}
+                // `usefixtures("client")`.
+                "argument_list" if matches!(word(at.parent(p).and_then(|c| c.child_by_field_name("function"))), "usefixtures" | "getfixturevalue") => { out.push((span(text), Ref { kind: RefKind::Read, qualifier: Some(GIVEN.into()) })); return; }
                 "argument_list" => { typed |= word(at.parent(p).and_then(|c| c.child_by_field_name("function"))) == "cast" && p.named_child(0).is_some_and(|f| f.id() == c.id()); break; }
                 "keyword_argument" => { typed |= word(p.child_by_field_name("name")) == "bound"; break; }
                 "assignment" => { typed |= word(p.child_by_field_name("type")) == "TypeAlias"; break; }
@@ -343,6 +375,7 @@ impl PyResolver {
     }
 }
 impl ImportResolver for PyResolver {
+    fn fixtures(&self, path: &str) -> Vec<String> { std::iter::successors(Some(dir_of(path)), |d| (!d.is_empty()).then(|| dir_of(d))).map(|d| if d.is_empty() { "conftest.py".into() } else { format!("{d}/conftest.py") }).filter(|c| c != path).collect() }
     fn within(&self, outer: &str, inner: &str) -> bool { outer == inner }
     fn names_file(&self, from: &str, specifier: &str, name: &str, path: &str) -> bool {
         let file = path.trim_end_matches(".pyi").trim_end_matches(".py");
@@ -365,7 +398,12 @@ impl ImportResolver for PyResolver {
                 if dotted.is_empty() { return Some(if d.is_empty() { "__init__.py".into() } else { format!("{d}/__init__.py") }).filter(|f| p.exists(f)); }
                 return self.module(p, d, dotted);
             }
-            self.roots.iter().find_map(|r| self.module(p, r, dotted))
+            // A script, or a test, sees what is beside it, unless that is a
+            // package. `import json` is meant for the standard library.
+            self.roots.iter().find_map(|r| self.module(p, r, dotted)).or_else(|| {
+                let own = dir_of(from);
+                (!dotted.is_empty() && !own.is_empty() && !STANDARD.lines().any(|m| Some(m) == dotted.split('.').next()) && !p.exists(&format!("{own}/__init__.py"))).then(|| self.module(p, own, dotted)).flatten()
+            })
         };
         let mut out: Vec<ImportTarget> = find(rest).map(ImportTarget::File).into_iter().collect();
         // `from pkg import mod`: the name may be a submodule.

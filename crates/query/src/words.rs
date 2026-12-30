@@ -67,7 +67,9 @@ pub struct Near { pub any: &'static str, pub all: &'static [(Type, &'static str)
 /// and have the text in one of `cols`.
 pub struct Named { /// The column with the file that each is in, if a name can be told from
     /// others by it.
-    pub place: Option<usize>, pub path: bool, pub fits: fn(&Words, &str) -> bool, pub gives: &'static [Type], pub rel: &'static str, pub with: Vec<(usize, Test)>, pub cols: &'static [usize] }
+    pub place: Option<usize>, pub path: bool, pub fits: fn(&Words, &str) -> bool, pub gives: &'static [Type], pub rel: &'static str, pub with: Vec<(usize, Test)>, pub cols: &'static [usize],
+    /// The same where the file is known.
+    pub there: &'static [usize] }
 /// How something was, or might be, said that has one other way: refused, with
 /// that way as the remedy. A verb may end in `+`.
 #[derive(Clone, Copy, Debug, PartialEq)]

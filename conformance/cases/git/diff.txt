@@ -34,6 +34,119 @@ def stays():
 def one(a):
     b = a * 2
     return b if b > 3 else a + 1
+@ moved_to_other_import diff.rebound
+=== Ann: first
++++ util.py
+def helper(a, b):
+    return a + b
++++ util2.py
+def helper(a, b):
+    return a * b - 1
++++ a.py
+from util import helper
+LIMIT = 3
+def same(a):
+    b = helper(a, 1)
+    return b + LIMIT if b > 3 else a
+def keep():
+    return 1
++++ b.py
+LIMIT = 3
+=== Bob: second
++++ a.py
+def keep():
+    return 1
++++ b.py
+from util2 import helper
+LIMIT = 3
+def same(a):
+    b = helper(a, 1)
+    return b + LIMIT if b > 3 else a
+@ moved_with_what_it_uses diff.rebound
+=== Ann: first
++++ util.py
+def helper(a, b):
+    return a + b
+def keep():
+    return 1
++++ a.py
+from util import helper
+LIMIT = 3
+def same(a):
+    b = helper(a, 1)
+    return b + LIMIT if b > 3 else a
+def keep():
+    return 1
++++ b.py
+LIMIT = 3
+=== Bob: second
++++ util.py
+def keep():
+    return 1
++++ tools.py
+def helper(a, b):
+    return a + b
++++ a.py
+def keep():
+    return 1
++++ b.py
+from tools import helper
+LIMIT = 3
+def same(a):
+    b = helper(a, 1)
+    return b + LIMIT if b > 3 else a
+@ moved_import_spelled_otherwise diff.rebound
+=== Ann: first
++++ p/__init__.py
+X = 1
++++ p/util.py
+def helper(a, b):
+    return a + b
++++ p/a.py
+from .util import helper
+LIMIT = 3
+def same(a):
+    b = helper(a, 1)
+    return b + LIMIT if b > 3 else a
+def keep():
+    return 1
++++ b.py
+LIMIT = 3
+=== Bob: second
++++ p/a.py
+def keep():
+    return 1
++++ b.py
+from p.util import helper
+LIMIT = 3
+def same(a):
+    b = helper(a, 1)
+    return b + LIMIT if b > 3 else a
+@ moved_to_other_constant diff.rebound
+=== Ann: first
++++ util.py
+def helper(a, b):
+    return a + b
++++ a.py
+from util import helper
+LIMIT = 3
+def same(a):
+    b = helper(a, 1)
+    return b + LIMIT if b > 3 else a
+def keep():
+    return 1
++++ b.py
+LIMIT = 4
+=== Bob: second
++++ a.py
+def keep():
+    return 1
++++ b.py
+from util import helper
+LIMIT = 4
+def same(a):
+    b = helper(a, 1)
+    return b + LIMIT if b > 3 else a
 @ diff_swapped diff.unchanged
 === Ann: first
 +++ a.go
@@ -225,3 +338,268 @@ it(() => {
   }
   use(View);
 });
+@ api_override_removed api.inherited
+=== Ann: first
++++ pyproject.toml
+[project]
+name = "p"
++++ src/p/__init__.py
++++ src/p/sessions.py
+from collections import OrderedDict
+class Mixin:
+    def close(self):
+        return 1
+class Session(OrderedDict, Mixin):
+    def get(self, key, default=None):
+        self.accessed = True
+        return super().get(key, default)
+    def close(self):
+        return 2
+class Plain:
+    def mine(self):
+        return 3
+=== Bob: second
++++ src/p/sessions.py
+from collections import OrderedDict
+class Mixin:
+    def close(self):
+        return 1
+class Session(OrderedDict, Mixin):
+    pass
+class Plain:
+    pass
+@ api_name_answered_for api.elsewhere
+=== Ann: first
++++ pyproject.toml
+[project]
+name = "p"
++++ src/p/__init__.py
+def old():
+    return 1
+def lost():
+    return 2
+def new():
+    return 3
+=== Bob: second
++++ src/p/__init__.py
+def new():
+    return 3
+def __getattr__(name):
+    if name == "old":
+        return new
+    raise AttributeError(name)
+@ api_fallback_replaced api.elsewhere
+=== Ann: first
++++ pyproject.toml
+[project]
+name = "p"
++++ src/p/__init__.py
+try:
+    from math import gcd
+except ImportError:
+    def gcd(a, b):
+        return gcd(b, a % b) if b else a
+def lost():
+    return 2
+=== Bob: second
++++ src/p/__init__.py
+from math import gcd
+@ private_function_with_callers api.left_behind
+=== Ann: first
++++ a.go
+package main
+
+func area(w int) int {
+	return w
+}
++++ b.go
+package main
+
+func main() {
+	println(area(2))
+}
+=== Bob: second
++++ a.go
+package main
+
+func area(w int, h int) int {
+	return w * h
+}
+@ private_function_and_its_callers api.left_behind
+=== Ann: first
++++ a.go
+package main
+
+func area(w int) int {
+	return w
+}
++++ b.go
+package main
+
+func main() {
+	println(area(2))
+}
+=== Bob: second
++++ a.go
+package main
+
+func area(w int, h int) int {
+	return w * h
+}
++++ b.go
+package main
+
+func main() {
+	println(area(2, 3))
+}
+@ private_method_with_callers api.left_behind
+=== Ann: first
++++ a.go
+package main
+
+type box struct{ w int }
+
+func (b box) area() int {
+	return b.w
+}
++++ b.go
+package main
+
+func main() {
+	b := box{2}
+	println(b.area())
+}
+=== Bob: second
++++ a.go
+package main
+
+type box struct{ w int }
+
+func (b box) area(h int) int {
+	return b.w * h
+}
+@ private_function_removed api.left_behind
+=== Ann: first
++++ a.go
+package main
+
+func area(w int) int {
+	return w
+}
+
+func keep() int {
+	return 1
+}
++++ b.go
+package main
+
+func main() {
+	println(area(2))
+}
+=== Bob: second
++++ a.go
+package main
+
+func keep() int {
+	return 1
+}
+@ picture_imported_as_before diff.imports
+=== Ann: first
++++ art/logo.png
+not really
++++ parts.ts
+export const part = 1;
++++ use.ts
+import logo from './art/logo.png';
+export function show() { return logo; }
+=== Bob: second
++++ use.ts
+import logo from './art/logo.png';
+import { part } from './parts.ts';
+export function show() { return [logo, part]; }
+@ type_and_function_share_a_name diff.declared
+=== Ann: first
++++ src/lib.rs
+mod size;
+mod user;
++++ src/size.rs
+pub fn Size(a: u8) -> u8 { a }
+pub type Size = u8;
++++ src/user.rs
+use crate::size::Size;
+pub fn call(x: Size) -> Size { Size(x) }
+=== Bob: second
++++ src/size.rs
+pub fn Size(a: u8, b: u8) -> u8 { a + b }
+pub type Size = u8;
+@ last_use_gone diff.unused
+=== Ann: first
++++ parts.py
+def kept(x):
+    return x
+
+def dropped(x):
+    return [inner(x)]
+
+def inner(x):
+    return deeper(x)
+
+def deeper(x):
+    return deeper(x - 1) if x else 0
+
+def listed(x):
+    return x
+
+def never(x):
+    return -x
+
+def tested(x):
+    return x + 1
++++ test_parts.py
+import parts
+
+def check():
+    return parts.tested(1)
++++ main.py
+import parts
+from parts import listed
+
+print(parts.kept(parts.dropped(parts.tested(listed(1)))))
+=== Bob: second
++++ parts.py
+def kept(x):
+    return x
+
+def dropped(x):
+    return [inner(x)]
+
+def inner(x):
+    return deeper(x)
+
+def deeper(x):
+    return deeper(x - 1) if x else 0
+
+def listed(x):
+    return x
+
+def never(x):
+    return -x
+
+def tested(x):
+    return x + 1
+
+def early(x):
+    return x * 2
+
+def shown(x):
+    return x * 3
++++ test_parts.py
+import parts
+
+def check():
+    return parts.tested(1) + parts.shown(1)
++++ main.py
+import parts
+from parts import listed
+
+print(parts.kept(1))

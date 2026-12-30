@@ -5,7 +5,7 @@ use crate::{Aperture, memory_stores, modules};
 use aperture_model::*;
 use aperture_module_api::toml_value::Config;
 use aperture_module_api::*;
-use aperture_store_api::{FactKey, FactStore, TextDoc, TextHit, TextIndex};
+use aperture_store_api::{BlameLine, CommitChanges, FactKey, FactStore, FileChange, Hunk, LineCount, TextDoc, TextHit, TextIndex, Vcs};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -46,6 +46,28 @@ impl TextIndex for NoSearch {
     fn clear(&self) -> Result<()> { Ok(()) }
 }
 
+/// The history as it was when `rev` was the newest commit, with its files as the
+/// ones that are there now.
+struct UpTo { vcs: Arc<dyn Vcs>, rev: String }
+impl UpTo {
+    fn at<'a>(&'a self, rev: &'a str) -> &'a str { if rev == "HEAD" { &self.rev } else { rev } }
+}
+impl Vcs for UpTo {
+    fn head(&self) -> Result<Option<String>> { Ok(Some(self.rev.clone())) }
+    fn cut_off(&self) -> bool { self.vcs.cut_off() }
+    fn position(&self, rev: &str) -> Result<i64> { self.vcs.position(self.at(rev)) }
+    fn history(&self, rev: &str, limit: usize) -> Result<Vec<CommitChanges>> { self.vcs.history(self.at(rev), limit) }
+    fn commits(&self, rev: &str, limit: usize) -> Result<Vec<CommitChanges>> { self.vcs.commits(self.at(rev), limit) }
+    fn file_history(&self, _: &str, _: usize) -> Result<Vec<CommitChanges>> { Err(Error::Unsupported("the history of one file in an older version".into())) }
+    fn files_at(&self, rev: &str) -> Result<Vec<(String, BlobId)>> { self.vcs.files_at(self.at(rev)) }
+    fn diff(&self, from: &str, to: Option<&str>) -> Result<Vec<FileChange>> { self.vcs.diff(self.at(from), Some(self.at(to.unwrap_or("HEAD")))) }
+    fn hunks(&self, from: &str, to: Option<&str>) -> Result<Vec<Hunk>> { self.vcs.hunks(self.at(from), Some(self.at(to.unwrap_or("HEAD")))) }
+    fn line_history(&self, rev: &str, limit: usize) -> Result<Vec<Vec<LineCount>>> { self.vcs.line_history(self.at(rev), limit) }
+    fn merge_base(&self, a: &str, b: &str) -> Result<String> { self.vcs.merge_base(self.at(a), self.at(b)) }
+    fn blobs(&self, ids: &[BlobId]) -> Result<Vec<Option<Vec<u8>>>> { self.vcs.blobs(ids) }
+    fn blame(&self, rev: Option<&str>, path: &str, lines: &[(u32, u32)], mainline: bool) -> Result<Vec<BlameLine>> { self.vcs.blame(Some(self.at(rev.unwrap_or("HEAD"))), path, lines, mainline) }
+}
+
 struct Beside { project: Aperture, works: Arc<Works>, _files: tempfile::TempDir }
 impl Opened for Beside {
     fn ask(&self, work: Work) -> Result<()> {
@@ -53,7 +75,7 @@ impl Opened for Beside {
         self.project.analyze(DOOR, serde_json::json!({ "work": n }).as_object().expect("an object")).map(|_| ())
     }
 }
-pub(crate) fn open(files: OtherFiles, config: &Config, facts: Arc<dyn FactStore>) -> Result<Arc<dyn Opened>> {
+pub(crate) fn open(files: OtherFiles, config: &Config, facts: Arc<dyn FactStore>, history: Option<(Arc<dyn Vcs>, &str)>) -> Result<Arc<dyn Opened>> {
     let d = tempfile::tempdir()?;
     for (p, t) in files { let p = d.path().join(p); if let Some(up) = p.parent() { std::fs::create_dir_all(up)?; } std::fs::write(p, t)?; }
     let works = Arc::new(Works::default());
@@ -67,6 +89,7 @@ pub(crate) fn open(files: OtherFiles, config: &Config, facts: Arc<dyn FactStore>
     let mut stores = memory_stores(d.path());
     stores.facts = Arc::new(Shared { ours: stores.facts, theirs: facts });
     stores.text = Arc::new(NoSearch);
+    stores.vcs = history.map(|(vcs, rev)| Arc::new(UpTo { vcs, rev: rev.into() }) as _);
     let project = Aperture::with(d.path(), config, m, stores)?;
     project.refresh()?;
     Ok(Arc::new(Beside { project, works, _files: d }))

@@ -176,7 +176,7 @@ fn a_precise_index_is_no_change() {
     p.json(&["import", file.to_str().unwrap()]);
     let links = p.json(&["analyze", "dependencies", "depth=0"]).to_string();
     assert_eq!(links.matches("\"to\"").count(), 2, "{links}");
-    for id in ["imports-changed", "reach-grew", "copies-removed", "complexity-changed", "api-changes"] {
+    for id in ["imports-changed", "reach-grew", "copies-removed", "complexity-changed", "api-changes", "lost-uses"] {
         let r = p.json(&["analyze", id, "from=HEAD"]);
         assert_eq!(r.get("rows").or(r.get("items")), Some(&json!([])), "{id}: {r}");
     }
@@ -458,7 +458,9 @@ fn the_surface_has_a_budget() {
     let analyses = p.json(&["-f", "json", "analyze"]);
     let own = analyses.as_array().unwrap().iter().filter(|m| m["part_of"].as_array().is_none_or(|v| v.is_empty())).count();
     // `floating-promises`: only the compiler can tell what is a promise.
-    assert_eq!((commands, own), (36, 35));
+    // `copied-passages`: `clones` compares whole functions, and agents copy
+    // parts of them.
+    assert_eq!((commands, own), (36, 36));
 }
 
 /// What ties two directories, the rule that a connection prints, and what a
@@ -682,6 +684,13 @@ fn similar_code_is_found_whatever_its_names() {
     assert!(by_target.contains("second") && !by_target.contains("other"), "{by_target}");
     let by_snippet = hits(&["similar", "-l", "python", "--snippet", &f("third", "zs", "r")]);
     assert!(by_snippet.contains("first") && by_snippet.contains("second") && !by_snippet.contains("other"), "{by_snippet}");
+    // Of a line or two the names tell which place is meant, however short.
+    let p = P::new(&[("a.py", "def one(key):\n    return isinstance(key, int)\n"), ("b.py", "def two(row):\n    return max(row, low)\n"), ("c.py", "def three(key, x):\n    if x and isinstance(key, int):\n        return 1\n")]);
+    for s in ["isinstance(key, int)", "isinstance(key"] {
+        let r = p.json(&["similar", "-l", "python", "--snippet", s]);
+        let names: Vec<String> = r["data"]["items"].as_array().or(r["items"].as_array()).unwrap_or_else(|| panic!("{r}")).iter().map(|i| i["label"].as_str().unwrap().to_string()).collect();
+        assert!(names.len() >= 2 && names[..2].iter().all(|n| n == "one" || n == "three"), "{s}: {names:?}");
+    }
 }
 
 /// Needs a compiler: point APERTURE_TEST_TYPESCRIPT at a `typescript` package.
@@ -908,4 +917,71 @@ fn a_server_follows_its_configuration() {
     p.write(&[("aperture.toml", &rule.replace("no eval", "never eval"))]);
     let (own, other) = rules(&p);
     assert!(own.1.contains("never eval") && other.1.contains("never eval"), "{own:?} {other:?}");
+}
+
+/// From flask's `routes_command`, which an agent wrote again as a method, with
+/// small edits: too unlike as a whole, but most of its lines are the same.
+#[test]
+fn a_part_that_is_written_again_is_reported() {
+    let same = "    rules = list(app.url_map.iter_rules())\n    ignored = set() if everything else {\"HEAD\", \"OPTIONS\"}\n    rows = []\n    for rule in rules:\n        row = [rule.endpoint, \", \".join(sorted((rule.methods or set()) - ignored))]\n        row.append(rule.rule)\n        rows.append(row)\n    widths = [max(len(row[i]) for row in rows) for i in range(3)]\n";
+    let old = format!("def routes(app, everything):\n{same}    for row in rows:\n        print(widths, row)\n");
+    let p = P::new(&[("cli.py", &old), ("app.py", "def other():\n    return 1\n")]);
+    p.git(&["init", "-q", "-b", "main"]);
+    p.git(&["add", "."]);
+    p.git(&["-c", "user.name=a", "-c", "user.email=a@b", "commit", "-qm", "one"]);
+    let copies = |p: &P| p.json(&["review", "HEAD", "--only", "new-copies"]);
+    // Nothing to look at is not nothing found.
+    assert!(copies(&p).to_string().contains("Nothing changed"));
+    let new = format!("def other():\n    return 1\n\ndef text(app, everything, sort):\n    if not sort:\n        raise ValueError(sort)\n{same}    template = sort.join(str(w) for w in widths)\n    return [template.format(*row) for row in rows if row] or None\n");
+    p.write(&[("app.py", &new)]);
+    let r = copies(&p);
+    let said: Vec<&str> = r["items"].as_array().unwrap().iter().map(|i| i["message"].as_str().unwrap()).collect();
+    assert!(matches!(said[..], [m] if m.contains("text repeats a part of routes at cli.py:")), "{r}");
+    // Moved, not copied.
+    p.write(&[("cli.py", "def main():\n    return 2\n")]);
+    assert_eq!(copies(&p)["items"].as_array().unwrap().len(), 0);
+}
+
+/// A change that is over is judged by the project of its time: later commits
+/// moved the function and replaced the test.
+#[test]
+fn an_old_change_is_judged_in_its_version() {
+    let p = P::new(&[("a.py", "def f():\n    return 1\n"), ("tests/test_old.py", "from a import f\ndef test_f():\n    assert f()\n")]);
+    p.git(&["init", "-q", "-b", "main"]);
+    let commit = |m: &str| { p.git(&["add", "-A"]); p.git(&["-c", "user.name=a", "-c", "user.email=a@b", "commit", "-qm", m]); };
+    commit("one");
+    p.write(&[("a.py", "def f():\n    return 2\n")]);
+    commit("two");
+    let args = ["review", "HEAD~1", "HEAD"];
+    let then = p.json(&args);
+    p.write(&[("a.py", "A = 1\nB = 2\nC = 3\n\ndef f():\n    return 2\n"), ("tests/test_new.py", "from a import f\ndef test_g():\n    assert f()\n")]);
+    std::fs::remove_file(p.root().join("tests/test_old.py")).unwrap();
+    // With edits that are not committed, and after they are.
+    assert_eq!(p.json(&args), then);
+    commit("three");
+    let now = p.json(&["review", "HEAD~2", "HEAD~1"]);
+    let said = now.to_string();
+    assert!(said.contains("test_old.py") && !said.contains("test_new.py"), "{said}");
+    assert_eq!(said.replace("HEAD~1", "HEAD").replace("HEAD~2", "HEAD~1"), then.to_string());
+}
+
+#[test]
+fn what_would_keep_nothing_is_refused() {
+    let p = P::new(&[("a.py", "x = 1\n")]);
+    p.git(&["init", "-q", "-b", "main"]);
+    p.git(&["add", "."]);
+    p.git(&["-c", "user.name=a", "-c", "user.email=a@b", "commit", "-qm", "one"]);
+    let (code, _, err) = p.raw(&["--ephemeral", "backfill"]);
+    assert!(code != 0 && err.contains("keeps nothing"), "{err}");
+}
+
+#[test]
+fn a_history_shows_commits_and_days() {
+    let p = P::new(&[("a.py", "def f():\n    return 1\n")]);
+    p.git(&["init", "-q", "-b", "main"]);
+    p.git(&["add", "."]);
+    p.git(&["-c", "user.name=a", "-c", "user.email=a@b", "commit", "-qm", "one"]);
+    let id = p.json(&["log"]).as_array().unwrap()[0]["commit"]["id"].as_str().unwrap().to_string();
+    let (_, out, err) = p.raw(&["-f", "text", "history", "a.py#f"]);
+    assert!(out.contains(&id[..10]) && out.contains("20") && out.contains('-'), "{out}{err}");
 }

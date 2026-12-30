@@ -1,0 +1,120 @@
+@ module_classes styles.class
+=== a.module.css
+.box { top: 0 }
+.is-open { top: 1px }
+.forgotten { top: 2px }
+=== a.ts
+import styles from './a.module.css'
+console.log(styles.box, styles['is-open'])
+@ several_rules styles.class
+=== a.module.css
+.box { top: 0 }
+.box:hover { top: 1px }
+@media (width <= 40em) {
+  .box { top: 2px }
+}
+.old { top: 0 }
+.old:focus { top: 1px }
+=== a.ts
+import css from './a.module.css'
+console.log(css.box)
+@ selectors styles.selector
+=== a.module.css
+.one, .two { top: 0 }
+.outer {
+  .inner { top: 0 }
+  &:hover { top: 1px }
+}
+.a:not(.b) > .c { top: 0 }
+:global(.page) { top: 0 }
+=== a.ts
+import styles from './a.module.css'
+console.log(styles.inner, styles.c)
+@ composes styles.composes
+=== a.module.css
+.base { top: 0 }
+.button { composes: base }
+.link { composes: plain from './b.module.css' }
+=== b.module.css
+.plain { top: 0 }
+.fancy { top: 0 }
+=== a.ts
+import styles from './a.module.css'
+console.log(styles.button, styles.link)
+@ properties styles.property
+=== tokens.css
+:root { --gap: 4px }
+:root { --unused: 4px }
+:root { --by-script: 4px }
+=== a.module.css
+.box { padding: calc(var(--gap) * 2) }
+.bar { margin: var(--not-here, 1px) }
+=== a.ts
+import styles from './a.module.css'
+console.log(styles.box, styles.bar, 'var(--by-script)')
+@ property_set_again styles.property
+=== tokens.css
+:root { --gutter: 64px }
+=== a.module.css
+.page { padding: var(--gutter) }
+.narrow { --gutter: 8px }
+@ keyframes styles.keyframes
+=== a.module.css
+@keyframes spin { from { top: 0 } }
+@keyframes never { from { top: 0 } }
+.box { animation: spin 1s linear infinite }
+.bar { animation-name: spin }
+@ imports styles.import
+=== a.css
+@import './b.css';
+@import url('./c.css');
+.one { color: var(--ink) }
+=== b.css
+:root { --ink: red }
+=== c.css
+.two { top: 0 }
+@ new_conditions styles.condition
+=== a.module.css
+@container side (width <= 40em) {
+  .box { top: 0 }
+}
+@media (20em < width < 40em) {
+  .bar { top: 0 }
+}
+@supports (display: grid) {
+  .baz { top: 0 }
+}
+@ range_with_comments styles.condition
+=== a.module.css
+/* Narrow
+   windows. */
+@media (width < 64rem) {
+  .setup {
+    top: 0;
+  }
+}
+p { top: 0 }
+/* End. */
+@ composes_same_name styles.composes
+=== a.module.css
+.button { composes: button from './b.module.css' }
+=== b.module.css
+.button { top: 0 }
+.other { top: 0 }
+=== a.ts
+import styles from './a.module.css'
+console.log(styles.button)
+@ declarations_of_a_rule styles.declaration
+=== a.module.css
+.title, .card:hover {
+  outline: 2px solid red;
+  font-weight: 700;
+}
+.head { top: 0; font-weight: 700; left: 0 }
+.plain { top: 0 }
+@media (width <= 40em) {
+  .head { outline: 1px solid blue; }
+}
+=== a.ts
+import styles from './a.module.css'
+console.log(styles.title, styles.card, styles.head, styles.plain)

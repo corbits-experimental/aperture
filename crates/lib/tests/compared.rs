@@ -86,6 +86,42 @@ fn a_limit_on_old_versions() {
     let e = a.analyze("measures", p.as_object().unwrap()).unwrap_err().to_string();
     assert!(e.contains("version_files"), "{e}");
     let r = a.analyze("review", p.as_object().unwrap()).unwrap();
+    assert!(r.notes.iter().any(|n| n.contains("version_files") && n.contains("as they are now")), "{:?}", r.notes);
     let Shape::Sections { sections } = r.shape else { panic!() };
     assert!(sections.iter().any(|s| s.title == "Changed symbols, most depended on first") || sections.len() > 3, "{:?}", sections.iter().map(|s| &s.title).collect::<Vec<_>>());
+}
+
+/// What a change leaves behind is not in its diff.
+#[test]
+fn what_lost_its_last_use() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    write(root, &[
+        ("package.json", "{\"private\": true}"),
+        ("parts.ts", "export const kept = () => 1;\nconst two = 2;\nexport const dropped = () => two;\nexport const checked = () => 3;\nexport const never = () => 4;\n"),
+        ("parts.test.ts", "import { checked } from './parts';\ntest('it', () => { checked(); });\n"),
+        ("main.ts", "import { kept, dropped, checked } from './parts';\nimport Screen from './screen';\nkept(Screen); dropped(); checked();\n"),
+        ("screen.ts", "function Screen() {}\nexport default Screen;\n"),
+        ("all.ts", "export { dropped } from './parts';\n"),
+        ("box.module.css", ".box { top: 0; }\n.gone { top: 0; }\n"),
+        ("box.tsx", "import styles from './box.module.css';\nimport { kept } from './parts';\nkept(<i className={styles.box} id={styles.gone} />);\n"),
+    ]);
+    git(root, &["init", "-q", "-b", "main"]);
+    commit(root, "one");
+    write(root, &[
+        ("main.ts", "import { kept } from './parts';\nkept();\n"),
+        ("fresh.ts", "export const early = () => 5;\n"),
+        ("box.stories.tsx", "import './box';\nexport const Plain = {};\n"),
+        ("box.tsx", "import styles from './box.module.css';\nimport { kept } from './parts';\nkept(<i className={styles.box} />);\n"),
+    ]);
+    commit(root, "two");
+    let a = open(root);
+    let said = |p: Value| -> Vec<String> {
+        let Shape::Findings { items } = a.analyze("lost-uses", p.as_object().unwrap()).unwrap().shape else { panic!() };
+        let mut v: Vec<String> = items.iter().map(|i| format!("{} {}", i.rule, i.message.split(' ').nth(1).unwrap())).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(said(json!({ "from": "HEAD^", "to": "HEAD" })), ["added-unused early", "lost-last-use dropped", "lost-last-use gone", "only-leftovers-use two", "only-tests-use checked"]);
+    assert_eq!(said(json!({ "from": "HEAD", "to": "HEAD" })), Vec::<String>::new());
 }

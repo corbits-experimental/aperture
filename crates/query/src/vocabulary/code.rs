@@ -2,6 +2,8 @@
 //! loops, branches, calls, parameters.
 
 use super::*;
+use super::live::Linked;
+use crate::net::Draft;
 use crate::plan::{Set, Source, Test};
 use crate::words::*;
 use aperture_module_api::tree_sitter::Node;
@@ -75,20 +77,25 @@ impl Supplier for Syntax {
             Ok(vec![(vec![Val::text(text), Val::text(&n.path()), Val::text(above(&n.path()).next().unwrap_or(".")), Val::text(&n.lang()), Val::Int(line as i64), Val::Int(text.lines().count() as i64), yes(s.cx.tests.file(&n.path()) || around.is_some_and(|f| s.cx.tests.symbol(&f))), Val::text(name), Val::text(around.map_or("", |f| if f.qname().is_empty() { &f.name() } else { &f.qname() }))], true)])
         }));
         // The smallest call that a use stands in.
-        db.add(Listed::new("sites", &["function", "call"], move || {
+        db.add(Linked::new("sites", ["function", "call"], move || {
             let v = s.cx.dispatch()?;
-            let mut edges: FxHashMap<u32, Vec<(usize, Edge<'_>, bool)>> = FxHashMap::default();
+            // By file: where a use begins and ends, what it leads to, and for
+            // one that was not linked the hub of all that it may mean.
+            let mut edges: FxHashMap<u32, Vec<(u32, u32, u32, Option<bool>)>> = FxHashMap::default();
+            let (lost, out) = s.unlinked().places(g, |n| callable(n), &[RefKind::Call]);
+            let mut d = Draft { hubs: out.iter().map(|x| x.0 + 1).max().unwrap_or(0), into: out.into_iter().map(|(hub, f)| (f, hub)).collect(), ..Default::default() };
+            let meant: rustc_hash::FxHashSet<u32> = d.into.iter().map(|x| x.1).collect();
+            for (from, at, hub) in lost.into_iter().filter(|x| meant.contains(&x.2)) { if let Some(f) = s.around.file(g.at(from as usize).path()) { edges.entry(f).or_default().push((at, at + 1, hub, None)); } }
             for (i, _) in g.nodes().filter(|(_, n)| callable(n)) {
                 let direct = g.inc(i).map(|(e, _)| { let sure = e.confidence() > Confidence::Heuristic; (e, sure) });
-                for (e, sure) in direct.chain(v.above(i).flat_map(|m| g.inc(m)).map(|(e, _)| (e, false))) { if e.kind == EdgeKind::Calls && let Some(f) = s.around.file(&e.path()) { edges.entry(f).or_default().push((i, e, sure)); } }
+                for (e, sure) in direct.chain(v.above(i).flat_map(|m| g.inc(m)).map(|(e, _)| (e, false))) { if e.kind == EdgeKind::Calls && let Some(f) = s.around.file(&e.path()) { edges.entry(f).or_default().push((e.start, e.end, i as u32, Some(sure))); } }
             }
-            let mut out: Facts = vec![];
             for (f, src, calls) in syntax(s, "call")? {
                 let (mut x, mut to) = (vec![], vec![]);
-                for (i, e, sure) in edges.get(&f).into_iter().flatten() { if let Some(c) = calls.iter().filter(|c| c.start <= e.start && e.end <= c.end).min_by_key(|c| c.end - c.start) { x.push(*c); to.push((*i, *sure)); } }
-                out.extend(s.places("call", f, &src, &x).into_iter().zip(to).map(|(p, (i, sure))| (vec![id(i), Val::Id(p)], sure)));
+                for (start, end, i, sure) in edges.get(&f).into_iter().flatten() { if let Some(c) = calls.iter().filter(|c| c.start <= *start && *end <= c.end).min_by_key(|c| c.end - c.start) { x.push(*c); to.push((*i, *sure)); } }
+                for (p, (i, sure)) in s.places("call", f, &src, &x).into_iter().zip(to) { match sure { Some(sure) => d.links.push((i, p, sure)), None => d.out.push((i, p)) } }
             }
-            Ok(out)
+            Ok(d)
         }));
         db.add(About::new("target", &["place", "function"], move |i| Ok(aims(s, i, true))));
         db.add(About::new("denotes", &["place", "function"], move |i| Ok(aims(s, i, false))));
@@ -158,6 +165,11 @@ fn matches(s: &Setting, pattern: &str) -> Result<Vec<(u32, String, Vec<Match>)>>
     let mut by: BTreeMap<&str, Query> = BTreeMap::new();
     let mut why: BTreeMap<&str, Error> = BTreeMap::new();
     for p in &paths { let e = extension(p); if !by.contains_key(e) && !why.contains_key(e) && f.language(p).is_some() { match Pattern::compile(pattern, f.frames(p), &|s| f.parse(p, s)) { Ok(x) => { by.insert(e, Query { find: Some(x), limits: f.limits().clone(), ..Default::default() }); } Err(x) => { why.insert(e, x); } } } }
+    // A rule for style sheets says nothing in a project that has none yet.
+    if by.is_empty() && let Some(l) = f.languages().into_iter().find(|l| f.extension(l).is_ok_and(|e| { let p = format!("x.{e}"); !why.contains_key(e) && Pattern::compile(pattern, f.frames(&p), &|s| f.parse(&p, s)).is_ok() })) {
+        s.note(format!("`{pattern}` is valid in {l}, and there are no such files here."));
+        return Ok(vec![]);
+    }
     if by.is_empty() { return Err(why.into_values().next().unwrap_or_else(|| Error::invalid("no code to search"))); }
     let step = s.cx.progress.step(format!("look for `{pattern}`, by file"), paths.len());
     let mut out: Vec<_> = paths.par_iter().filter_map(|p| {

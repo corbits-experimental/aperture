@@ -1,6 +1,6 @@
 //! What is here, what is marked, and what nothing uses.
 
-use aperture_core::Abilities;
+use aperture_core::{Abilities, unused};
 use aperture_model::*;
 use aperture_module_api::*;
 use std::collections::BTreeMap;
@@ -38,12 +38,7 @@ impl Analysis for Unused {
         let (doubted, unsure, mut maybe) = (cx.unlinked()?.doubted(&g), cx.params.bool("unsure"), 0);
         let mut items = Vec::new();
         for (i, n) in g.symbols() {
-            let k = SymbolKind::parse(n.sub()).unwrap_or(SymbolKind::Other);
-            // Members may satisfy interfaces, and entry points are run by name.
-            if !ok(&n) || n.attrs().contains("\"framework\"") || k.is_member() || matches!(k, SymbolKind::Impl | SymbolKind::Module | SymbolKind::Other) || matches!(n.name(), "main" | "init" | "_" | "default") || n.name().starts_with("__") && n.name().ends_with("__") || n.name().starts_with("test") || n.name().starts_with("Test") || n.name().starts_with("Benchmark") { continue; }
-            // What an `impl` says, such as `type Item`, is for its trait.
-            let used = g.inc(i).any(|(e, j)| e.kind == EdgeKind::Contains && g.at(j).sub() == "impl") || g.inc(i).any(|(e, j)| e.kind.is_use() && !(g.at(j).sub() == "impl" && g.at(j).name() == n.name()) && !(g.at(j).path() == n.path() && n.start <= g.at(j).start && g.at(j).end <= n.end && g.at(j).kind == NodeKind::Symbol));
-            if used { continue; }
+            if !ok(&n) || !unused::told(cx, &n) || unused::users(cx, &g, i) != unused::Users::Nobody { continue; }
             // Shown to other files is not yet offered to other projects.
             if n.exported && !exported { match offered.is_public(&g, cx.files, i) { Some(false) => {} Some(true) => continue, None => { unknown += 1; continue } } }
             let doubt = doubted.contains(&(i as u32));

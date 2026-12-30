@@ -27,12 +27,14 @@ impl Span {
 pub enum SymbolKind {
     Function, Method, Constructor, Class, Struct, Enum, EnumMember, Interface, Trait, Impl,
     TypeAlias, Constant, Variable, Field, Property, Module, Macro, Other,
+    /// Of a style sheet: a rule for a class, a `--name`, and `@keyframes`.
+    Selector, CustomProperty, Keyframes,
 }
 impl SymbolKind {
-    pub const ALL: [SymbolKind; 18] = {
+    pub const ALL: [SymbolKind; 21] = {
         use SymbolKind::*;
         [Function, Method, Constructor, Class, Struct, Enum, EnumMember, Interface, Trait, Impl,
-         TypeAlias, Constant, Variable, Field, Property, Module, Macro, Other]
+         TypeAlias, Constant, Variable, Field, Property, Module, Macro, Other, Selector, CustomProperty, Keyframes]
     };
     pub fn as_str(self) -> &'static str {
         use SymbolKind::*;
@@ -42,6 +44,7 @@ impl SymbolKind {
             Trait => "trait", Impl => "impl", TypeAlias => "type_alias", Constant => "constant",
             Variable => "variable", Field => "field", Property => "property", Module => "module",
             Macro => "macro", Other => "other",
+            Selector => "selector", CustomProperty => "custom_property", Keyframes => "keyframes",
         }
     }
     pub fn from_code(c: u8) -> Self { Self::ALL.get(c as usize).copied().unwrap_or(SymbolKind::Other) }
@@ -113,6 +116,9 @@ pub const PACKAGE: &str = "package";
 /// What a file defines for all others although it is a module, as in TypeScript's
 /// `declare global`: a `HoldFact` of the file by this and the name.
 pub const FOR_ALL: &str = "global ";
+/// Before a name in what a file holds: the function whose result a test runner
+/// passes to parameters of this name. In place of a qualifier: such a parameter.
+pub const GIVEN: &str = "given ";
 /// Held by a class that extends what a call gives, `class Box extends
 /// tagged(Base)`: with `0` for that call, `1` for what is given to it, and so
 /// on. A function that makes such a class holds `0`, too: `@` if that is its
