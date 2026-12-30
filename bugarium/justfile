@@ -1,0 +1,54 @@
+set positional-arguments
+
+default:
+    @just --list
+
+build:
+    python3 bugs.py build
+
+browse: build
+    cargo +1.100.1 run --release --locked --manifest-path browser/Cargo.toml
+
+gallery:
+    cargo +1.100.1 run --locked --manifest-path browser/Cargo.toml -- --playground
+
+hot: build
+    browser/scripts/hot
+
+stories:
+    browser/scripts/hot --playground
+
+probe: build
+    mkdir -p browser/.deps
+    python3 browser/scripts/probe.py
+
+check:
+    python3 -m unittest test_bugs test_queue
+    python3 bugs.py check
+    cargo +1.100.1 test --locked --manifest-path browser/Cargo.toml
+
+audit:
+    python3 bugs.py audit
+
+search *query:
+    python3 bugs.py search "$*"
+
+tags:
+    python3 bugs.py tags
+
+show id:
+    python3 bugs.py show {{quote(id)}}
+
+scan:
+    python3 research/reverts.py
+    python3 research/hunt.py --scan
+    python3 research/investigate.py sync
+
+queue *args:
+    python3 research/investigate.py "$@"
+
+verify: build
+    python3 research/verify.py
+
+hunt *args:
+    python3 research/hunt.py "$@"

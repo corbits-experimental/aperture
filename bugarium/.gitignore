@@ -1,0 +1,11 @@
+*.sqlite*
+__pycache__/
+target/
+*.log
+# Local catalog, review decisions and research snapshots
+/entries/
+/reviews/
+/research/*
+!/research/*.py
+!/research/*.md
+.DS_Store
