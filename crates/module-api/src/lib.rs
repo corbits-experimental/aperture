@@ -498,7 +498,8 @@ pub struct FileProjection<'a> {
 #[derive(Clone)]
 pub struct FileEpoch {
     pub epoch: u64,
-    /// Changed files and both endpoints of added and removed import edges.
+    /// Changed nodes, other nodes in their files (for containment), and
+    /// both endpoints of added and removed import edges.
     pub affected: Option<Arc<std::collections::BTreeSet<NodeId>>>,
 }
 /// Independent, bounded namespaces for replaceable predicate entries.
@@ -509,6 +510,9 @@ pub trait FactsView: Sync {
     /// A graph epoch is local to this engine. The optional change set is
     /// exhaustive only relative to the immediately preceding epoch.
     fn file_epoch(&self, _graph: &Arc<CodeGraph>) -> Option<FileEpoch> { None }
+    /// Stable identity of the indexed inputs for this exact live graph.
+    /// Historical snapshots and adapters without revision tracking opt out.
+    fn graph_revision(&self, _graph: &Arc<CodeGraph>, _epoch: u64, _progress: &Progress) -> Result<Option<BlobId>> { Ok(None) }
     /// Transactional, bounded shards. Slot collisions are ordinary misses.
     fn predicate_shards(&self, _slot:PredicateSlot, shards:&[u8]) -> Result<Vec<Option<Vec<u8>>>> {
         Ok(vec![None;shards.len()])

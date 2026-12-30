@@ -1,8 +1,8 @@
 //! Reverse dependency indexing and traversal by stable identity.
-use super::{Dependencies, NodeId};
+use super::{Dependencies, NodeId, Progress, Result};
 // A sorted pair index supports both target lookups and updates without
 // scanning all incoming edges of a high-degree target to remove one owner.
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Reverse(std::collections::BTreeSet<(NodeId, NodeId)>);
 impl Reverse {
     pub(super) fn bytes(&self) -> usize {
@@ -21,20 +21,23 @@ impl Reverse {
         &self,
         changed: &std::collections::BTreeSet<NodeId>,
         transitive: bool,
-    ) -> std::collections::BTreeSet<NodeId> {
+        progress: &Progress,
+    ) -> Result<std::collections::BTreeSet<NodeId>> {
         let mut out = changed.clone();
         let mut pending: Vec<_> = changed.iter().copied().collect();
         while let Some(target) = pending.pop() {
+            progress.check()?;
             for &(_, source) in self
                 .0
                 .range((target, NodeId(0))..)
                 .take_while(|(t, _)| *t == target)
             {
+                progress.check()?;
                 if out.insert(source) && transitive {
                     pending.push(source);
                 }
             }
         }
-        out
+        Ok(out)
     }
 }

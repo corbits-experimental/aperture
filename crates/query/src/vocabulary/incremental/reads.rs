@@ -3,6 +3,8 @@ use super::{Arc, Cond, Plan, Set, Source, Supplier, Test, Val};
 #[derive(Default)]
 pub(super) struct Reads<'a> {
     pub(super) global: bool,
+    pub(super) owner: &'a str,
+    pub(super) target: Option<&'a str>,
     pub(super) reach: Vec<(&'a str, bool)>,
     pub(super) equality: Option<(&'a Source, &'a Source)>,
     pub(super) edges: Vec<(&'a str, bool)>,
@@ -11,7 +13,23 @@ pub(super) struct Reads<'a> {
 pub(super) enum Local<'a> {
     Value(&'a Source),
     Exists(&'a str, bool),
+    SelfLink(&'a str, bool),
     Property(&'a Source, &'a Test),
+}
+
+fn kind(set: &Set) -> Option<&str> {
+    let Set::From {
+        rel,
+        tests,
+        take: 0,
+    } = set
+    else {
+        return None;
+    };
+    let [(1, Test::Is(Val::Text(t)))] = tests.as_slice() else {
+        return None;
+    };
+    (rel == "things" && matches!(t.as_ref(), "file" | "function" | "type")).then_some(t)
 }
 
 impl<'a> Reads<'a> {
@@ -19,28 +37,45 @@ impl<'a> Reads<'a> {
         if !p.define.is_empty() || !(1..=2).contains(&p.find.len()) {
             return None;
         }
-        for (_, set) in &p.find {
-            let Set::From {
-                rel,
-                tests,
-                take: 0,
-            } = set
-            else {
-                return None;
-            };
-            if rel != "things"
-                || !matches!(tests.as_slice(),[(1,Test::Is(Val::Text(t)))] if matches!(t.as_ref(),"file"|"function"|"type"))
-            {
-                return None;
-            }
+        let owner = kind(&p.find[0].1)?;
+        let mut reads = Self {
+            owner,
+            ..Default::default()
+        };
+        let mut target = None;
+        if let Some((name, set)) = p.find.get(1) {
+            reads.target = Some(kind(set)?);
+            target = Some(name.as_str());
         }
-        let mut reads = Self::default();
-        let side = |v: &str| p.find.iter().position(|(name, _)| name == v);
         let safe = |rel: &str| inputs.iter().any(|s| s.reproducible(rel));
         let mut todo: Vec<_> = p.keep.iter().map(|c| (c, true)).collect();
         let mut bounded = p.find.len() == 1;
         while let Some((c, positive)) = todo.pop() {
+            let side = |v: &str| {
+                if v == p.find[0].0 {
+                    Some(0)
+                } else if Some(v) == target {
+                    Some(1)
+                } else {
+                    None
+                }
+            };
             match c {
+                // A correlated filter has the same dependency domain as a
+                // two-variable find. Its threshold and negation remain in
+                // the original plan; only a mandatory inner link bounds it.
+                Cond::Count(set, ..) | Cond::Some(set) if matches!(&**set, Set::Where { .. }) => {
+                    let Set::Where { set, var, cond } = &**set else {
+                        unreachable!()
+                    };
+                    if target.is_some() || p.find[0].0 == *var || !reads.reach.is_empty() {
+                        return None;
+                    }
+                    target = Some(var);
+                    reads.target = Some(kind(set)?);
+                    bounded = false;
+                    todo.push((cond, true));
+                }
                 Cond::And(cs) => todo.extend(cs.iter().map(|c| (c, positive))),
                 Cond::Or(cs) => todo.extend(cs.iter().map(|c| (c, false))),
                 Cond::In(var, set) => match set.as_ref() {
@@ -59,7 +94,9 @@ impl<'a> Reads<'a> {
                             return None;
                         };
                         let i = side(source)?;
-                        if p.find.len() == 2 && (side(var)? == i || p.find[0].1 != p.find[1].1) {
+                        if reads.target.is_some()
+                            && (side(var)? == i || reads.target != Some(owner))
+                        {
                             return None;
                         }
                         reads.reach.push((rel, *back ^ (i == 1)));
@@ -85,11 +122,14 @@ impl<'a> Reads<'a> {
                     }
                 }
                 Cond::Not(inner) => todo.push((inner, false)),
-                Cond::Link { var, rel, back, to } if safe(rel) => {
+                Cond::Link { var, rel, back, to }
+                    if safe(rel) || rel == "inside" || rel == "memberof" =>
+                {
                     let Set::Var(other) = &**to else { return None };
                     let i = side(var)?;
                     if i == side(other)? {
-                        return None;
+                        reads.local[i].push(Local::SelfLink(rel, *back));
+                        continue;
                     }
                     reads.edges.push((rel, *back ^ (i == 1)));
                     bounded |= positive;
@@ -145,12 +185,23 @@ impl Reads<'_> {
         inputs: &[Arc<dyn Supplier>],
         eligible: impl Fn(&dyn Supplier, &str) -> bool,
     ) -> bool {
-        let safe = |rel: &str| inputs.iter().any(|p| eligible(p.as_ref(), rel));
+        let safe = |rel: &str| rel == "inside" || inputs.iter().any(|p| eligible(p.as_ref(), rel));
         self.edges.iter().chain(&self.reach).all(|(r, _)| safe(r))
             && self.local.iter().flatten().all(|r| match r {
-                Local::Exists(r, _) => safe(r),
+                Local::Exists(r, _) | Local::SelfLink(r, _) => safe(r),
                 Local::Property(src, _) | Local::Value(src) => src.rel == "things",
             })
+    }
+    pub(super) fn uses_imports(&self) -> bool {
+        self.edges
+            .iter()
+            .chain(&self.reach)
+            .any(|(r, _)| *r != "inside")
+            || self
+                .local
+                .iter()
+                .flatten()
+                .any(|l| matches!(l, Local::Exists(..) | Local::SelfLink(..)))
     }
     pub(super) fn import_local(&self, inputs: &[Arc<dyn Supplier>]) -> bool {
         self.local_to(inputs, |p, r| p.import_filter(r).is_some())

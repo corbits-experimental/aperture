@@ -1,17 +1,23 @@
 //! Stable owner partitions. Only shards touched by a delta need to be
 //! copied when another query still reads the preceding snapshot.
-use super::{Arc, Group, Groups, NodeId, SHARDS, bucket};
+use super::{Arc, BlobId, Group, Groups, NodeId, SHARDS, bucket};
 #[derive(Clone, Default)]
 pub(super) struct Partitions {
     parts: Vec<Arc<Groups>>,
+    pub(super) hashes: Vec<Option<BlobId>>,
     stats: Vec<(usize, usize)>,
 }
 impl Partitions {
     pub(super) fn new() -> Self {
         Self {
             parts: (0..SHARDS).map(|_| Arc::new(Groups::new())).collect(),
+            hashes: vec![None; SHARDS as usize],
             stats: vec![(0, 0); SHARDS as usize],
         }
+    }
+    pub(super) fn restore(&mut self, n: u8, groups: Groups) {
+        self.parts[n as usize] = Arc::new(groups);
+        self.summarize(n);
     }
     pub(super) fn into_groups(self) -> Groups {
         self.parts

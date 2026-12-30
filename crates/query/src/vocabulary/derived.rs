@@ -12,11 +12,30 @@ use crate::{
 use aperture_model::{Error, PredicateSchema, Result};
 use std::sync::{Arc, Mutex, OnceLock};
 mod definition;
+mod join;
+mod persistence;
 mod product;
 mod resident;
+mod structured;
+mod yielding;
 pub use definition::{extend, inline};
 use product::Product;
 use std::collections::BTreeMap;
+
+/// The current vocabulary ABI uses static strings. Bound the amount of
+/// permanent storage a long-running server can allocate for ad hoc names.
+fn reserve(word: &str) -> Result<()> {
+    static NAMES: Mutex<std::collections::BTreeSet<String>> =
+        Mutex::new(std::collections::BTreeSet::new());
+    let mut names = NAMES.lock().unwrap();
+    if word.len() > 128 || (names.len() >= 16384 && !names.contains(word)) {
+        return Err(Error::invalid(
+            "derived word exceeds the vocabulary budget (128 bytes per name, 16384 distinct names)",
+        ));
+    }
+    names.insert(word.into());
+    Ok(())
+}
 
 #[derive(Clone)]
 struct Derived {

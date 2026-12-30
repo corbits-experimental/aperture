@@ -1,13 +1,12 @@
 //! Compare owner dependencies and collect dirty identities for the unchanged planner.
 use super::{
-    Checked, Database, Dependencies, Error, FxHashMap, Group, Result, Setting, Update, bucket,
+    Database, Dependencies, Error, FxHashMap, Group, Result, Setting, Update, bucket,
     closure::closure, domain::Domain, entities, observations::local, reads::Reads,
 };
 impl Update {
     pub(super) fn compare(
         &mut self,
         s: &Setting,
-        q: &Checked,
         db: &Database,
         reads: &Reads,
     ) -> Result<Option<Vec<u32>>> {
@@ -24,13 +23,13 @@ impl Update {
             ..
         } = self;
         if reads.global && self.domain.is_none() {
-            self.domain = Domain::build(s, db, q.items[1].1[0], reads, budget)?;
+            self.domain = Domain::build(s, db, reads, budget)?;
             if self.domain.is_none() {
                 return Ok(None);
             }
         }
         let domain = &self.domain;
-        let mut signatures = if reads.reach.is_empty() {
+        let mut signatures = if owners.is_empty() || reads.reach.is_empty() {
             None
         } else {
             let Some(keys) = closure(
@@ -60,7 +59,7 @@ impl Update {
             let old = prev.remove(&key);
 
             let Some(left) =
-                budget.checked_sub(192 + reads.local[0].len() + reads.edges.len() * 32)
+                budget.checked_sub(256 + reads.local[0].len() * 20 + reads.edges.len() * 32)
             else {
                 return Ok(None);
             };
@@ -91,26 +90,29 @@ impl Update {
             }
             for link in links.as_deref().unwrap_or_default() {
                 let mut edges = vec![];
+                let cost = 96 + reads.local[1].len() * 20;
+                let max = (*budget / cost).min(most - total);
+                let mut over = false;
                 link.of(i, &mut |j, sure| {
                     if let Some(n) = s.node(j)
-                        && entities::accepts(q.items[1].1[0], &n)
+                        && entities::accepts(reads.target.unwrap(), &n)
                     {
-                        edges.push((n.id, sure));
+                        if edges.len() < max {
+                            edges.push((n.id, sure))
+                        } else {
+                            over = true
+                        }
                     }
                 })?;
-                total += edges.len();
-                if total > most {
+                if over {
                     return Ok(None);
                 }
-                let Some(left) =
-                    budget.checked_sub(edges.len().saturating_mul(96 + reads.local[1].len()))
-                else {
-                    return Ok(None);
-                };
-                *budget = left;
+                total += edges.len();
+                *budget -= edges.len() * cost;
                 edges.sort_unstable();
                 if !reads.local[1].is_empty() {
                     for &(id, _) in &edges {
+                        s.cx.progress.check()?;
                         let entry = match targets.entry(id) {
                             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
                             std::collections::hash_map::Entry::Vacant(e) => {

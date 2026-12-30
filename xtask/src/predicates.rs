@@ -150,11 +150,19 @@ fn violations(file: &str, source: &Scan, schemas: &BTreeSet<String>) -> Vec<Stri
                 file,
                 "crates/engine/src/analyze.rs"
                     | "crates/module-api/src/batch.rs"
+                    | "crates/query/src/vocabulary/derived/persistence.rs"
                     | "crates/query/src/vocabulary/incremental/storage.rs"
+            ),
+            "graph_revision" => !matches!(
+                file,
+                "crates/engine/src/analyze.rs"
+                    | "crates/query/src/vocabulary/incremental/refresh.rs"
+                    | "crates/query/src/vocabulary/derived/persistence.rs"
             ),
             "file_epoch" => !matches!(
                 file,
                 "crates/query/src/vocabulary/incremental/refresh.rs"
+                    | "crates/query/src/vocabulary/derived/persistence.rs"
                     | "crates/query/src/vocabulary/derived/resident.rs"
                     | "crates/engine/src/analyze.rs"
                     | "crates/engine/src/state.rs"
@@ -209,6 +217,26 @@ pub(super) fn check(root: &Path, packages: &[serde_json::Value]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn derived_persistence_owns_join_storage() {
+        let mut scan = Scan::default();
+        scan.visit_file(
+            &syn::parse_file(
+                "fn f(){ files.file_epoch(g); files.graph_revision(g,epoch,progress); files.predicate_shards(s, ids); files.publish_predicate(s, rows); }",
+            )
+            .unwrap(),
+        );
+        let errors = |unit: &str| {
+            violations(
+                &format!("crates/query/src/vocabulary/derived/{unit}.rs"),
+                &scan,
+                &BTreeSet::new(),
+            )
+        };
+        assert!(errors("persistence").is_empty());
+        assert_eq!(errors("resident").len(), 3);
+        assert_eq!(errors("yielding").len(), 4);
+    }
     #[test]
     fn imports_and_macros_obey_the_same_boundaries() {
         let mut scan = Scan::default();

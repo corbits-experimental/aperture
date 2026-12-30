@@ -1,9 +1,10 @@
 //! Compare target domains and value buckets for global joins.
 use super::observations::{ScalarKey, scalar};
 use super::{
-    BTreeMap, BlobId, Database, NodeId, NodeKind, OnceLock, Result, Setting, Source, digest,
-    entities, observations::local, reads::Reads,
+    BTreeMap, BlobId, Database, NodeId, OnceLock, Result, Setting, Source, digest, entities,
+    observations::local, reads::Reads,
 };
+use super::{Deserialize, Serialize};
 // A key identifies one equality class. None is the wildcard for unknown
 // values, which can join any class. A Cartesian join has one wildcard class.
 type Key = Option<BlobId>;
@@ -19,10 +20,11 @@ fn keys(db: &Database, i: u32, src: Option<&Source>) -> Result<Vec<Key>> {
         })
         .collect()
 }
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 struct Bucket {
     targets: BTreeMap<NodeId, BlobId>,
     owners: std::collections::BTreeSet<NodeId>,
+    #[serde(skip)]
     fingerprint: OnceLock<BlobId>,
 }
 impl Bucket {
@@ -37,25 +39,48 @@ impl Bucket {
         Ok(Some(*self.fingerprint.get_or_init(|| id)))
     }
 }
-#[derive(PartialEq)]
+#[derive(PartialEq, Serialize, Deserialize)]
 struct Entry {
     owners: Vec<Key>,
     targets: Vec<Key>,
-    value: BlobId,
+    value: Option<BlobId>,
 }
 impl Entry {
-    fn read(db: &Database, i: u32, reads: &Reads) -> Result<Self> {
-        Ok(Self {
-            owners: keys(db, i, reads.equality.map(|x| x.0))?,
-            targets: keys(db, i, reads.equality.map(|x| x.1))?,
-            value: digest(&local(db, i, &reads.local[1])?)?,
-        })
+    // Keep both memberships. For example a file and a function can join
+    // on path; a change to either side updates the corresponding bucket.
+    fn read(s: &Setting, db: &Database, i: usize, reads: &Reads) -> Result<Option<Self>> {
+        let node = s.graph.at(i);
+        let owner = entities::accepts(reads.owner, &node);
+        let target = entities::accepts(reads.target.unwrap(), &node);
+        if !owner && !target {
+            return Ok(None);
+        }
+        let i = i as u32;
+        Ok(Some(Self {
+            owners: if owner {
+                keys(db, i, reads.equality.map(|x| x.0))?
+            } else {
+                vec![]
+            },
+            targets: if target {
+                keys(db, i, reads.equality.map(|x| x.1))?
+            } else {
+                vec![]
+            },
+            value: if target {
+                Some(digest(&local(db, i, &reads.local[1])?)?)
+            } else {
+                None
+            },
+        }))
     }
 }
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(super) struct Domain {
     entries: BTreeMap<NodeId, Entry>,
+    target_count: usize,
     buckets: BTreeMap<Key, Bucket>,
+    #[serde(skip)]
     all: OnceLock<BlobId>,
 }
 impl Domain {
@@ -63,15 +88,16 @@ impl Domain {
         self.entries.len() * 384 + self.buckets.len() * 192
     }
     pub(super) fn len(&self) -> usize {
-        self.entries.len()
+        self.target_count
     }
     fn insert(&mut self, id: NodeId, entry: Entry) {
+        self.target_count += usize::from(entry.value.is_some());
         for &k in &entry.owners {
             self.buckets.entry(k).or_default().owners.insert(id);
         }
         for &k in &entry.targets {
             let group = self.buckets.entry(k).or_default();
-            group.targets.insert(id, entry.value);
+            group.targets.insert(id, entry.value.unwrap());
             group.fingerprint.take();
         }
         self.entries.insert(id, entry);
@@ -80,23 +106,24 @@ impl Domain {
     pub(super) fn build(
         s: &Setting,
         db: &Database,
-        kind: &str,
         reads: &Reads,
         budget: &mut usize,
     ) -> Result<Option<Self>> {
         let mut index = Self::default();
-        for i in entities::domain(s, kind) {
+        for (i, node) in s.graph.nodes() {
             s.cx.progress.check()?;
+            let Some(entry) = Entry::read(s, db, i, reads)? else {
+                continue;
+            };
             let Some(left) = budget.checked_sub(768 + reads.local[1].len() * 32) else {
                 return Ok(None);
             };
             *budget = left;
-            index.insert(s.graph.at(i as usize).id, Entry::read(db, i, reads)?);
+            index.insert(node.id, entry);
         }
         Ok(Some(index))
     }
-    // Only a verified file delta can call patch: both sides share the file
-    // domain. Revisit owners of the old and new keys, including unknowns.
+    // Revisit owners of the old and new keys, including unknowns.
     pub(super) fn patch(
         &mut self,
         s: &Setting,
@@ -110,13 +137,14 @@ impl Domain {
             let new = s
                 .graph
                 .idx(id)
-                .filter(|&i| s.graph.at(i).kind == NodeKind::File)
-                .map(|i| Entry::read(db, i as u32, reads))
-                .transpose()?;
+                .map(|i| Entry::read(s, db, i, reads))
+                .transpose()?
+                .flatten();
             if self.entries.get(&id) == new.as_ref() {
                 continue;
             }
             if let Some(old) = self.entries.remove(&id) {
+                self.target_count -= usize::from(old.value.is_some());
                 for &k in &old.owners {
                     self.buckets.get_mut(&k).unwrap().owners.remove(&id);
                 }

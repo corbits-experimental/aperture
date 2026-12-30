@@ -66,9 +66,9 @@ type Groups = BTreeMap<NodeId, Group>;
 
 // Changing evaluator semantics requires a version bump even when the
 // representation of a checked plan stays unchanged.
-const EVALUATOR_VERSION: u32 = 7;
+const EVALUATOR_VERSION: u32 = 8;
 const SHARDS: u8 = 64;
-const MAX_SHARD: usize = 8 << 20;
+use super::checkpoint::MAX_SHARD;
 fn bucket(id: NodeId) -> u8 {
     id.0 as u8 % SHARDS
 }
@@ -81,6 +81,9 @@ struct Resident {
     reverse: Reverse,
 }
 struct Update {
+    revision: Option<BlobId>,
+    verified: bool,
+    shard_reads: usize,
     domain: Option<Domain>,
     contract: BlobId,
     slot: u8,
@@ -104,7 +107,7 @@ pub(super) fn project(
     count: bool,
     inputs: &[Arc<dyn Supplier>],
 ) -> Result<Option<IndexRows>> {
-    if !s.materialize() {
+    if !s.materialize() || s.old {
         return Ok(None);
     }
     let Some(reads) = Reads::compile(&q.plan, inputs) else {
@@ -116,7 +119,7 @@ pub(super) fn project(
     if update.sparse {
         reads.bind(s, db, inputs);
     }
-    let Some(dirty) = update.compare(s, q, db, &reads)? else {
+    let Some(dirty) = update.compare(s, db, &reads)? else {
         return Ok(None);
     };
     let misses = dirty.len();
@@ -146,6 +149,7 @@ impl Update {
         if count && q.plan.keep.is_none() {
             let targets = self.domain.as_ref().unwrap().len();
             for &i in &dirty {
+                s.cx.progress.check()?;
                 next.edit(g.at(i as usize).id)
                     .get_mut(&g.at(i as usize).id)
                     .unwrap()
@@ -193,6 +197,7 @@ impl Update {
             ..
         } = self;
         for (&id, group) in prev {
+            s.cx.progress.check()?;
             reverse.update(id, &group.deps, false);
         }
         changed.extend(prev.keys().map(|&id| bucket(id)));
@@ -207,7 +212,19 @@ impl Update {
                 "more than {most} derived rows; check query_rows"
             )));
         }
-        let written = storage::publish(store_for(s), self.slot, self.contract, next, changed)?;
+        let index_bytes = self.domain.as_ref().map_or(0, Domain::bytes) + reverse.bytes();
+        let checkpoint = self
+            .revision
+            .filter(|_| !self.verified)
+            .map(|r| (r, index_bytes, (&self.domain, &*reverse)));
+        let written = storage::publish(
+            store_for(s),
+            self.slot,
+            self.contract,
+            next,
+            changed,
+            checkpoint,
+        )?;
         let Self {
             next,
             owners,
@@ -216,13 +233,10 @@ impl Update {
             reverse,
             contract,
             recent,
-            resident,
             prev,
             ..
         } = self;
-        if next.bytes() + domain.as_ref().map_or(0, Domain::bytes) + reverse.bytes()
-            <= s.cx.config.limits.share(2)
-        {
+        if next.bytes() + index_bytes <= s.cx.config.limits.share(2) {
             *recent.lock().unwrap() = Some(Resident {
                 domain,
                 contract,
@@ -233,9 +247,14 @@ impl Update {
         }
         if s.cx.params.bool("explain") {
             let shards = if written == 1 { "shard" } else { "shards" };
-            let reads = if resident { 0 } else { SHARDS };
+            let reads = self.shard_reads;
+            let source = if self.verified {
+                ", verified restart"
+            } else {
+                ""
+            };
             let checked = owners.len();
-            s.note(format!("{}: {} reused, {misses} recomputed, {} removed owners, {checked} checked, {written} {shards} written, {reads} shards read, {checked} owners visited, {} closure nodes",schema.name,owner_count-misses,prev.len(),self.closure_nodes));
+            s.note(format!("{}: {} reused, {misses} recomputed, {} removed owners, {checked} checked, {written} {shards} written, {reads} shards read, {checked} owners visited, {} closure nodes{source}",schema.name,owner_count-misses,prev.len(),self.closure_nodes));
         }
         Ok(next.index(schema.value.is_some()))
     }

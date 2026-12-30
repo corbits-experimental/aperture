@@ -17,7 +17,7 @@ impl Op {
     /// The same, or `None` if one of them is unknown.
     pub fn told(self, a: &Val, b: &Val) -> Option<bool> { if *a == Val::Unknown || *b == Val::Unknown { None } else { Some(self.vals(a, b)) } }
     /// Values of different sorts are different, and neither is the greater.
-    fn vals(self, a: &Val, b: &Val) -> bool { if std::mem::discriminant(a) == std::mem::discriminant(b) { self.ok(a, b) } else { self == Op::Ne } }
+    fn vals(self, a: &Val, b: &Val) -> bool { if a.kind() == b.kind() { self.ok(a, b) } else { self == Op::Ne } }
 }
 
 /// A condition on one column.
@@ -43,7 +43,7 @@ impl Test {
         }
     }
     fn label(&self) -> String {
-        let v = |v: &Val| match v { Val::Text(s) => format!("{s:?}"), Val::Int(i) => i.to_string(), Val::Id(i) => format!("#{i}"), Val::Unknown => "unknown".into() };
+        let v = |v: &Val| match v { Val::Text(s) => format!("{s:?}"), Val::Int(i) => i.to_string(), Val::Real(r) => r.to_string(), Val::Id(i) => format!("#{i}"), Val::Unknown => "unknown".into() };
         match self { Test::Is(x) => format!("= {}", v(x)), Test::Than(o, x) => format!("{} {}", o.sign(), v(x)), Test::Under(p) => format!("under {p:?}"), Test::Like { glob, .. } => format!("like {glob:?}") }
     }
 }
@@ -116,7 +116,7 @@ pub enum Cond {
     Not(Box<Cond>), And(Vec<Cond>), Or(Vec<Cond>),
 }
 /// A number and so much more; anything else stays as it is.
-pub fn plus(v: Val, n: i64) -> Val { match v { Val::Int(i) => Val::Int(i.saturating_add(n)), v => v } }
+pub fn plus(v: Val, n: i64) -> Val { match v { Val::Int(i) => Val::Int(i.saturating_add(n)), Val::Real(r) => Val::real(r.get() + n as f64), v => v } }
 fn add(out: &mut Vec<String>, more: Vec<String>) { for m in more { if !out.contains(&m) { out.push(m); } } }
 impl Set {
     pub fn from(rel: &str, tests: Vec<(usize, Test)>, take: usize) -> Set { Set::From { rel: rel.into(), tests, take } }

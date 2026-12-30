@@ -1154,3 +1154,21 @@ else:
     assert_ne!(p.raw(&["--trust","ask",q]).0,0);
     assert_eq!(count("runs"),4);
 }
+
+#[test]
+fn restart_restores_joins_and_invalidates_hidden_bindings() {
+    let p = P::new(&[
+        ("a.ts", "export * from './b';\n"),
+        ("b.ts", "export * from './c';\nexport const b = 1;\n"),
+        ("c.ts", "export const c = 2;\n"),
+    ]);
+    let query = "derive trails = find files a, files b, files c where a reexports b and b reexports c and b.lines > 1 yield { source: a, target: c }; find trails t show t.source.path, t.target.path";
+    let ask = || p.json(&["-f", "json", "ask", "--explain", query]);
+    let first = ask();
+    let second = ask();
+    assert!(second.to_string().contains("0 owners visited, verified restart"), "{second}");
+    assert_eq!(first["rows"], json!([["a.ts", "c.ts"]]), "{first}");
+    assert_eq!(first["rows"], second["rows"]);
+    p.write(&[("b.ts", "export * from './c';\n")]);
+    assert_eq!(ask()["rows"], json!([]));
+}

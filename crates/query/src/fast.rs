@@ -539,6 +539,22 @@ pub fn between(op: Op, low: i64, high: i64, n: i64) -> (bool, bool) {
         Op::Eq => (low == n && high == n, low <= n && n <= high), Op::Ne => (high < n || low > n, !(low == n && high == n)),
     }
 }
+/// Traverse a functional endpoint. Uncertain references are useful for
+/// candidate joins but cannot establish a definite projected value.
+pub(crate) fn navigate(db:&Database, i:u32, via:&[crate::plan::Source], mut visit:impl FnMut(u32))->Result<Option<u32>> {
+    let mut at=i;
+    for s in via {
+        let choices=values(db,std::slice::from_ref(s),at)?;
+        let [(Val::Id(next),sure)]=choices.as_slice() else{return Ok(None)};
+        visit(*next);
+        if !sure{return Ok(None)}
+        at=*next;
+    }
+    Ok(Some(at))
+}
+pub(crate) fn near(db:&Database,i:u32,via:&[crate::plan::Source])->Result<Option<u32>>{
+    navigate(db,i,via,|_|{})
+}
 /// What a property is; more than one if it is written in several places.
 pub fn values(db: &Database, from: &[Source], i: u32) -> Result<Vec<(Val, bool)>> {
     let mut out: Vec<(Val, bool)> = vec![];

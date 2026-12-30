@@ -373,7 +373,7 @@ impl Engine {
                 let mut g = self.graph.lock().unwrap();
                 let epoch = self.epoch.fetch_add(1, Ordering::SeqCst) + 1;
                 if self.track_files.load(Ordering::SeqCst) {
-                    *self.file_changes.lock().unwrap() = g.as_ref().map(|g| crate::file_epoch::changes(g, &delta, epoch));
+                    *self.file_changes.lock().unwrap() = g.as_ref().and_then(|g| crate::file_epoch::changes(g, &delta, epoch, self.config.limits.share(1)));
                 }
                 // Someone still reads the old graph: they keep it, and the
                 // next question loads the new one.

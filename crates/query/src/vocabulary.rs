@@ -14,9 +14,11 @@ pub mod registry;
 mod graph;
 pub mod history;
 mod live;
+mod checkpoint;
 mod incremental;
 mod entities;
 mod schema;
+mod records;
 
 pub use aperture_core::around::{Around, callable, is_type};
 pub use live::{Linked, Told};
@@ -87,11 +89,12 @@ pub struct Setting<'a> { pub cx: &'a AnalysisContext<'a>, pub graph: Arc<CodeGra
     /// Does a use that could not be linked count for all that has its name?
     pub by_name: bool,
     /// What whoever reads the answer should know.
+    proofs: Mutex<FxHashMap<u32,Arc<records::Proof>>>,
     projections: Mutex<FxHashMap<&'static str, SharedRows>>,
     notes: Mutex<std::collections::BTreeSet<String>>, book: Mutex<Book>, ends: Mutex<FxHashMap<u32, Arc<[(u32, u32)]>>>, texts: Mutex<FxHashMap<u32, Option<Arc<str>>>>, unlinked: OnceLock<Arc<Unlinked>> }
 impl<'a> Setting<'a> {
     fn materialize(&self) -> bool { self.cx.params.0.get("materialize").and_then(|v| v.as_bool()) != Some(false) }
-    pub fn new(cx: &'a AnalysisContext<'a>, commits: usize, now: i64, history: bool) -> Result<Self> { let graph = cx.graph()?; Ok(Setting { cx, around: cx.around()?, graph, commits, now, history: history && cx.vcs.is_some(), old: !history, by_name: true, projections: Default::default(), notes: Default::default(), book: Default::default(), ends: Default::default(), texts: Default::default(), unlinked: OnceLock::new() }) }
+    pub fn new(cx: &'a AnalysisContext<'a>, commits: usize, now: i64, history: bool) -> Result<Self> { let graph = cx.graph()?; Ok(Setting { cx, around: cx.around()?, graph, commits, now, history: history && cx.vcs.is_some(), old: !history, by_name: true, proofs: Default::default(), projections: Default::default(), notes: Default::default(), book: Default::default(), ends: Default::default(), texts: Default::default(), unlinked: OnceLock::new() }) }
     /// Uses that lead nowhere for certain.
     pub(crate) fn unlinked(&self) -> &Unlinked {
         self.unlinked.get_or_init(|| {

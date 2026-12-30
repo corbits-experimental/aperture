@@ -23,9 +23,21 @@ pub struct Kind { pub word: &'static str, pub gives: Type, pub set: Set }
 /// of these types: `files f where f uses g` counts all code in a file, but
 /// `anything f where f uses g` only the code outside its functions.
 pub struct Verb { pub word: &'static str, pub of: &'static [Type], pub to: &'static [Type], pub rel: &'static str, pub back: bool, pub chain: Option<Chain> }
+/// An entity-valued column. Relation lookup preserves identity across joins.
+pub struct Endpoint { pub of:Type, pub word:&'static str, pub target:Type, pub rel:&'static str }
+impl Words {
+    pub fn endpoint(&self, types:&[Type], word:&str)->Option<&Endpoint>{
+        self.endpoints.iter().find(|e|e.word==word && types==[e.of])
+    }
+    /// Endpoint metadata determines identity even for suppliers that registered
+    /// the display label as a text property.
+    pub(crate) fn property_sort(&self, p: &Prop) -> Sort {
+        self.endpoint(p.of, proper(p.word)).map_or(p.sort, |e| Sort::Endpoint(e.target))
+    }
+}
 impl Words {
     /// `x.WORD` is a thing too: what closest around `x` is one.
-    pub fn around(&self, w: &str) -> bool { matches!(w, "function" | "file") }
+    pub fn around(&self, w: &str) -> bool { matches!(w, "function" | "file") || self.endpoints.iter().any(|e|e.word==w) }
 }
 impl Verb { pub fn new(word: &'static str, of: &'static [Type], to: &'static [Type], rel: &'static str) -> Self { Verb { word, of, to, rel, back: false, chain: None } } }
 /// Links from thing to thing, `rel` or else those of the verb, and one more at
@@ -35,7 +47,7 @@ impl Verb { pub fn new(word: &'static str, of: &'static [Type], to: &'static [Ty
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Chain { pub rel: &'static str, pub first: Option<(&'static str, bool)>, pub last: Option<(&'static str, bool)> }
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Sort { Text, Path, Number, YesNo, Date, /// Text with few values, so that one that is nowhere is a mistake.
+pub enum Sort { Json, Text, Path, Number, YesNo, Date, Endpoint(Type), /// Text with few values, so that one that is nowhere is a mistake.
     Choice }
 /// `lines`; `old` says where the value at another revision is, and in which
 /// column the revision.
@@ -88,7 +100,7 @@ pub enum Was {
 pub struct Holds { pub of: Type, pub gives: Type, pub rel: &'static str }
 
 #[derive(Default)]
-pub struct Words { pub kinds: Vec<Kind>, pub verbs: Vec<Verb>, pub props: Vec<Prop>, pub since: Vec<Since>, pub holds: Vec<Holds>, pub within: Vec<Within>, pub along: Vec<Along>, pub named: Vec<Named>,
+pub struct Words { pub endpoints:Vec<Endpoint>, pub kinds: Vec<Kind>, pub verbs: Vec<Verb>, pub props: Vec<Prop>, pub since: Vec<Since>, pub holds: Vec<Holds>, pub within: Vec<Within>, pub along: Vec<Along>, pub named: Vec<Named>,
     pub was: Vec<(&'static str, Was)>,
     /// What a thing of this type is shown with unless a query says what to
     /// show: a commit without who and when says little.
@@ -102,7 +114,7 @@ pub fn spelled(word: &str, w: &str) -> bool { word.split('|').any(|x| x == w) }
 pub fn proper(word: &'static str) -> &'static str { word.split('|').next().unwrap_or(word) }
 impl Words {
     pub fn add(&mut self, o: Words) {
-        self.kinds.extend(o.kinds); self.verbs.extend(o.verbs); self.props.extend(o.props); self.since.extend(o.since); self.holds.extend(o.holds); self.within.extend(o.within); self.along.extend(o.along); self.named.extend(o.named);
+        self.endpoints.extend(o.endpoints); self.kinds.extend(o.kinds); self.verbs.extend(o.verbs); self.props.extend(o.props); self.since.extend(o.since); self.holds.extend(o.holds); self.within.extend(o.within); self.along.extend(o.along); self.named.extend(o.named);
         self.was.extend(o.was); self.beside.extend(o.beside); self.later.extend(o.later); self.extensions.extend(o.extensions);
         // What one module lacks another may bring.
         let mut later = std::mem::take(&mut self.later);
@@ -141,7 +153,7 @@ impl Words {
         self.was.iter().flat_map(|(p, w)| p.split('|').map(move |x| (x, *w))).filter(|(x, _)| x.split(' ').count() <= next.len() && x.split(' ').zip(next).all(|(a, b)| a == *b)).map(|(x, w)| (w, x.split(' ').count())).max_by_key(|x| x.1)
     }
     pub fn since(&self, next: &[&str]) -> Option<(&'static str, usize)> { Self::phrase(self.since.iter().map(|v| &v.word), next) }
-    pub fn is_word(&self, w: &str) -> bool { self.kind(w).is_some() || self.prop(w).is_some() || self.verbs.iter().any(|v| spelled(v.word, w)) }
+    pub fn is_word(&self, w: &str) -> bool { self.kind(w).is_some() || self.props.iter().any(|p| spelled(p.word,w) && !p.from.rel.starts_with("assertion:")) || self.verbs.iter().any(|v| spelled(v.word, w)) }
     pub fn all(&self) -> Vec<&'static str> {
         let mut v: Vec<&'static str> = self.kinds.iter().map(|k| k.word).chain(self.props.iter().map(|k| k.word)).chain(self.verbs.iter().map(|k| k.word)).map(proper).collect();
         v.sort_unstable();

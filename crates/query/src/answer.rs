@@ -3,7 +3,7 @@
 use crate::check::{Checked, Col, Having};
 use crate::fast::{self, Step};
 use crate::plan::{Plan, Set, Test};
-use crate::relation::{Database, Link, Val};
+use crate::relation::{Link, Val};
 use crate::sets::Bits;
 use crate::words::Sort;
 use aperture_model::{Error, Result};
@@ -12,7 +12,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 pub use crate::world::{Thing,World,named};
-pub struct Table { pub columns: Vec<String>, pub rows: Vec<Vec<Value>>, /// How sure each row is.
+pub struct Table { pub(crate) structured:Vec<bool>, pub columns: Vec<String>, pub rows: Vec<Vec<Value>>, /// How sure each row is.
     pub sure: Vec<Sure>, /// Rows left out by the limit.
     pub more: usize, /// Rows left out as they rest only on a name.
     pub guesses: usize, pub steps: Vec<Step>, pub notes: Vec<String>, /// If asked for: what each row found.
@@ -66,8 +66,17 @@ fn remarks(q: &Checked, w: &dyn World) -> Result<Vec<String>> { let mut n = seve
 
 /// How a value that nobody knows is shown.
 const UNKNOWN: &str = "unknown";
-fn number(v: &Value) -> f64 { v.as_f64().or_else(|| v.as_array().and_then(|a| a.first()?.as_f64())).unwrap_or(f64::MIN) }
-fn compare(a: &Value, b: &Value) -> Ordering { if let (Some(x), Some(y)) = (a.as_i64(), b.as_i64()) { return x.cmp(&y); } match (a, b) { (Value::String(a), Value::String(b)) => a.cmp(b), (Value::Bool(a), Value::Bool(b)) => a.cmp(b), _ => number(a).total_cmp(&number(b)) } }
+fn number(v: &Value) -> Option<Val> {
+    let v = v.as_array().and_then(|a| a.first()).unwrap_or(v);
+    v.as_i64().map(Val::Int).or_else(|| v.as_f64().map(Val::real))
+}
+fn compare(a: &Value, b: &Value) -> Ordering {
+    match (a, b) {
+        (Value::String(a), Value::String(b)) => a.cmp(b),
+        (Value::Bool(a), Value::Bool(b)) => a.cmp(b),
+        _ => number(a).cmp(&number(b)),
+    }
+}
 /// `12`, or `[12, 15]` if it is only known to lie between them.
 fn range(low: usize, high: usize) -> Value { if low == high { json!(low) } else { json!([low, high]) } }
 pub use aperture_model::date;
@@ -115,13 +124,13 @@ pub fn answer(q: &Checked, w: &dyn World, then: Option<&Keys>, near: Option<&Key
             things: q.items.iter().zip(r).map(|((n, _), i)| (n.clone(), w.thing(*i))).collect(),
             trail: match paths.as_mut() { Some(p) => p.to(*r.last().unwrap())?.into_iter().map(|(i, s)| (w.thing(i), s)).filter(|t| !t.0.label.is_empty()).collect(), None => vec![] },
         })).collect::<Result<_>>()? };
-        return Ok(Table { columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: v, sure, more, guesses: left, steps: got.steps, notes: remarks(q, w)?, found, since: None });
+        return Ok(Table { structured:q.show.iter().map(|(_,c)|matches!(c,Col::Prop{sort:Sort::Json,..})).collect(), columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: v, sure, more, guesses: left, steps: got.steps, notes: remarks(q, w)?, found, since: None });
     } else { (groups(q, w, &rows, &mut paths)?, q.sort.iter().map(|s| s.1).collect()) };
     out.sort_by(|a, b| by(&a.2, &b.2, &sort));
     let more = out.len().saturating_sub(limit);
     out.truncate(limit);
     let sure = out.iter().map(|r| Sure::of(r.1)).collect();
-    Ok(Table { columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: out.into_iter().map(|r| r.0).collect(), sure, more, guesses: 0, steps: got.steps, notes: remarks(q, w)?, found: vec![], since: None })
+    Ok(Table { structured:q.show.iter().map(|(_,c)|matches!(c,Col::Prop{sort:Sort::Json,..})).collect(), columns: q.show.iter().map(|s| s.0.clone()).collect(), rows: out.into_iter().map(|r| r.0).collect(), sure, more, guesses: 0, steps: got.steps, notes: remarks(q, w)?, found: vec![], since: None })
 }
 fn by(a: &[Value], b: &[Value], down: &[bool]) -> Ordering { a.iter().zip(b).zip(down).map(|((a, b), d)| match (a.as_str() == Some(UNKNOWN), b.as_str() == Some(UNKNOWN)) { (true, false) => Ordering::Greater, (false, true) => Ordering::Less, _ => if *d { compare(b, a) } else { compare(a, b) } }).find(|o| o.is_ne()).unwrap_or(Ordering::Equal) }
 
@@ -152,12 +161,7 @@ impl Paths<'_, '_> {
     }
 }
 
-/// What one thing leads to by the next, if by all of them.
-fn near(db: &Database, i: u32, via: &[crate::plan::Source]) -> Result<Option<u32>> {
-    let mut at = Some(i);
-    for s in via { at = match at { Some(i) => fast::values(db, std::slice::from_ref(s), i)?.into_iter().find_map(|v| if let Val::Id(i) = v.0 { Some(i) } else { None }), None => None }; }
-    Ok(at)
-}
+use crate::fast::near;
 /// Columns that belong to single rows.
 fn values(q: &Checked, w: &dyn World, cols: &[&Col], rows: &Rows, paths: &mut Option<Paths>) -> Result<Vec<Vec<Value>>> {
     let db = w.db();
@@ -173,7 +177,7 @@ fn values(q: &Checked, w: &dyn World, cols: &[&Col], rows: &Rows, paths: &mut Op
             Col::Near { of, via } => near(db, r[*of], via)?.map_or(Value::Null, named),
             Col::Prop { of, via, from, sort } => {
                 let v = match near(db, r[*of], via)? { Some(i) => fast::values(db, from, i)?, None => vec![] };
-                let show = |v: &Val| match (v, sort) { (Val::Int(i), Sort::YesNo) => json!(*i != 0), (Val::Int(i), Sort::Date) => json!(date(*i)), (Val::Int(i), _) => json!(i), (Val::Text(t), _) => json!(t.to_string()), (Val::Id(i), _) => json!(w.thing(*i).label), (Val::Unknown, _) => json!(UNKNOWN) };
+                let show = |v: &Val| match (v, sort) { (Val::Int(i), Sort::YesNo) => json!(*i != 0), (Val::Int(i), Sort::Date) => json!(date(*i)), (Val::Int(i), _) => json!(i), (Val::Real(r), _) => json!(r.get()), (Val::Text(t), Sort::Json) => serde_json::from_str(t).unwrap_or(Value::Null), (Val::Text(t), _) => json!(t.to_string()), (Val::Id(i), _) => json!(w.thing(*i).label), (Val::Unknown, _) => json!(UNKNOWN) };
                 match v.as_slice() { [] => Value::Null, [x] => show(&x.0), v => { let mut v: Vec<Value> = v.iter().map(|x| show(&x.0)).collect(); v.sort_by(compare); json!(v.iter().map(|v| v.as_str().map_or(v.to_string(), str::to_string)).collect::<Vec<_>>().join(", ")) } }
             }
             Col::Count(_) => match all { Some(all) => range(all[n].0, all[n].1), None => { k += 1; let f = &found[n][k - 1]; range(f.yes.len(), f.may.len()) } },
@@ -205,7 +209,14 @@ fn groups(q: &Checked, w: &dyn World, rows: &Rows, paths: &mut Option<Paths>) ->
     let keys = values(q, w, &q.group.iter().map(|g| &g.1).collect::<Vec<_>>(), rows, paths)?;
     let mut by: Vec<(Vec<Value>, Vec<usize>)> = vec![];
     let mut at: HashMap<String, usize> = HashMap::new();
-    for (i, k) in keys.into_iter().enumerate() { let id = Value::from(k.clone()).to_string(); let n = *at.entry(id).or_insert_with(|| { by.push((k, vec![])); by.len() - 1 }); by[n].1.push(i); }
+    for (i, k) in keys.into_iter().enumerate() {
+        let mut key = k.clone();
+        for v in &mut key {
+            if v.is_f64() && let Some(Val::Real(r)) = number(v) && let Some(n) = r.integer() { *v = json!(n); }
+        }
+        let n = *at.entry(Value::from(key).to_string()).or_insert_with(|| { by.push((k, vec![])); by.len() - 1 });
+        by[n].1.push(i);
+    }
     // Numbers that are added up, once for all rows.
     fn inner<'a>(h: &'a Having, out: &mut Vec<&'a Col>) { match h { Having::Is(c, ..) => out.push(c), Having::Not(h) => inner(h, out), Having::And(v) | Having::Or(v) => for h in v { inner(h, out); } } }
     let mut all: Vec<&Col> = q.show.iter().map(|s| &s.1).chain(q.sort.iter().map(|s| &s.0)).collect();
@@ -220,8 +231,20 @@ fn groups(q: &Checked, w: &dyn World, rows: &Rows, paths: &mut Option<Paths>) ->
             Col::Sum(_) | Col::Max(_) if v.iter().any(|i| !rows[*i].1) => json!(UNKNOWN),
             Col::Sum(c) => {
                 let p = place(c);
-                let total = v.iter().try_fold(0i128, |sum, i| Some(sum + i128::from(nums[*i][p].as_i64()?)));
-                total.and_then(|n| i64::try_from(n).ok()).map_or_else(|| json!(UNKNOWN), Value::from)
+                let mut integers = 0i128;
+                let mut reals = None;
+                for i in v {
+                    let n = &nums[*i][p];
+                    if let Some(i) = n.as_i64() { integers += i128::from(i); }
+                    else if let Some(r) = n.as_f64() { *reals.get_or_insert(0.0) += r; }
+                    else { return json!(UNKNOWN); }
+                }
+                if let Some(r) = reals {
+                    let total = r + integers as f64;
+                    if total.is_finite() { json!(total) } else { json!(UNKNOWN) }
+                } else {
+                    i64::try_from(integers).map_or_else(|_| json!(UNKNOWN), Value::from)
+                }
             }
             Col::Max(c) => { let p = place(c); if v.iter().any(|i| nums[*i][p] == UNKNOWN || nums[*i][p].is_array() || nums[*i][p].is_null()) { json!(UNKNOWN) } else { v.iter().map(|i| &nums[*i][p]).max_by(|a, b| compare(a, b)).cloned().unwrap_or(Value::Null) } }
             c => q.group.iter().position(|g| format!("{:?}", g.1) == format!("{c:?}")).map_or(Value::Null, |i| k[i].clone()),
@@ -229,7 +252,15 @@ fn groups(q: &Checked, w: &dyn World, rows: &Rows, paths: &mut Option<Paths>) ->
     };
     fn holds(h: &Having, value: &dyn Fn(&Col) -> Value) -> (bool, bool) {
         match h {
-            Having::Is(c, op, n) => { let v = value(c); if v.as_str().is_some_and(|v| v == UNKNOWN || v.starts_with("at least ")) { return (false, true); } let (a, b) = match &v { Value::Array(x) => (x[0].as_i64().unwrap_or(0), x[1].as_i64().unwrap_or(0)), v => { let n = v.as_i64().unwrap_or_else(|| number(v) as i64); (n, n) } }; fast::between(*op, a, b, *n) }
+            Having::Is(c, op, n) => {
+                let v = value(c);
+                if let (Value::Array(x), Val::Int(n)) = (&v, n) {
+                    return fast::between(*op, x[0].as_i64().unwrap_or(0), x[1].as_i64().unwrap_or(0), *n);
+                }
+                let Some(v) = number(&v) else { return (false, true) };
+                let yes = op.ok(&v, n);
+                (yes, yes)
+            }
             Having::Not(h) => { let (a, b) = holds(h, value); (!b, !a) }
             Having::And(v) => v.iter().map(|h| holds(h, value)).fold((true, true), |a, b| (a.0 && b.0, a.1 && b.1)),
             Having::Or(v) => v.iter().map(|h| holds(h, value)).fold((false, false), |a, b| (a.0 || b.0, a.1 || b.1)),
@@ -243,4 +274,61 @@ fn groups(q: &Checked, w: &dyn World, rows: &Rows, paths: &mut Option<Paths>) ->
     }
     if q.sort.is_empty() { out.sort_by_cached_key(|r: &(Vec<Value>, bool, Vec<Value>)| serde_json::to_string(&r.0).unwrap_or_default()); }
     Ok(out)
+}
+
+#[cfg(test)]
+mod numeric_tests {
+    use crate::relation::Database;
+    use super::*;
+    use crate::plan::Source;
+    use crate::words::{Kind, Prop, Words};
+
+    #[test]
+    fn exact_mixed_order_and_hash() {
+        let big = 9_007_199_254_740_993i64;
+        assert!(compare(&json!(big), &json!(big as f64)).is_gt());
+        assert!(Val::Int(i64::MAX) < Val::real(i64::MAX as f64));
+        assert!(Val::real(-0.5) < Val::Int(0));
+        for i in [i64::MIN, -1, 0, 42] {
+            let keys = std::collections::HashSet::from([Val::Int(i)]);
+            assert!(keys.contains(&Val::real(i as f64)));
+        }
+        assert_eq!(Val::real(-0.0), Val::real(0.0));
+        for n in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(Val::real(n), Val::Unknown);
+        }
+    }
+
+    #[test]
+    fn decimal_properties() {
+        struct Data(Database<'static>);
+        impl World for Data {
+            fn db(&self) -> &Database<'_> { &self.0 }
+            fn thing(&self, id: u32) -> Thing { Thing { label: id.to_string(), ..Thing::default() } }
+        }
+        let mut data = Data(Database::default());
+        data.0.add(crate::vocabulary::Told::new("items", &["id", "score"], 4, |i, _, emit| {
+            let score = match i { 0 => Val::Int(2), 1 => Val::real(-0.25), 2 => Val::real(2.0), _ => Val::real(1.5) };
+            emit(&[Val::Id(i), score]);
+            Some(())
+        }));
+        let mut w = Words::default();
+        w.kinds.push(Kind { word: "items", gives: "item", set: Set::from("items", vec![], 0) });
+        w.props.push(Prop { word: "score", of: &["item"], sort: Sort::Number, from: Source::new("items", 1), old: None });
+        let query = |src: &str| {
+            let q = crate::syntax::parse(src, &w).unwrap();
+            assert_eq!(q, crate::syntax::parse(&q.to_string(), &w).unwrap());
+            let checked = crate::check::check(&q, src, &w, 0).unwrap();
+            answer(&checked, &data, None, None, 100, None, false).unwrap().rows
+        };
+        let rows = query("find items a where a.score >= -0.25 and a.score < 2 sort by a.score asc show a.score");
+        assert_eq!(json!(rows), json!([[-0.25], [1.5]]));
+        assert_eq!(query("find items a where a.score = 2.0").len(), 2);
+        assert_eq!(query("find items a where a.score > -9223372036854775808").len(), 4);
+        assert_eq!(query("find items a where a.score = 1.5e0").len(), 1);
+        assert_eq!(query("find items a, b where a.score = b.score").len(), 6);
+        let rows = query("find items a group by a.score having sum(a.score) > 3.5 show count");
+        assert_eq!(json!(rows), json!([[2]]));
+        assert!(crate::syntax::parse("find items a where a.score = 1e999", &w).is_err());
+    }
 }

@@ -60,7 +60,7 @@ impl Relation for Adjacency {
 impl Reads<'_> {
     pub(super) fn bind(&self, s: &Setting, db: &mut Database, inputs: &[Arc<dyn Supplier>]) {
         let exists = self.local.iter().flatten().filter_map(|r| {
-            if let Local::Exists(name, _) = r {
+            if let Local::Exists(name, _) | Local::SelfLink(name, _) = r {
                 Some(*name)
             } else {
                 None

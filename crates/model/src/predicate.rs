@@ -23,8 +23,10 @@ impl Scalar {
     }
 }
 
-/// The ordered key identifies an assertion. A unary key has a scalar value;
-/// binary keys can carry named measurements alongside the link.
+mod fields;
+pub use fields::FieldType;
+
+/// An ordered key of entity references, optionally qualified by scalar fields.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PredicateSchema {
@@ -32,6 +34,16 @@ pub struct PredicateSchema {
     pub version: u32,
     pub word: String,
     pub key: Vec<String>,
+    /// Ordered role names. Required for keys longer than two.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub endpoints: Vec<String>,
+    /// Required scalar fields distinguishing assertions with the same endpoints.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub identity: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub optional: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub structured: BTreeMap<String, FieldType>,
     #[serde(default)]
     pub value: Option<Scalar>,
     #[serde(default)]
@@ -49,44 +61,186 @@ impl PredicateSchema {
             word: word.into(),
             key: key.iter().map(|k| k.to_string()).collect(),
             version: 1,
+            endpoints: Vec::new(),
+            identity: Vec::new(),
+            optional: BTreeSet::new(),
+            structured: BTreeMap::new(),
             value,
             fields: BTreeMap::new(),
             symmetric: false,
             defaults: BTreeMap::new(),
         }
     }
+    /// Role at a valid key position in a validated schema.
+    pub fn endpoint(&self, i: usize) -> &str {
+        if self.endpoints.is_empty() {
+            ["source", "target"][i]
+        } else {
+            &self.endpoints[i]
+        }
+    }
+
+    fn has_field(&self, name: &str) -> bool {
+        self.fields.contains_key(name) || self.structured.contains_key(name)
+    }
+
+    fn accepts(&self, name: &str, v: &Value) -> bool {
+        (v.is_null() && self.optional.contains(name))
+            || self.fields.get(name).is_some_and(|t| t.accepts(v))
+            || self.structured.get(name).is_some_and(|t| t.accepts(v))
+    }
+
     pub fn validate(&self) -> Result<()> {
-        let valid = |w: &str| {
-            w.starts_with(|c: char| c.is_ascii_lowercase())
-                && w.bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        let roles = if self.endpoints.is_empty() {
+            self.key.len() <= 2
+        } else {
+            self.endpoints.len() == self.key.len()
+                && distinct(&self.endpoints)
+                && self
+                    .endpoints
+                    .iter()
+                    .all(|k| valid(k) && !self.has_field(k))
         };
-        let shape = match self.key.as_slice() {
-            [_] => self.value.is_some_and(|v| v != Scalar::Number) && !self.symmetric,
-            [a, b] => self.value.is_none() && (!self.symmetric || a == b),
-            _ => false,
-        };
-        if self
-            .defaults
-            .iter()
-            .any(|(k, v)| !self.fields.get(k).is_some_and(|t| t.accepts(v)))
-            || !shape
+        if self.key.is_empty()
+            || !self.key.iter().all(|k| valid_kind(k))
+            || !roles
+            || self
+                .value
+                .is_some_and(|v| self.key.len() != 1 || !self.identity.is_empty() || v == Scalar::Number)
+            || (self.symmetric && !matches!(self.key.as_slice(), [a,b] if a == b))
             || self.version == 0
             || !self.name.split('.').all(valid)
             || !valid(&self.word)
-            || self.fields.keys().any(|k| !valid(k))
-            || self.key.iter().any(|k| {
-                !matches!(&**k, "file" | "function" | "type" | "symbol")
-                    && !k.strip_prefix("entity:").is_some_and(valid)
-            })
+            || !self.fields.keys().all(|k| valid(k))
+            || self
+                .structured
+                .iter()
+                .any(|(k, t)| !valid(k) || self.fields.contains_key(k) || !t.valid())
+            || self
+                .optional
+                .iter()
+                .any(|k| !self.has_field(k) || self.defaults.contains_key(k))
+            || !distinct(&self.identity)
+            || self
+                .identity
+                .iter()
+                .any(|k| !self.fields.contains_key(k) || self.optional.contains(k))
+            || self.defaults.iter().any(|(k, v)| !self.accepts(k, v))
         {
             return Err(Error::invalid(format!(
-                "invalid predicate schema `{}`: expected a typed property or a binary relation",
+                "invalid predicate schema `{}`: check key, endpoints, identity, fields and defaults",
                 self.name
             )));
         }
         Ok(())
     }
+
+    /// Same-version readers must accept old rows without changing their meaning.
+    /// A higher version starts a new ID namespace: producers must regenerate or
+    /// explicitly migrate rows and references before validating against it.
+    pub fn check_evolution(&self, old: &Self) -> Result<()> {
+        old.validate()?;
+        self.validate()?;
+        if self.name != old.name || self.version < old.version {
+            return Err(Error::invalid(
+                "predicate evolution requires the same name and a nondecreasing version",
+            ));
+        }
+        if self.version > old.version {
+            return Ok(());
+        }
+        if self.word != old.word
+            || self.key != old.key
+            || (0..self.key.len()).any(|i| self.endpoint(i) != old.endpoint(i))
+            || self.identity != old.identity
+            || self.value != old.value
+            || self.symmetric != old.symmetric
+            || old
+                .fields
+                .iter()
+                .any(|(k, t)| self.fields.get(k) != Some(t))
+            || old
+                .structured
+                .iter()
+                .any(|(k, t)| self.structured.get(k) != Some(t))
+            || self.fields.keys().chain(self.structured.keys()).any(|k| {
+                if old.has_field(k) {
+                    self.optional.contains(k) != old.optional.contains(k)
+                        || self.defaults.get(k) != old.defaults.get(k)
+                } else {
+                    !self.optional.contains(k) && !self.defaults.contains_key(k)
+                }
+            })
+        {
+            return Err(Error::invalid(format!(
+                "{}: incompatible change; bump version and migrate or regenerate assertions",
+                self.name
+            )));
+        }
+        Ok(())
+    }
+
+    fn identity_values<'a>(&'a self, row: &'a Assertion) -> impl Iterator<Item = String> + 'a {
+        self.identity.iter().map(|k| {
+            let v = row
+                .fields
+                .get(k)
+                .or_else(|| self.defaults.get(k))
+                .unwrap_or(&Value::Null);
+            // JSON float equality treats both signs of zero as equal.
+            if v.is_f64() && v.as_f64() == Some(0.0) {
+                "0.0".into()
+            } else {
+                v.to_string()
+            }
+        })
+    }
+
+    /// Stable across changes in evidence, certainty and non-key measurements.
+    /// Validate rows before publishing references.
+    pub fn assertion_id(&self, row: &Assertion) -> String {
+        let mut key = row.key.clone();
+        for (id, kind) in key.iter_mut().zip(&self.key) {
+            if node_kind(kind)
+                && let Some(node) = crate::NodeId::from_hex(id)
+            {
+                *id = node.to_string();
+            }
+        }
+        if self.symmetric {
+            key.sort();
+        }
+        let identity = self
+            .identity
+            .iter()
+            .zip(self.identity_values(row))
+            .collect::<Vec<_>>();
+        let bytes = serde_json::to_vec(&(key, identity)).expect("string tuples serialize");
+        format!(
+            "{}@{}:{:016x}",
+            self.name,
+            self.version,
+            crate::stable_hash(&bytes)
+        )
+    }
+}
+
+fn distinct(names: &[String]) -> bool {
+    names.iter().collect::<BTreeSet<_>>().len() == names.len()
+}
+
+fn valid(w: &str) -> bool {
+    w.starts_with(|c: char| c.is_ascii_lowercase())
+        && w.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn node_kind(kind: &str) -> bool {
+    matches!(kind, "function" | "symbol" | "type")
+}
+
+fn valid_kind(kind: &str) -> bool {
+    node_kind(kind) || kind == "file" || kind.strip_prefix("entity:").is_some_and(valid)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,16 +310,16 @@ impl PredicateBatch {
             for (name, v) in &schema.defaults {
                 row.fields.entry(name.clone()).or_insert_with(|| v.clone());
             }
+            for name in &schema.optional {
+                row.fields.entry(name.clone()).or_insert(Value::Null);
+            }
             if row.key.len() != schema.key.len()
                 || row.key.iter().any(String::is_empty)
                 || !schema
                     .value
                     .map_or_else(|| row.value.is_null(), |t| t.accepts(&row.value))
-                || row.fields.len() != schema.fields.len()
-                || schema
-                    .fields
-                    .iter()
-                    .any(|(name, t)| !row.fields.get(name).is_some_and(|v| t.accepts(v)))
+                || row.fields.len() != schema.fields.len() + schema.structured.len()
+                || row.fields.iter().any(|(name, v)| !schema.accepts(name, v))
             {
                 return Err(Error::invalid(format!(
                     "{} row {} does not match schema v{}",
@@ -175,7 +329,7 @@ impl PredicateBatch {
                 )));
             }
             for (key, kind) in row.key.iter_mut().zip(&schema.key) {
-                if matches!(kind.as_str(), "function" | "symbol" | "type") {
+                if node_kind(kind) {
                     *key = crate::NodeId::from_hex(key)
                         .ok_or_else(|| {
                             Error::invalid(format!(
@@ -191,10 +345,15 @@ impl PredicateBatch {
                 row.key.sort();
             }
         }
-        self.rows.sort_unstable_by(|a, b| a.key.cmp(&b.key));
+        let compare = |a: &Assertion, b: &Assertion| {
+            a.key
+                .cmp(&b.key)
+                .then_with(|| schema.identity_values(a).cmp(schema.identity_values(b)))
+        };
+        self.rows.sort_unstable_by(compare);
         let mut conflict = None;
         self.rows.dedup_by(|a, b| {
-            if a.key != b.key {
+            if !compare(a, b).is_eq() {
                 return false;
             }
             if a.value != b.value || a.fields != b.fields {
@@ -215,45 +374,4 @@ impl PredicateBatch {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn duplicate_keys_merge_evidence_and_distinct_values_conflict() {
-        let mut p = PredicateSchema::new("example.pairs", "pairs", &["file", "file"], None);
-        p.symmetric = true;
-        p.fields.insert("n".into(), Scalar::Integer);
-        p.defaults.insert("n".into(), 0.into());
-        let mut a = Assertion::new(vec!["a".into(), "b".into()], ());
-        a.certain = false;
-        a.evidence.insert("source a".into());
-        let mut b = a.clone();
-        b.evidence = ["source b".into()].into();
-        b.certain = true;
-        b.key.reverse();
-        b.fields.insert("n".into(), 0.into());
-        let batch = PredicateBatch::complete("all", vec![a.clone(), b.clone()])
-            .checked(&p)
-            .unwrap();
-        assert_eq!(batch.rows.len(), 1);
-        assert!(batch.rows[0].certain);
-        assert_eq!(batch.rows[0].evidence.len(), 2);
-        b.fields.insert("n".into(), 1.into());
-        for rows in [vec![a.clone(), b.clone()], vec![b, a]] {
-            assert!(PredicateBatch::complete("all", rows).checked(&p).is_err());
-        }
-        p.defaults.insert("n".into(), "invalid".into());
-        assert!(p.validate().is_err());
-    }
-    #[test]
-    fn coverage_and_type_are_mandatory() {
-        let p = PredicateSchema::new("example.score", "score", &["file"], Some(Scalar::Integer));
-        for coverage in [CoverageStatus::Partial, CoverageStatus::Unknown] {
-            let mut b = PredicateBatch::complete("all", vec![]);
-            b.coverage = coverage;
-            assert!(b.checked(&p).is_err());
-        }
-        let b = PredicateBatch::complete("all", vec![Assertion::new(vec!["a".into()], true)]);
-        assert!(b.checked(&p).is_err());
-        assert!(serde_json::from_str::<PredicateBatch>(r#"{"scope":"all","rows":[]}"#).is_err());
-    }
-}
+mod contracts;

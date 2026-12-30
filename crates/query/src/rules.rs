@@ -150,7 +150,7 @@ impl Rule {
 }
 
 impl fmt::Display for Term {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { match self { Term::Var(v) if *v < 26 => write!(f, "{}", (b'A' + v) as char), Term::Var(v) => write!(f, "V{v}"), Term::Const(Val::Unknown) => write!(f, "unknown"), Term::Const(Val::Text(s)) => write!(f, "{s:?}"), Term::Const(Val::Id(i)) => write!(f, "#{i}"), Term::Const(Val::Int(i)) => write!(f, "{i}"), Term::Any => write!(f, "_") } }
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { match self { Term::Var(v) if *v < 26 => write!(f, "{}", (b'A' + v) as char), Term::Var(v) => write!(f, "V{v}"), Term::Const(Val::Unknown) => write!(f, "unknown"), Term::Const(Val::Text(s)) => write!(f, "{s:?}"), Term::Const(Val::Id(i)) => write!(f, "#{i}"), Term::Const(Val::Real(r)) => write!(f, "{r}"), Term::Const(Val::Int(i)) => write!(f, "{i}"), Term::Any => write!(f, "_") } }
 }
 impl fmt::Display for Atom {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { write!(f, "{}({})", self.of.replace(' ', "_"), self.args.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", ")) }

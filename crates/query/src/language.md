@@ -13,6 +13,22 @@ Use `derive` before `find` to define a boolean property (one variable), a verb
     derive partners = count find files f, files g where f cochanges g;
     find files f where f.partners > 3 show f.path, f.partners
 
+Bind a producer row to inspect fields and evidence. `as` goes on a direct
+verb in a positive outer condition. You can also query its rows directly.
+
+    find files f, files g where f cochanges g as c and c.likely_share > 0.8
+    show f.path, g.path, c.together, c.evidence
+
+    find reexports r where r.occurrences increased since "HEAD"
+    show r.exporter.path, previous(r.occurrences), r.occurrences
+
+Use `yield` to select keys and fields from a join. Entity columns form the
+key. A `source` and `target` also give a verb. `provenance` explains a row.
+
+    derive strongpairs = find files f, files g where f cochanges g as c
+      yield { source: f, target: g, frequency: c.together };
+    find strongpairs p where p.frequency > 10 show p.source.path, p.provenance
+
 **Clauses**, in this order, on one line or several. Only `find` is needed.
 
 <!--define-->    define NAME = SET                      any number; may refer to itself
