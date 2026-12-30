@@ -50,8 +50,8 @@ impl Supplier for Symbols {
             ],
             within: vec![Within { nests: false, of: &["function", "type", "symbol", "comment", "file"], gives: &["directory", "file"], rel: "inside" }, Within { nests: false, of: &["function", "type", "symbol", "comment"], gives: &["function", "type"], rel: "inside" }, Within { nests: false, of: &["directory"], gives: &["directory"], rel: "inside" }, Within { nests: false, of: &["function", "symbol"], gives: &["type"], rel: "memberof" }],
             named: vec![
-                Named { place: None, path: true, fits: file, gives: &["file"], rel: "things", with: vec![(1, is("file"))], cols: &[4] }, Named { place: None, path: true, fits: dir, gives: &["directory"], rel: "things", with: vec![(1, is("directory"))], cols: &[4] },
-                Named { place: Some(4), path: false, fits: name, gives: &["function", "type", "symbol"], rel: "things", with: vec![(8, on())], cols: &[2, 3] },
+                Named { place: None, path: true, fits: file, gives: &["file"], rel: "things", with: vec![(1, is("file"))], cols: &[4], there: &[4] }, Named { place: None, path: true, fits: dir, gives: &["directory"], rel: "things", with: vec![(1, is("directory"))], cols: &[4], there: &[4] },
+                Named { place: Some(4), path: false, fits: name, gives: &["function", "type", "symbol"], rel: "things", with: vec![(8, on())], cols: &[2, 3], there: &[13, 3] },
             ],
             later: vec![("notes", "notes are not among the facts of the language; use `aperture notes`"), ("findings", "no supplier brings findings; use `aperture analyze problems`")],
             ..Default::default()
@@ -61,14 +61,14 @@ impl Supplier for Symbols {
         let (g, around, tests) = (&s.graph, &s.around, s.cx.tests);
         let n = g.len();
         let node = move |i: u32| g.is(i as usize).then(|| g.at(i as usize));
-        db.add(Told::new("things", &["thing", "kind", "name", "qname", "path", "directory", "language", "exported", "symbol", "test", "line", "lines", "sort"], n, move |i, ask, take| {
+        db.add(Told::new("things", &["thing", "kind", "name", "qname", "path", "directory", "language", "exported", "symbol", "test", "line", "lines", "sort", "called"], n, move |i, ask, take| {
             let me = Val::Id(i);
             let text = |c, t: &str| ask.text(c, t);
             let number = |c, n: &dyn Fn() -> i64| Val::Int(if ask.wants(c) { n() } else { 0 });
             let Some(n) = node(i) else {
                 let d = s.made(i)?.key;
                 let (name, up) = (d.rsplit('/').next().unwrap_or(&d), above(&d).next().filter(|_| d != ".").unwrap_or("."));
-                take(&[me, text(1, "directory")?, text(2, name)?, text(3, &d)?, text(4, &d)?, text(5, up)?, text(6, "")?, yes(false), yes(false), yes(false), Val::Int(0), Val::Int(0), text(12, "directory")?]);
+                take(&[me, text(1, "directory")?, text(2, name)?, text(3, &d)?, text(4, &d)?, text(5, up)?, text(6, "")?, yes(false), yes(false), yes(false), Val::Int(0), Val::Int(0), text(12, "directory")?, text(13, name)?]);
                 return Some(());
             };
             let (file, symbol) = (n.kind == NodeKind::File, n.kind == NodeKind::Symbol);
@@ -76,7 +76,9 @@ impl Supplier for Symbols {
             let name = || if file { n.path().rsplit('/').next().unwrap_or("") } else { n.name() };
             take(&[me, text(1, kind)?, ask.say(2, name)?, ask.say(3, || if n.qname().is_empty() { name() } else { n.qname() })?, ask.say(4, || n.path())?, ask.say(5, || above(n.path()).next().unwrap_or("."))?, ask.say(6, || n.lang())?, yes(n.exported), yes(symbol),
                 number(9, &|| if symbol { tests.symbol(&n) } else { tests.file(n.path()) } as i64), Val::Int(n.line as i64),
-                number(11, &|| if file { metric(&n, "lines").map_or(n.end_line, |l| l as u32) } else { n.end_line.saturating_sub(n.line) + 1 } as i64), text(12, if symbol { n.sub() } else { kind })?]);
+                number(11, &|| if file { metric(&n, "lines").map_or(n.end_line, |l| l as u32) } else { n.end_line.saturating_sub(n.line) + 1 } as i64), text(12, if symbol { n.sub() } else { kind })?,
+                // By its last name alone, unless that is all of another's name in this file.
+                ask.say(13, || if n.qname() != n.name() && !n.qname().is_empty() && g.in_file(n.path()).any(|(_, o)| o.kind == NodeKind::Symbol && o.qname() == n.name()) { "" } else { name() })?]);
             Some(())
         }).more(move || g.files().flat_map(|(_, n)| above(n.path())).collect::<std::collections::BTreeSet<_>>().into_iter().map(|d| directory(s, d)).collect()));
         db.add(Told::new("texts", &["thing", "text"], n, move |i, ask, take| { let n = node(i).filter(|n| n.kind == NodeKind::Comment)?; take(&[Val::Id(i), ask.text(1, n.text())?]); Some(()) }));
@@ -329,7 +331,15 @@ impl Supplier for Links {
         }).collect::<Vec<_>>()))));
         db.add(Linked::new("indirs", ["function", "directory"], move || Ok(Draft::certain(g.nodes().filter(|(_, n)| callable(n) || n.kind == NodeKind::File).flat_map(|(i, n)| above(n.path()).map(move |d| (i as u32, directory(s, d))))))));
         let imports = move || g.files().flat_map(|(i, _)| g.out(i).filter(|(e, j)| e.kind == EdgeKind::Imports && g.at(*j).kind == NodeKind::File).map(move |(_, j)| (i, j)));
-        db.add(Linked::new("imports", ["file", "imported"], move || Ok(Draft::certain(imports().map(|(i, j)| (i as u32, j as u32))))));
+        // Where the files of a directory are one package, it is imported whole.
+        db.add(Linked::new("imports", ["file", "imported"], move || {
+            let place = |i: usize| (g.at(i).lang(), above(g.at(i).path()).next());
+            let mut mates: FxHashMap<_, Vec<u32>> = FxHashMap::default();
+            for (i, _) in g.files().filter(|(_, n)| s.cx.files.semantics(n.lang()).shared && !s.cx.tests.file(n.path())) { mates.entry(place(i)).or_default().push(i as u32); }
+            let mut all: FxHashSet<(u32, u32)> = FxHashSet::default();
+            for (i, j) in imports() { all.insert((i as u32, j as u32)); if place(i) != place(j) { all.extend(mates.get(&place(j)).into_iter().flatten().map(|k| (i as u32, *k))); } }
+            Ok(Draft::certain(all))
+        }));
         // A directory imports another if a file in it does, unless one of
         // them holds the other file as well.
         db.add(Linked::new("dirimports", ["directory", "imported"], move || {

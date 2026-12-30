@@ -157,6 +157,7 @@ fn unquote(p: &str) -> String {
 
 impl Vcs for Git {
     fn head(&self) -> Result<Option<String>> { Ok(self.commit("HEAD").ok()) }
+    fn cut_off(&self) -> bool { self.run(&["rev-parse", "--is-shallow-repository"]).is_ok_and(|o| o.starts_with(b"true")) }
     fn position(&self, rev: &str) -> Result<i64> {
         let c = self.commit(rev)?;
         let o = self.run(&["rev-list", "--count", "--first-parent", &c])?;

@@ -1,4 +1,4 @@
-# 050dcaaeab972162
+# 99aa8913aea37c96
 abstract_method	call	abstract_method/main.py:10:0	Square	abstract_method/main.py:6
 abstract_method	call	abstract_method/main.py:10:9	twice	abstract_method/main.py:5
 abstract_method	call	abstract_method/main.py:11:0	Circle	abstract_method/main.py:8
@@ -1251,6 +1251,40 @@ generator	unused	generator/main.py:5:c	c	no
 generator	use	generator/main.py:2:13	self	local=generator/main.py:2
 generator	use	generator/main.py:5:17	c	generator/main.py:5
 generator	use	generator/main.py:5:4	c	maybe=generator/main.py:5
+generic_base	call	generic_base/a.py:2:4	TypeVar	outside
+generic_base	call	generic_base/main.py:5:0	Cup	generic_base/main.py:3
+generic_base	call	generic_base/main.py:5:6	open	generic_base/a.py:4
+generic_base	call	generic_base/main.py:6:0	Mug	generic_base/main.py:4
+generic_base	call	generic_base/main.py:6:6	open	generic_base/a.py:4
+generic_base	caller	generic_base/main.py:5:0	Cup	top
+generic_base	caller	generic_base/main.py:5:6	open	top
+generic_base	caller	generic_base/main.py:6:0	Mug	top
+generic_base	caller	generic_base/main.py:6:6	open	top
+generic_base	def	generic_base/a.py:2:T	T	variable
+generic_base	def	generic_base/a.py:3:Base	Base	class
+generic_base	def	generic_base/a.py:4:open	open	function
+generic_base	def	generic_base/main.py:3:Cup	Cup	class
+generic_base	def	generic_base/main.py:4:Mug	Mug	class
+generic_base	import	generic_base/a.py:1	-	outside
+generic_base	import	generic_base/main.py:1	-	generic_base/a.py
+generic_base	import	generic_base/main.py:2	-	generic_base/a.py
+generic_base	unused	generic_base/a.py:2:T	T	no
+generic_base	unused	generic_base/a.py:3:Base	Base	no
+generic_base	unused	generic_base/main.py:3:Cup	Cup	no
+generic_base	unused	generic_base/main.py:4:Mug	Mug	no
+generic_base	use	generic_base/a.py:1:19	Generic	outside
+generic_base	use	generic_base/a.py:1:28	TypeVar	outside
+generic_base	use	generic_base/a.py:2:0	T	maybe=generic_base/a.py:2
+generic_base	use	generic_base/a.py:3:11	Generic	outside
+generic_base	use	generic_base/a.py:3:19	T	generic_base/a.py:2
+generic_base	use	generic_base/a.py:4:13	self	local=generic_base/a.py:4
+generic_base	use	generic_base/main.py:1:27	Base	generic_base/a.py:3
+generic_base	use	generic_base/main.py:2:25	a	maybe=generic_base/a.py:1
+generic_base	use	generic_base/main.py:3:10	Base	generic_base/a.py:3
+generic_base	use	generic_base/main.py:3:15	int	outside
+generic_base	use	generic_base/main.py:4:10	a	generic_base/a.py:1
+generic_base	use	generic_base/main.py:4:12	Base	generic_base/a.py:3
+generic_base	use	generic_base/main.py:4:17	int	outside
 generic_class	call	generic_class/main.py:2:4	TypeVar	outside
 generic_class	call	generic_class/main.py:8:26	get	generic_class/main.py:7
 generic_class	call	generic_class/main.py:8:32	open	generic_class/main.py:4

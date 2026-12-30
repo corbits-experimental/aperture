@@ -34,6 +34,9 @@ pub fn connection(cx: &AnalysisContext, from: &dyn Fn(&str) -> bool, to: &dyn Fn
     let mut files: BTreeMap<&str, u32> = BTreeMap::new();
     for (i, n) in g.files().filter(|(_, n)| from(n.path())) { files.insert(n.path(), i as u32); }
     let mut all: BTreeMap<(u32, u32), Used> = BTreeMap::new();
+    // One place can use several definitions that are one thing, such as the
+    // rules for one class of a style sheet.
+    let mut met: BTreeSet<(&str, u32, &str, &str, &str)> = BTreeSet::new();
     let (mut of_tests, mut tied, mut imports) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     for (i, n) in g.nodes().filter(|(_, n)| n.kind != NodeKind::Package) {
         let Some(&by) = files.get(n.path()) else { continue };
@@ -47,6 +50,7 @@ pub fn connection(cx: &AnalysisContext, from: &dyn Fn(&str) -> bool, to: &dyn Fn
             // A module as a whole says nothing of what is used in it.
             if t.kind != NodeKind::Symbol { continue; }
             tied.insert((by, t.path()));
+            if !met.insert((e.path(), e.start, t.path(), t.qname(), t.sub())) { continue; }
             let u = all.entry((j as u32, by)).or_insert(Used { name: j as u32, by, line: e.line, times: 0, sure: false });
             u.times += 1;
             u.line = u.line.min(e.line);

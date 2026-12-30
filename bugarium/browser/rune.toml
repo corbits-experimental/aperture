@@ -1,0 +1,8 @@
+[dev]
+patch = ["src/**/*.rs"]
+features = ["hot"]
+bin = "bugarium-browser"
+
+[bundle]
+name = "Bugarium"
+icon = "art/Bugarium.icns"

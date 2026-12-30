@@ -1,4 +1,4 @@
-# 3a4078e70545617a
+# 2b0ff3b694bdb260
 alias_type	call	alias_type/src/lib.rs:5:35	open	alias_type/src/lib.rs:2
 alias_type	call	alias_type/src/lib.rs:5:50	Ok	outside
 alias_type	call	alias_type/src/lib.rs:5:64	open	alias_type/src/lib.rs:2
@@ -2254,6 +2254,29 @@ macro_other_module	public	macro_other_module/src/lib.rs:3:go	go	yes
 macro_other_module	unused	macro_other_module/src/a.rs:1:one	one	no
 macro_other_module	unused	macro_other_module/src/lib.rs:3:go	go	yes
 macro_other_module	use	macro_other_module/src/lib.rs:3:15	u32	outside
+macro_slice_absolute_path	call	macro_slice_absolute_path/src/lib.rs:3:23	same	macro_slice_absolute_path/src/lib.rs:1
+macro_slice_absolute_path	call	macro_slice_absolute_path/src/lib.rs:3:73	len	outside
+macro_slice_absolute_path	call	macro_slice_absolute_path/src/lib.rs:3:81	one	macro_slice_absolute_path/src/lib.rs:2
+macro_slice_absolute_path	caller	macro_slice_absolute_path/src/lib.rs:3:23	same	macro_slice_absolute_path/src/lib.rs:3
+macro_slice_absolute_path	caller	macro_slice_absolute_path/src/lib.rs:3:81	one	macro_slice_absolute_path/src/lib.rs:3
+macro_slice_absolute_path	def	macro_slice_absolute_path/src/lib.rs:1:same	same	macro
+macro_slice_absolute_path	def	macro_slice_absolute_path/src/lib.rs:2:one	one	function
+macro_slice_absolute_path	def	macro_slice_absolute_path/src/lib.rs:3:go	go	function
+macro_slice_absolute_path	export	macro_slice_absolute_path/src/lib.rs:2:one	one	yes
+macro_slice_absolute_path	export	macro_slice_absolute_path/src/lib.rs:3:go	go	yes
+macro_slice_absolute_path	public	macro_slice_absolute_path/src/lib.rs:1:same	same	no
+macro_slice_absolute_path	public	macro_slice_absolute_path/src/lib.rs:2:one	one	yes
+macro_slice_absolute_path	public	macro_slice_absolute_path/src/lib.rs:3:go	go	yes
+macro_slice_absolute_path	unused	macro_slice_absolute_path/src/lib.rs:1:same	same	no
+macro_slice_absolute_path	unused	macro_slice_absolute_path/src/lib.rs:2:one	one	no
+macro_slice_absolute_path	unused	macro_slice_absolute_path/src/lib.rs:3:go	go	yes
+macro_slice_absolute_path	use	macro_slice_absolute_path/src/lib.rs:2:16	usize	outside
+macro_slice_absolute_path	use	macro_slice_absolute_path/src/lib.rs:3:15	usize	outside
+macro_slice_absolute_path	use	macro_slice_absolute_path/src/lib.rs:3:35	v	local=macro_slice_absolute_path/src/lib.rs:3
+macro_slice_absolute_path	use	macro_slice_absolute_path/src/lib.rs:3:42	core	outside
+macro_slice_absolute_path	use	macro_slice_absolute_path/src/lib.rs:3:48	primitive	outside
+macro_slice_absolute_path	use	macro_slice_absolute_path/src/lib.rs:3:59	u8	outside
+macro_slice_absolute_path	use	macro_slice_absolute_path/src/lib.rs:3:71	v	local=macro_slice_absolute_path/src/lib.rs:3
 map_value	call	map_value/src/lib.rs:4:104	open	map_value/src/lib.rs:3
 map_value	call	map_value/src/lib.rs:4:140	open	map_value/src/lib.rs:3
 map_value	call	map_value/src/lib.rs:4:44	open	map_value/src/lib.rs:3

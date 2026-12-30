@@ -15,6 +15,7 @@ pub fn ask(language: &str) {
     for root in roots {
         let mut c = match language {
             "typescript" => { let mut c = Command::new("node"); c.arg(dir.join("typescript.cjs")).arg(std::env::var("APERTURE_TEST_TYPESCRIPT").expect("APERTURE_TEST_TYPESCRIPT: the folder of the package `typescript`")); c }
+            "css" => { let mut c = Command::new("node"); c.arg(dir.join("css.cjs")).arg(std::env::var("APERTURE_TEST_LIGHTNINGCSS").expect("APERTURE_TEST_LIGHTNINGCSS: the folder of the package lightningcss")); c }
             "go" => { let mut c = Command::new("go"); c.arg("run").arg(dir.join("go.go")); c }
             l => { let mut c = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into())); c.arg(dir.join(format!("{l}.py"))); c }
         };

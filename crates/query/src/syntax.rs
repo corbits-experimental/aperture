@@ -159,6 +159,8 @@ struct Parser<'a> { src: &'a str, w: &'a Words, t: Vec<(T, At)>, i: usize, names
     /// What is named where we are: the things of a row, then one more level
     /// for each ( ) around us.
     scope: Vec<Vec<String>>,
+    /// The code that has a name, so that `$X of NAME` is a part of it.
+    coded: Vec<(String, S)>,
     /// Conditions that were not written after `where`.
     early: Vec<C>,
     /// What was said in other words than ours, and sets made of such words,
@@ -185,7 +187,7 @@ pub fn understand(src: &str, w: &Words) -> Result<(Query, Vec<Problem>), Vec<Pro
     if !bad.is_empty() && !foreign { return Err(bad); }
     bad.clear();
     let used = t.iter().filter_map(|t| if let T::Word(w) = &t.0 { Some(w.clone()) } else { None }).collect();
-    let mut p = Parser { src, w, t, i: 0, names: vec![], deep: 0, sunk: false, scope: vec![vec![]], early: vec![], old, made: vec![], used, route: false };
+    let mut p = Parser { src, w, t, i: 0, names: vec![], deep: 0, sunk: false, scope: vec![vec![]], coded: vec![], early: vec![], old, made: vec![], used, route: false };
     let mut q = Query::default();
     while p.peek() != &T::End {
         let (from, known, keep) = (p.i, p.names.len(), p.is("find") || p.is("define"));
@@ -539,6 +541,7 @@ impl Parser<'_> {
             if let (Some(g), Some(c)) = (&name, &mut cond) { renamed(c, g, &n); }
             name = Some(n);
         } else if let Some(n) = &name { self.names.push(n.clone()); }
+        if let (Some(n), SetX::Code(_)) = (&name, &set.x) { self.coded.push((n.clone(), set.clone())); }
         Ok((set, name, cond))
     }
     /// `SET [NAME where CONDITION]`.
@@ -631,8 +634,9 @@ impl Parser<'_> {
             T::Hole(h) => {
                 self.next();
                 if !self.eat("of") { return Err(wrong(from, format!("`${h}` is part of some code; say of which")).or(format!("${h} of `code(${h})`"))); }
-                let of = self.primary()?;
-                if !matches!(of.x, SetX::Code(_)) { return Err(wrong(of.at, format!("`${h} of` needs the code itself, in backticks"))); }
+                let mut of = self.primary()?;
+                if let SetX::Word(n) = &of.x && let Some((_, code)) = self.coded.iter().rev().find(|c| c.0 == *n) { of = code.clone(); }
+                if !matches!(of.x, SetX::Code(_)) { return Err(wrong(of.at, format!("`${h} of` needs code: its name, or the code itself in backticks"))); }
                 SetX::Part(h, of.into())
             }
             T::Word(w) if w == "all" => {
@@ -899,12 +903,14 @@ impl Parser<'_> {
                 let c = C { at: end(self), x: CondX::Is(s, How::Same, o) };
                 return Ok(if x == "=" { c } else { denied(c.at, c) });
             }
-            if let T::Text(t) = self.after(1) { return Err(wrong(self.here(), "compare one of its properties, not the thing itself").or(format!("{}.{} {x} {}", self.text(s.at), if self.w.is_path(t) { "path" } else { "name" }, quote(t)))); }
+            if let T::Text(t) = self.after(1) { return Err(wrong(self.here(), "compare one of its properties, not the thing itself").or(format!("{}.{} {x} {}", self.text(s.at), if self.is_code(&s) { "text" } else if self.w.is_path(t) { "path" } else { "name" }, quote(t)))); }
         }
         // `$X = null` and the like, without a predicate.
-        if matches!(self.peek(), T::Sign("=" | "!=" | "<" | ">" | "<=" | ">=")) { return Err(wrong(self.here(), "compare one of its properties, not the thing itself").or(format!("{}.name {} …", self.text(s.at), self.text(self.here())))); }
+        if matches!(self.peek(), T::Sign("=" | "!=" | "<" | ">" | "<=" | ">=")) { return Err(wrong(self.here(), "compare one of its properties, not the thing itself").or(format!("{}.{} {} …", self.text(s.at), if self.is_code(&s) { "text" } else { "name" }, self.text(self.here())))); }
         Err(wrong(at, self.expected("what is said of it, such as `f.lines > 50`, `f in \"src\"` or `f calls g`").say))
     }
+    /// Code has no name, but a text: that of a pattern, or a part of it.
+    fn is_code(&self, s: &S) -> bool { self.text(s.at).starts_with('$') || matches!(&s.x, SetX::Code(_)) || matches!(&s.x, SetX::Word(n) if self.coded.iter().any(|c| c.0 == *n)) }
     /// The property whose word is next, of `of`.
     fn property(&mut self, from: At, of: S) -> P<E> {
         let at = self.here();

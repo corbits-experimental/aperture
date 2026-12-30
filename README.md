@@ -77,7 +77,7 @@ Output is JSON unless you choose another format with `-f`: `text`, `markdown`, `
 
 ## Languages and accuracy
 
-Aperture understands Rust, TypeScript, JavaScript, Python and Go. Each reference is marked `exact` (from a compiler), `scoped` (followed through scopes and imports) or `heuristic` (guessed from the name). The [conformance table](conformance/TABLE.md) compares the answers with those of compilers and Git, and shows what is still missing.
+Aperture understands Rust, TypeScript, JavaScript, Python and Go, and CSS with the components that use its classes. Each reference is marked `exact` (from a compiler), `scoped` (followed through scopes and imports) or `heuristic` (guessed from the name). The [conformance table](conformance/TABLE.md) compares the answers with those of compilers and Git, and shows what is still missing.
 
 For more `exact` references, `aperture precise` runs rust-analyzer, scip-typescript, scip-python or scip-go if you have them installed.
 

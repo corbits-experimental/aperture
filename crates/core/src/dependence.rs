@@ -136,6 +136,9 @@ pub struct Which<'a> { pub path: &'a str, pub depth: usize, /// Packages too.
     pub without: &'a [(String, String)], /// As if these files or directories stood in that group.
     pub moved: &'a [(String, String)] }
 impl Which<'_> {
+    fn moves(&self, path: &str) -> Option<&(String, String)> { self.moved.iter().find(|m| path.strip_prefix(m.0.as_str()).is_some_and(|r| r.is_empty() || r.starts_with('/'))) }
+    /// The group that a file is in, after what is moved.
+    pub fn group(&self, path: &str) -> String { self.moves(path).map_or_else(|| group(path, self.depth), |m| group(&format!("{}/", m.1), self.depth)) }
     fn takes(&self, k: Kind) -> bool { match k { Kind::Plain => true, Kind::Types => self.types, Kind::Mates | Kind::Nested => self.nested, Kind::Tests => self.tests } }
 }
 /// Parameters for tools that let their user choose; [`chosen`] reads them.
@@ -156,9 +159,8 @@ pub fn links(cx: &AnalysisContext, which: Which) -> Result<Links> {
     use crate::Abilities;
     let ok = cx.scope_of(which.path)?;
     let (g, ties) = (cx.graph()?, cx.ties()?);
-    let holds = |of: &str, p: &str| p.strip_prefix(of).is_some_and(|r| r.is_empty() || r.starts_with('/'));
-    let label = |n: &Node<'_>| if n.kind == NodeKind::Package { n.qname().to_string() } else { which.moved.iter().find(|m| holds(&m.0, n.path())).map_or_else(|| group(n.path(), which.depth), |m| m.1.clone()) };
-    if let Some(m) = which.moved.iter().find(|m| !g.files().any(|(_, n)| holds(&m.0, n.path()))) { return Err(Error::not_found(format!("file or directory `{}` to move", m.0))); }
+    let label = |n: &Node<'_>| if n.kind == NodeKind::Package { n.qname().to_string() } else { which.group(n.path()) };
+    if let Some(m) = which.moved.iter().find(|m| !g.files().any(|(_, n)| (Which { moved: std::slice::from_ref(*m), ..which }).moves(n.path()).is_some())) { return Err(Error::not_found(format!("file or directory `{}` to move", m.0))); }
     let mut gone = vec![false; which.without.len()];
     let mut names: BTreeSet<String> = g.files().filter(|(_, n)| ok(n) && !n.lang().is_empty() && (which.tests || !cx.tests.file(n.path()))).map(|(_, n)| label(&n)).collect();
     let (mut raw, mut left) = (vec![], vec![]);
@@ -169,8 +171,10 @@ pub fn links(cx: &AnalysisContext, which: Which) -> Result<Links> {
         let (from, to) = (label(&a), label(&b));
         if from == to { continue; }
         if let Some(i) = which.without.iter().position(|(x, y)| (x == a.path() && y == b.path()) || (*x == from && *y == to)) { gone[i] = true; continue; }
+        // Files of one package that a move takes apart need an import.
+        let apart = |k: Kind| k == Kind::Mates && (which.moves(a.path()).is_some() || which.moves(b.path()).is_some());
         // Types count or not also in the code of tests.
-        if !which.takes(kind) || !which.takes(t.kind) { left.push((kind.max(t.kind), from, to)); continue; }
+        if [kind, t.kind].iter().any(|k| !which.takes(*k) && !apart(*k)) { left.push((kind.max(t.kind), from, to)); continue; }
         names.insert(from.clone());
         names.insert(to.clone());
         raw.push((from, to, t, Location { id: Some(a.id), path: a.path().to_string(), line: t.line }));

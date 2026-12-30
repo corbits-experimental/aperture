@@ -145,6 +145,23 @@ func system() {}
 === main.go
 package main
 func main() { system() }
+@ build_comment_type modules.conditional
+=== a.go
+//go:build !special
+package main
+type label struct { s string }
+func (l label) get() string { return l.s }
+func (l label) twice() string { return l.get() + l.get() }
+=== b.go
+//go:build special
+package main
+type label struct { s []string }
+func (l label) get() string { return l.s[0] }
+func (l label) twice() string { return l.get() + l.get() }
+=== main.go
+package main
+func show(l label) string { return l.get() }
+func main() { show(label{}); label{}.twice() }
 @ internal_package modules.named
 === internal/a/a.go
 package a

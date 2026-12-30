@@ -52,7 +52,7 @@ impl LanguageModule for Go {
     fn vocabulary(&self) -> &'static Vocabulary { &VOCAB }
     fn library(&self) -> &'static str { include_str!("library.txt") }
 }
-static SEMANTICS: Semantics = Semantics { settings: &["mod", "work"], shared: true, subtyping: Subtyping::MethodSets, ancestors: Ancestors::Near, ..Semantics::DEFAULT };
+static SEMANTICS: Semantics = Semantics { spellings: &[("interface{}", "any")], settings: &["mod", "work"], shared: true, subtyping: Subtyping::MethodSets, ancestors: Ancestors::Near, keys_are_values: true, test_names: &["Test", "Benchmark", "Example", "Fuzz"], called_from_outside: &["//go:linkname ", "//export "], data_dirs: &["testdata"], ..Semantics::DEFAULT };
 static VOCAB: Vocabulary = Vocabulary {
     functions: &["function_declaration", "method_declaration", "func_literal"],
     branches: &["if_statement", "for_statement", "expression_case", "type_case", "communication_case"],

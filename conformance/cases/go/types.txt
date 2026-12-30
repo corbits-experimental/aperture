@@ -292,3 +292,31 @@ type file struct{}
 func (file) reads() {}
 func (file) writes() {}
 func use(b both) { b.reads(); b.writes() }
+@ map_key_is_a_constant types.collections
+=== p/p.go
+package p
+type Set map[string]int
+type Row [4]int
+type Rec struct{ Name string }
+=== main.go
+package main
+import "pool/CASE/p"
+const key = "k"
+const at = 2
+const Name = "n"
+type own map[string]int
+func main() {
+	_ = p.Set{key: 1}
+	_ = p.Row{at: 3}
+	_ = p.Rec{Name: Name}
+	_ = own{key: 1}
+	_ = map[string]p.Set{"a": {key: 2}}
+}
+@ key_of_a_type_from_outside types.collections
+=== main.go
+package main
+import "net/url"
+const key = "k"
+func main() {
+	_ = url.Values{key: {"x"}}
+}

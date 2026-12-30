@@ -1,3 +1,16 @@
 target/
 node_modules/
 .aperture/index/
+
+# Local research and evidence, pending separate review
+/casebook-research/
+
+# Local design explorations and exports. Keep the published README headers.
+/docs/assets/*
+!/docs/assets/aperture-light.png
+!/docs/assets/aperture-dark.png
+!/docs/assets/aperture-mobile-light.png
+!/docs/assets/aperture-mobile-dark.png
+
+# Distribution and research archives
+*.[zZ][iI][pP]

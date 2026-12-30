@@ -29,7 +29,7 @@ fn finding(a: &Altered) -> Finding {
                 None => ("removed", "was removed".into()),
             };
             let as_what = if public { format!(", so {} cannot be used any more", listed(&a.before.iter().map(Offer::full).collect::<Vec<_>>(), "names")) } else { String::new() };
-            (rule, mild(Severity::Error), a.now.as_ref().map_or(to(b), to), format!("{} {name} {how}{as_what}{left}", b.kind))
+            (rule, if a.open { Severity::Warning.min(mild(Severity::Error)) } else { mild(Severity::Error) }, a.now.as_ref().map_or(to(b), to), format!("{} {name} {how}{as_what}{left}{}", b.kind, if a.open { ", unless a supertype outside this project or a function that answers for any name provides it" } else { "" }))
         }
         Some(n) => {
             let harmless = !a.parameters.is_empty() && a.parameters.iter().all(Difference::harmless);

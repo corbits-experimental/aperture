@@ -103,11 +103,12 @@ impl Engine {
         let mut params = Params::build(&m, &given)?;
         self.look_up(&m, &mut params)?;
         let graph = || Ok(memo.get("graph", || { let _step = watch.step("load the graph", 0); self.code_graph() })?.as_ref().clone());
-        let mut r = a.run(&AnalysisContext { id, nested: !outer.is_empty(), analyses: &self.modules.analyses, file_signals: &self.modules.file_signals, measures: &self.modules.measures, change_signals: &self.modules.change_signals, tests: &self.tests, memo,
+        let cx = AnalysisContext { id, nested: !outer.is_empty(), analyses: &self.modules.analyses, file_signals: &self.modules.file_signals, measures: &self.modules.measures, change_signals: &self.modules.change_signals, tests: &self.tests, memo,
             // One graph for the whole request, also if an edit arrives meanwhile.
             load_graph: &graph, load_kept: &|| Ok(self.kept(&graph()?)), files: &files, config: &self.config, vcs: self.stores.vcs.as_deref(), metrics: self.stores.metrics.as_deref(), params, progress: watch,
             ask_language: &|l, c, p| self.ask_language(l, c, None, p.as_object().unwrap_or(&Map::new()), watch),
-            run: &|id, p| self.analyze_within(id, p.as_object().unwrap_or(&Map::new()), &stack, memo, watch), changes: &|a, b| self.modules.changes.ok_or_else(|| Error::invalid("versions cannot be compared here"))?(self, a, b), open: &|files| self.modules.open.ok_or_else(|| Error::invalid("other files cannot be opened here"))?(files, &self.config, self.stores.facts.clone()) })?;
+            run: &|id, p| self.analyze_within(id, p.as_object().unwrap_or(&Map::new()), &stack, memo, watch), changes: &|a, b| self.modules.changes.ok_or_else(|| Error::invalid("versions cannot be compared here"))?(self, a, b), open: &|files, at| self.modules.open.ok_or_else(|| Error::invalid("other files cannot be opened here"))?(files, &self.config, self.stores.facts.clone(), at.and_then(|at| Some((self.stores.vcs.clone()?, at)))) };
+        let mut r = match self.modules.in_its_version { Some(f) if outer.is_empty() => f(&cx)?, _ => None }.map_or_else(|| a.run(&cx), Ok)?;
         // A part leaves the last word to its report.
         if !outer.is_empty() { r.next = None; }
         Ok(r)

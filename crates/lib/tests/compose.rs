@@ -226,3 +226,20 @@ fn every_part_can_be_missing() {
     let a = with(root, "", |m| m.analyses.retain(|a| a.manifest().part_of.is_empty())).unwrap();
     assert!(sections(run(&a, "review", json!({}))).is_empty());
 }
+
+#[test]
+fn a_broken_rule_leaves_the_others_running() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    start(root);
+    let rule = |id: &str, what: &str| format!("[[rule]]\nid = \"{id}\"\nmessage = \"m\"\nseverity = \"warning\"\n{what}\n");
+    let good = [rule("q", "query = 'find functions f where f.lines > 0'"), rule("p", "language = \"typescript\"\npattern = 'x'")].concat();
+    let found = |text: &str, of: &str| rules(&run(&plain(root, text).unwrap(), of, json!({})));
+    let bad = [rule("bad-q", "query = 'files that sing'"), rule("bad-p", "language = \"typescript\"\npattern = '((('")].concat();
+    for of in ["query-rules", "pattern-rules"] {
+        let (alone, both) = (found(&good, of), found(&[bad.clone(), good.clone()].concat(), of));
+        assert_eq!(both.iter().filter(|r| r.0 != "part-failed").collect::<Vec<_>>(), alone.iter().collect::<Vec<_>>(), "{of}");
+        assert_eq!(both.len(), alone.len() + 1, "{of}: {both:?}");
+    }
+    assert!(!found(&good, "query-rules").is_empty());
+}

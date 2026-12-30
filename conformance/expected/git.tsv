@@ -1,14 +1,56 @@
-# fedfaf1f28a88417
+# 0605112ad14e574f
 added_later	asked	added_later/a.ts:one	one	added_later/second
 added_later	blame	added_later/a.ts:one	one	Bob=3
 added_later	diff	added_later/second:added_later/a.ts:one	one	added
 added_later	file	added_later/a.ts	-	added_later/first added_later/second
+added_later	imports	added_later/second:added_later/a.ts	added_later/a.ts	nothing
 added_later	touched	added_later/a.ts:one	one	added_later/second
+api_fallback_replaced	diff	api_fallback_replaced/first:api_fallback_replaced/src/p/__init__.py:gcd	gcd	added
+api_fallback_replaced	diff	api_fallback_replaced/first:api_fallback_replaced/src/p/__init__.py:lost	lost	added
+api_fallback_replaced	diff	api_fallback_replaced/second:api_fallback_replaced/src/p/__init__.py:gcd	gcd	removed
+api_fallback_replaced	diff	api_fallback_replaced/second:api_fallback_replaced/src/p/__init__.py:lost	lost	removed
+api_fallback_replaced	file	api_fallback_replaced/pyproject.toml	-	api_fallback_replaced/first
+api_fallback_replaced	file	api_fallback_replaced/src/p/__init__.py	-	api_fallback_replaced/first api_fallback_replaced/second
+api_fallback_replaced	offered	api_fallback_replaced/second:api_fallback_replaced/src/p/__init__.py:gcd	gcd	still
+api_fallback_replaced	offered	api_fallback_replaced/second:api_fallback_replaced/src/p/__init__.py:lost	lost	gone
+api_name_answered_for	asked	api_name_answered_for/src/p/__init__.py:__getattr__	__getattr__	api_name_answered_for/second
+api_name_answered_for	asked	api_name_answered_for/src/p/__init__.py:new	new	api_name_answered_for/first
+api_name_answered_for	blame	api_name_answered_for/src/p/__init__.py:__getattr__	__getattr__	Bob=4
+api_name_answered_for	blame	api_name_answered_for/src/p/__init__.py:new	new	Ann=2
+api_name_answered_for	diff	api_name_answered_for/first:api_name_answered_for/src/p/__init__.py:lost	lost	added
+api_name_answered_for	diff	api_name_answered_for/first:api_name_answered_for/src/p/__init__.py:new	new	added
+api_name_answered_for	diff	api_name_answered_for/first:api_name_answered_for/src/p/__init__.py:old	old	added
+api_name_answered_for	diff	api_name_answered_for/second:api_name_answered_for/src/p/__init__.py:__getattr__	__getattr__	added
+api_name_answered_for	diff	api_name_answered_for/second:api_name_answered_for/src/p/__init__.py:lost	lost	removed
+api_name_answered_for	diff	api_name_answered_for/second:api_name_answered_for/src/p/__init__.py:new	new	nothing
+api_name_answered_for	diff	api_name_answered_for/second:api_name_answered_for/src/p/__init__.py:old	old	removed
+api_name_answered_for	file	api_name_answered_for/pyproject.toml	-	api_name_answered_for/first
+api_name_answered_for	file	api_name_answered_for/src/p/__init__.py	-	api_name_answered_for/first api_name_answered_for/second
+api_name_answered_for	offered	api_name_answered_for/second:api_name_answered_for/src/p/__init__.py:lost	lost	gone
+api_name_answered_for	offered	api_name_answered_for/second:api_name_answered_for/src/p/__init__.py:old	old	still
+api_name_answered_for	touched	api_name_answered_for/src/p/__init__.py:__getattr__	__getattr__	api_name_answered_for/second
+api_name_answered_for	touched	api_name_answered_for/src/p/__init__.py:new	new	api_name_answered_for/first
+api_override_removed	asked	api_override_removed/src/p/sessions.py:close	close	api_override_removed/first maybe=api_override_removed/second
+api_override_removed	blame	api_override_removed/src/p/sessions.py:close	close	Ann=2
+api_override_removed	diff	api_override_removed/first:api_override_removed/src/p/sessions.py:close	close	added
+api_override_removed	diff	api_override_removed/first:api_override_removed/src/p/sessions.py:get	get	added
+api_override_removed	diff	api_override_removed/first:api_override_removed/src/p/sessions.py:mine	mine	added
+api_override_removed	diff	api_override_removed/second:api_override_removed/src/p/sessions.py:close	close	removed
+api_override_removed	diff	api_override_removed/second:api_override_removed/src/p/sessions.py:get	get	removed
+api_override_removed	diff	api_override_removed/second:api_override_removed/src/p/sessions.py:mine	mine	removed
+api_override_removed	file	api_override_removed/pyproject.toml	-	api_override_removed/first
+api_override_removed	file	api_override_removed/src/p/__init__.py	-	api_override_removed/first
+api_override_removed	file	api_override_removed/src/p/sessions.py	-	api_override_removed/first api_override_removed/second
+api_override_removed	offered	api_override_removed/second:api_override_removed/src/p/sessions.py:Plain.mine	mine	gone
+api_override_removed	offered	api_override_removed/second:api_override_removed/src/p/sessions.py:Session.close	close	still
+api_override_removed	offered	api_override_removed/second:api_override_removed/src/p/sessions.py:Session.get	get	still
+api_override_removed	touched	api_override_removed/src/p/sessions.py:close	close	api_override_removed/first maybe=api_override_removed/second
 body_changed	asked	body_changed/a.ts:one	one	body_changed/first body_changed/second
 body_changed	blame	body_changed/a.ts:one	one	Ann=2 Bob=1
 body_changed	diff	body_changed/first:body_changed/a.ts:one	one	added
 body_changed	diff	body_changed/second:body_changed/a.ts:one	one	modified
 body_changed	file	body_changed/a.ts	-	body_changed/first body_changed/second
+body_changed	imports	body_changed/second:body_changed/a.ts	body_changed/a.ts	nothing
 body_changed	touched	body_changed/a.ts:one	one	body_changed/first body_changed/second
 changed_and_back	asked	changed_and_back/a.ts:one	one	changed_and_back/first changed_and_back/second changed_and_back/third
 changed_and_back	blame	changed_and_back/a.ts:one	one	Ann=2 Cem=1
@@ -16,13 +58,44 @@ changed_and_back	diff	changed_and_back/first:changed_and_back/a.ts:one	one	added
 changed_and_back	diff	changed_and_back/second:changed_and_back/a.ts:one	one	modified
 changed_and_back	diff	changed_and_back/third:changed_and_back/a.ts:one	one	modified
 changed_and_back	file	changed_and_back/a.ts	-	changed_and_back/first changed_and_back/second changed_and_back/third
+changed_and_back	imports	changed_and_back/second:changed_and_back/a.ts	changed_and_back/a.ts	nothing
+changed_and_back	imports	changed_and_back/third:changed_and_back/a.ts	changed_and_back/a.ts	nothing
 changed_and_back	touched	changed_and_back/a.ts:one	one	changed_and_back/first changed_and_back/second changed_and_back/third
 comment_changed	asked	comment_changed/a.ts:one	one	comment_changed/first comment_changed/second
 comment_changed	blame	comment_changed/a.ts:one	one	Ann=3 Bob=1
 comment_changed	diff	comment_changed/first:comment_changed/a.ts:one	one	added
 comment_changed	diff	comment_changed/second:comment_changed/a.ts:one	one	nothing
 comment_changed	file	comment_changed/a.ts	-	comment_changed/first comment_changed/second
+comment_changed	imports	comment_changed/second:comment_changed/a.ts	comment_changed/a.ts	nothing
 comment_changed	touched	comment_changed/a.ts:one	one	comment_changed/first comment_changed/second
+created_on_a_branch	asked	created_on_a_branch/m.py:one	one	created_on_a_branch/first created_on_a_branch/other
+created_on_a_branch	asked	created_on_a_branch/m.py:three	three	created_on_a_branch/created created_on_a_branch/edited
+created_on_a_branch	asked	created_on_a_branch/m.py:two	two	created_on_a_branch/first
+created_on_a_branch	blame	created_on_a_branch/m.py:one	one	Ann=2
+created_on_a_branch	blame	created_on_a_branch/m.py:three	three	Bob=2
+created_on_a_branch	blame	created_on_a_branch/m.py:two	two	Ann=2
+created_on_a_branch	diff	created_on_a_branch/created:created_on_a_branch/m.py:one	one	nothing
+created_on_a_branch	diff	created_on_a_branch/created:created_on_a_branch/m.py:three	three	added
+created_on_a_branch	diff	created_on_a_branch/created:created_on_a_branch/m.py:two	two	nothing
+created_on_a_branch	diff	created_on_a_branch/edited:created_on_a_branch/m.py:one	one	nothing
+created_on_a_branch	diff	created_on_a_branch/edited:created_on_a_branch/m.py:three	three	modified
+created_on_a_branch	diff	created_on_a_branch/edited:created_on_a_branch/m.py:two	two	nothing
+created_on_a_branch	diff	created_on_a_branch/first:created_on_a_branch/m.py:one	one	added
+created_on_a_branch	diff	created_on_a_branch/first:created_on_a_branch/m.py:two	two	added
+created_on_a_branch	diff	created_on_a_branch/other:created_on_a_branch/m.py:one	one	modified
+created_on_a_branch	diff	created_on_a_branch/other:created_on_a_branch/m.py:two	two	nothing
+created_on_a_branch	file	created_on_a_branch/m.py	-	created_on_a_branch/created created_on_a_branch/edited created_on_a_branch/first created_on_a_branch/other maybe=created_on_a_branch/joined
+created_on_a_branch	lost	created_on_a_branch/created:created_on_a_branch/m.py:one	one	nothing
+created_on_a_branch	lost	created_on_a_branch/created:created_on_a_branch/m.py:three	three	new
+created_on_a_branch	lost	created_on_a_branch/created:created_on_a_branch/m.py:two	two	nothing
+created_on_a_branch	lost	created_on_a_branch/edited:created_on_a_branch/m.py:one	one	nothing
+created_on_a_branch	lost	created_on_a_branch/edited:created_on_a_branch/m.py:three	three	nothing
+created_on_a_branch	lost	created_on_a_branch/edited:created_on_a_branch/m.py:two	two	nothing
+created_on_a_branch	lost	created_on_a_branch/other:created_on_a_branch/m.py:one	one	nothing
+created_on_a_branch	lost	created_on_a_branch/other:created_on_a_branch/m.py:two	two	nothing
+created_on_a_branch	touched	created_on_a_branch/m.py:one	one	created_on_a_branch/first created_on_a_branch/other
+created_on_a_branch	touched	created_on_a_branch/m.py:three	three	created_on_a_branch/created created_on_a_branch/edited
+created_on_a_branch	touched	created_on_a_branch/m.py:two	two	created_on_a_branch/first
 decorated_changed	asked	decorated_changed/a.py:named	named	decorated_changed/first
 decorated_changed	asked	decorated_changed/a.py:one	one	decorated_changed/decorator decorated_changed/first
 decorated_changed	blame	decorated_changed/a.py:named	named	Ann=2
@@ -32,6 +105,8 @@ decorated_changed	diff	decorated_changed/decorator:decorated_changed/a.py:one	on
 decorated_changed	diff	decorated_changed/first:decorated_changed/a.py:named	named	added
 decorated_changed	diff	decorated_changed/first:decorated_changed/a.py:one	one	added
 decorated_changed	file	decorated_changed/a.py	-	decorated_changed/decorator decorated_changed/first
+decorated_changed	lost	decorated_changed/decorator:decorated_changed/a.py:named	named	nothing
+decorated_changed	lost	decorated_changed/decorator:decorated_changed/a.py:one	one	nothing
 decorated_changed	touched	decorated_changed/a.py:named	named	decorated_changed/first
 decorated_changed	touched	decorated_changed/a.py:one	one	decorated_changed/decorator decorated_changed/first
 diff_copied	asked	diff_copied/a.py:one	one	diff_copied/first
@@ -45,6 +120,7 @@ diff_copied	file	diff_copied/b.py	-	diff_copied/second
 diff_copied	touched	diff_copied/a.py:one	one	diff_copied/first
 diff_copied	touched	diff_copied/b.py:one	one	diff_copied/second
 diff_file_deleted	asked	diff_file_deleted/b.go:two	two	diff_file_deleted/first
+diff_file_deleted	behind	diff_file_deleted/second:diff_file_deleted/a.go:one	one	nothing
 diff_file_deleted	blame	diff_file_deleted/b.go:two	two	Ann=3
 diff_file_deleted	diff	diff_file_deleted/first:diff_file_deleted/a.go:one	one	added
 diff_file_deleted	diff	diff_file_deleted/first:diff_file_deleted/b.go:two	two	added
@@ -85,6 +161,7 @@ diff_moved_to_file	diff	diff_moved_to_file/second:diff_moved_to_file/a.py:stays	
 diff_moved_to_file	diff	diff_moved_to_file/second:diff_moved_to_file/b.py:one	one	moved
 diff_moved_to_file	file	diff_moved_to_file/a.py	-	diff_moved_to_file/first diff_moved_to_file/second
 diff_moved_to_file	file	diff_moved_to_file/b.py	-	diff_moved_to_file/second maybe=diff_moved_to_file/first
+diff_moved_to_file	rebound	diff_moved_to_file/second:diff_moved_to_file/b.py:one	one	nothing
 diff_moved_to_file	touched	diff_moved_to_file/a.py:stays	stays	diff_moved_to_file/first
 diff_moved_to_file	touched	diff_moved_to_file/b.py:one	one	diff_moved_to_file/first diff_moved_to_file/second
 diff_removed_and_added	asked	diff_removed_and_added/a.rs:new	new	diff_removed_and_added/second maybe=diff_removed_and_added/first
@@ -106,6 +183,7 @@ diff_renamed	blame	diff_renamed/a.ts:uno	uno	Ann=3 Bob=1
 diff_renamed	diff	diff_renamed/second:diff_renamed/a.ts:stays	stays	nothing
 diff_renamed	diff	diff_renamed/second:diff_renamed/a.ts:uno	uno	renamed
 diff_renamed	file	diff_renamed/a.ts	-	diff_renamed/first diff_renamed/second
+diff_renamed	imports	diff_renamed/second:diff_renamed/a.ts	diff_renamed/a.ts	nothing
 diff_renamed	touched	diff_renamed/a.ts:stays	stays	diff_renamed/first
 diff_renamed	touched	diff_renamed/a.ts:uno	uno	diff_renamed/first diff_renamed/second
 diff_result_type	asked	diff_result_type/a.ts:one	one	diff_result_type/first diff_result_type/second
@@ -113,6 +191,7 @@ diff_result_type	blame	diff_result_type/a.ts:one	one	Ann=2 Bob=1
 diff_result_type	diff	diff_result_type/first:diff_result_type/a.ts:one	one	added
 diff_result_type	diff	diff_result_type/second:diff_result_type/a.ts:one	one	signature
 diff_result_type	file	diff_result_type/a.ts	-	diff_result_type/first diff_result_type/second
+diff_result_type	imports	diff_result_type/second:diff_result_type/a.ts	diff_result_type/a.ts	nothing
 diff_result_type	touched	diff_result_type/a.ts:one	one	diff_result_type/first diff_result_type/second
 diff_same_name_two_files	asked	diff_same_name_two_files/a.ts:run	run	diff_same_name_two_files/first
 diff_same_name_two_files	asked	diff_same_name_two_files/b.ts:run	run	diff_same_name_two_files/first diff_same_name_two_files/second
@@ -123,6 +202,7 @@ diff_same_name_two_files	diff	diff_same_name_two_files/first:diff_same_name_two_
 diff_same_name_two_files	diff	diff_same_name_two_files/second:diff_same_name_two_files/b.ts:run	run	modified
 diff_same_name_two_files	file	diff_same_name_two_files/a.ts	-	diff_same_name_two_files/first
 diff_same_name_two_files	file	diff_same_name_two_files/b.ts	-	diff_same_name_two_files/first diff_same_name_two_files/second
+diff_same_name_two_files	imports	diff_same_name_two_files/second:diff_same_name_two_files/b.ts	diff_same_name_two_files/b.ts	nothing
 diff_same_name_two_files	touched	diff_same_name_two_files/a.ts:run	run	diff_same_name_two_files/first
 diff_same_name_two_files	touched	diff_same_name_two_files/b.ts:run	run	diff_same_name_two_files/first diff_same_name_two_files/second
 diff_same_names	diff	diff_same_names/first:diff_same_names/a.js:View	View	added
@@ -157,6 +237,7 @@ file_moved_to_folder	diff	file_moved_to_folder/first:file_moved_to_folder/a.ts:o
 file_moved_to_folder	diff	file_moved_to_folder/move:file_moved_to_folder/src/deep/a.ts:file	file	moved
 file_moved_to_folder	diff	file_moved_to_folder/move:file_moved_to_folder/src/deep/a.ts:one	one	nothing
 file_moved_to_folder	file	file_moved_to_folder/src/deep/a.ts	-	file_moved_to_folder/change file_moved_to_folder/first file_moved_to_folder/move
+file_moved_to_folder	imports	file_moved_to_folder/change:file_moved_to_folder/src/deep/a.ts	file_moved_to_folder/src/deep/a.ts	nothing
 file_moved_to_folder	touched	file_moved_to_folder/src/deep/a.ts:one	one	file_moved_to_folder/change file_moved_to_folder/first maybe=file_moved_to_folder/move
 file_renamed	asked	file_renamed/b.ts:one	one	file_renamed/first maybe=file_renamed/rename
 file_renamed	blame	file_renamed/b.ts:one	one	Ann=3
@@ -199,6 +280,8 @@ function_deleted_and_back	diff	function_deleted_and_back/delete:function_deleted
 function_deleted_and_back	diff	function_deleted_and_back/first:function_deleted_and_back/a.ts:one	one	added
 function_deleted_and_back	diff	function_deleted_and_back/restore:function_deleted_and_back/a.ts:one	one	added
 function_deleted_and_back	file	function_deleted_and_back/a.ts	-	function_deleted_and_back/delete function_deleted_and_back/first function_deleted_and_back/restore
+function_deleted_and_back	imports	function_deleted_and_back/delete:function_deleted_and_back/a.ts	function_deleted_and_back/a.ts	nothing
+function_deleted_and_back	imports	function_deleted_and_back/restore:function_deleted_and_back/a.ts	function_deleted_and_back/a.ts	nothing
 function_deleted_and_back	touched	function_deleted_and_back/a.ts:one	one	function_deleted_and_back/restore maybe=function_deleted_and_back/delete maybe=function_deleted_and_back/first
 go_method_changed	asked	go_method_changed/a.go:Open	Open	go_method_changed/first go_method_changed/second
 go_method_changed	blame	go_method_changed/a.go:Open	Open	Ann=2 Bob=1
@@ -206,11 +289,72 @@ go_method_changed	diff	go_method_changed/first:go_method_changed/a.go:Open	Open	
 go_method_changed	diff	go_method_changed/second:go_method_changed/a.go:Open	Open	modified
 go_method_changed	file	go_method_changed/a.go	-	go_method_changed/first go_method_changed/second
 go_method_changed	touched	go_method_changed/a.go:Open	Open	go_method_changed/first go_method_changed/second
+last_use_gone	asked	last_use_gone/parts.py:deeper	deeper	last_use_gone/first
+last_use_gone	asked	last_use_gone/parts.py:dropped	dropped	last_use_gone/first
+last_use_gone	asked	last_use_gone/parts.py:early	early	last_use_gone/second
+last_use_gone	asked	last_use_gone/parts.py:inner	inner	last_use_gone/first
+last_use_gone	asked	last_use_gone/parts.py:kept	kept	last_use_gone/first
+last_use_gone	asked	last_use_gone/parts.py:listed	listed	last_use_gone/first
+last_use_gone	asked	last_use_gone/parts.py:never	never	last_use_gone/first
+last_use_gone	asked	last_use_gone/parts.py:shown	shown	last_use_gone/second
+last_use_gone	asked	last_use_gone/parts.py:tested	tested	last_use_gone/first
+last_use_gone	asked	last_use_gone/test_parts.py:check	check	last_use_gone/first last_use_gone/second
+last_use_gone	blame	last_use_gone/parts.py:deeper	deeper	Ann=2
+last_use_gone	blame	last_use_gone/parts.py:dropped	dropped	Ann=2
+last_use_gone	blame	last_use_gone/parts.py:early	early	Bob=2
+last_use_gone	blame	last_use_gone/parts.py:inner	inner	Ann=2
+last_use_gone	blame	last_use_gone/parts.py:kept	kept	Ann=2
+last_use_gone	blame	last_use_gone/parts.py:listed	listed	Ann=2
+last_use_gone	blame	last_use_gone/parts.py:never	never	Ann=2
+last_use_gone	blame	last_use_gone/parts.py:shown	shown	Bob=2
+last_use_gone	blame	last_use_gone/parts.py:tested	tested	Ann=2
+last_use_gone	blame	last_use_gone/test_parts.py:check	check	Ann=1 Bob=1
+last_use_gone	diff	last_use_gone/first:last_use_gone/parts.py:deeper	deeper	added
+last_use_gone	diff	last_use_gone/first:last_use_gone/parts.py:dropped	dropped	added
+last_use_gone	diff	last_use_gone/first:last_use_gone/parts.py:inner	inner	added
+last_use_gone	diff	last_use_gone/first:last_use_gone/parts.py:kept	kept	added
+last_use_gone	diff	last_use_gone/first:last_use_gone/parts.py:listed	listed	added
+last_use_gone	diff	last_use_gone/first:last_use_gone/parts.py:never	never	added
+last_use_gone	diff	last_use_gone/first:last_use_gone/parts.py:tested	tested	added
+last_use_gone	diff	last_use_gone/first:last_use_gone/test_parts.py:check	check	added
+last_use_gone	diff	last_use_gone/second:last_use_gone/parts.py:deeper	deeper	nothing
+last_use_gone	diff	last_use_gone/second:last_use_gone/parts.py:dropped	dropped	nothing
+last_use_gone	diff	last_use_gone/second:last_use_gone/parts.py:early	early	added
+last_use_gone	diff	last_use_gone/second:last_use_gone/parts.py:inner	inner	nothing
+last_use_gone	diff	last_use_gone/second:last_use_gone/parts.py:kept	kept	nothing
+last_use_gone	diff	last_use_gone/second:last_use_gone/parts.py:listed	listed	nothing
+last_use_gone	diff	last_use_gone/second:last_use_gone/parts.py:never	never	nothing
+last_use_gone	diff	last_use_gone/second:last_use_gone/parts.py:shown	shown	added
+last_use_gone	diff	last_use_gone/second:last_use_gone/parts.py:tested	tested	nothing
+last_use_gone	diff	last_use_gone/second:last_use_gone/test_parts.py:check	check	modified
+last_use_gone	file	last_use_gone/main.py	-	last_use_gone/first last_use_gone/second
+last_use_gone	file	last_use_gone/parts.py	-	last_use_gone/first last_use_gone/second
+last_use_gone	file	last_use_gone/test_parts.py	-	last_use_gone/first last_use_gone/second
+last_use_gone	lost	last_use_gone/second:last_use_gone/parts.py:deeper	deeper	along
+last_use_gone	lost	last_use_gone/second:last_use_gone/parts.py:dropped	dropped	last
+last_use_gone	lost	last_use_gone/second:last_use_gone/parts.py:early	early	new
+last_use_gone	lost	last_use_gone/second:last_use_gone/parts.py:inner	inner	along
+last_use_gone	lost	last_use_gone/second:last_use_gone/parts.py:kept	kept	nothing
+last_use_gone	lost	last_use_gone/second:last_use_gone/parts.py:listed	listed	last
+last_use_gone	lost	last_use_gone/second:last_use_gone/parts.py:never	never	nothing
+last_use_gone	lost	last_use_gone/second:last_use_gone/parts.py:shown	shown	new_for_tests
+last_use_gone	lost	last_use_gone/second:last_use_gone/parts.py:tested	tested	tests
+last_use_gone	touched	last_use_gone/parts.py:deeper	deeper	last_use_gone/first
+last_use_gone	touched	last_use_gone/parts.py:dropped	dropped	last_use_gone/first
+last_use_gone	touched	last_use_gone/parts.py:early	early	last_use_gone/second
+last_use_gone	touched	last_use_gone/parts.py:inner	inner	last_use_gone/first
+last_use_gone	touched	last_use_gone/parts.py:kept	kept	last_use_gone/first
+last_use_gone	touched	last_use_gone/parts.py:listed	listed	last_use_gone/first
+last_use_gone	touched	last_use_gone/parts.py:never	never	last_use_gone/first
+last_use_gone	touched	last_use_gone/parts.py:shown	shown	last_use_gone/second
+last_use_gone	touched	last_use_gone/parts.py:tested	tested	last_use_gone/first
+last_use_gone	touched	last_use_gone/test_parts.py:check	check	last_use_gone/first last_use_gone/second
 lines_of_two_people	asked	lines_of_two_people/a.ts:one	one	lines_of_two_people/first lines_of_two_people/second
 lines_of_two_people	blame	lines_of_two_people/a.ts:one	one	Ann=4 Bob=1
 lines_of_two_people	diff	lines_of_two_people/first:lines_of_two_people/a.ts:one	one	added
 lines_of_two_people	diff	lines_of_two_people/second:lines_of_two_people/a.ts:one	one	modified
 lines_of_two_people	file	lines_of_two_people/a.ts	-	lines_of_two_people/first lines_of_two_people/second
+lines_of_two_people	imports	lines_of_two_people/second:lines_of_two_people/a.ts	lines_of_two_people/a.ts	nothing
 lines_of_two_people	touched	lines_of_two_people/a.ts:one	one	lines_of_two_people/first lines_of_two_people/second
 merge_resolved	asked	merge_resolved/a.ts:one	one	merge_resolved/first merge_resolved/merge merge_resolved/on_main merge_resolved/on_the_branch
 merge_resolved	blame	merge_resolved/a.ts:one	one	Ann=3
@@ -218,6 +362,8 @@ merge_resolved	diff	merge_resolved/first:merge_resolved/a.ts:one	one	added
 merge_resolved	diff	merge_resolved/on_main:merge_resolved/a.ts:one	one	modified
 merge_resolved	diff	merge_resolved/on_the_branch:merge_resolved/a.ts:one	one	modified
 merge_resolved	file	merge_resolved/a.ts	-	maybe=merge_resolved/merge merge_resolved/first merge_resolved/on_main merge_resolved/on_the_branch
+merge_resolved	imports	merge_resolved/on_main:merge_resolved/a.ts	merge_resolved/a.ts	nothing
+merge_resolved	imports	merge_resolved/on_the_branch:merge_resolved/a.ts	merge_resolved/a.ts	nothing
 merge_resolved	touched	merge_resolved/a.ts:one	one	merge_resolved/first merge_resolved/merge merge_resolved/on_main merge_resolved/on_the_branch
 merged_branch	asked	merged_branch/a.ts:one	one	merged_branch/first merged_branch/on_the_branch
 merged_branch	asked	merged_branch/a.ts:two	two	merged_branch/first
@@ -232,6 +378,7 @@ merged_branch	diff	merged_branch/on_the_branch:merged_branch/a.ts:one	one	modifi
 merged_branch	diff	merged_branch/on_the_branch:merged_branch/a.ts:two	two	nothing
 merged_branch	file	merged_branch/a.ts	-	merged_branch/first merged_branch/on_the_branch
 merged_branch	file	merged_branch/b.ts	-	merged_branch/on_main
+merged_branch	imports	merged_branch/on_the_branch:merged_branch/a.ts	merged_branch/a.ts	nothing
 merged_branch	touched	merged_branch/a.ts:one	one	merged_branch/first merged_branch/on_the_branch
 merged_branch	touched	merged_branch/a.ts:two	two	merged_branch/first
 merged_branch	touched	merged_branch/b.ts:other	other	merged_branch/on_main
@@ -244,6 +391,8 @@ method_changed	diff	method_changed/first:method_changed/a.py:shut	shut	added
 method_changed	diff	method_changed/second:method_changed/a.py:open	open	modified
 method_changed	diff	method_changed/second:method_changed/a.py:shut	shut	nothing
 method_changed	file	method_changed/a.py	-	method_changed/first method_changed/second
+method_changed	lost	method_changed/second:method_changed/a.py:open	open	nothing
+method_changed	lost	method_changed/second:method_changed/a.py:shut	shut	nothing
 method_changed	touched	method_changed/a.py:open	open	method_changed/first method_changed/second
 method_changed	touched	method_changed/a.py:shut	shut	method_changed/first
 moved_down	asked	moved_down/a.ts:one	one	moved_down/first
@@ -251,7 +400,94 @@ moved_down	blame	moved_down/a.ts:one	one	Ann=3
 moved_down	diff	moved_down/first:moved_down/a.ts:one	one	added
 moved_down	diff	moved_down/line_above:moved_down/a.ts:one	one	nothing
 moved_down	file	moved_down/a.ts	-	moved_down/first moved_down/line_above
+moved_down	imports	moved_down/line_above:moved_down/a.ts	moved_down/a.ts	nothing
 moved_down	touched	moved_down/a.ts:one	one	moved_down/first
+moved_import_spelled_otherwise	asked	moved_import_spelled_otherwise/b.py:same	same	moved_import_spelled_otherwise/first moved_import_spelled_otherwise/second
+moved_import_spelled_otherwise	asked	moved_import_spelled_otherwise/p/a.py:keep	keep	moved_import_spelled_otherwise/first
+moved_import_spelled_otherwise	asked	moved_import_spelled_otherwise/p/util.py:helper	helper	moved_import_spelled_otherwise/first
+moved_import_spelled_otherwise	blame	moved_import_spelled_otherwise/b.py:same	same	Bob=3
+moved_import_spelled_otherwise	blame	moved_import_spelled_otherwise/p/a.py:keep	keep	Ann=2
+moved_import_spelled_otherwise	blame	moved_import_spelled_otherwise/p/util.py:helper	helper	Ann=2
+moved_import_spelled_otherwise	diff	moved_import_spelled_otherwise/first:moved_import_spelled_otherwise/p/a.py:keep	keep	added
+moved_import_spelled_otherwise	diff	moved_import_spelled_otherwise/first:moved_import_spelled_otherwise/p/a.py:same	same	added
+moved_import_spelled_otherwise	diff	moved_import_spelled_otherwise/first:moved_import_spelled_otherwise/p/util.py:helper	helper	added
+moved_import_spelled_otherwise	diff	moved_import_spelled_otherwise/second:moved_import_spelled_otherwise/b.py:same	same	moved
+moved_import_spelled_otherwise	diff	moved_import_spelled_otherwise/second:moved_import_spelled_otherwise/p/a.py:keep	keep	nothing
+moved_import_spelled_otherwise	file	moved_import_spelled_otherwise/b.py	-	moved_import_spelled_otherwise/first moved_import_spelled_otherwise/second
+moved_import_spelled_otherwise	file	moved_import_spelled_otherwise/p/__init__.py	-	moved_import_spelled_otherwise/first
+moved_import_spelled_otherwise	file	moved_import_spelled_otherwise/p/a.py	-	moved_import_spelled_otherwise/first moved_import_spelled_otherwise/second
+moved_import_spelled_otherwise	file	moved_import_spelled_otherwise/p/util.py	-	moved_import_spelled_otherwise/first
+moved_import_spelled_otherwise	rebound	moved_import_spelled_otherwise/second:moved_import_spelled_otherwise/b.py:same	same	nothing
+moved_import_spelled_otherwise	touched	moved_import_spelled_otherwise/b.py:same	same	moved_import_spelled_otherwise/first moved_import_spelled_otherwise/second
+moved_import_spelled_otherwise	touched	moved_import_spelled_otherwise/p/a.py:keep	keep	moved_import_spelled_otherwise/first
+moved_import_spelled_otherwise	touched	moved_import_spelled_otherwise/p/util.py:helper	helper	moved_import_spelled_otherwise/first
+moved_to_other_constant	asked	moved_to_other_constant/a.py:keep	keep	moved_to_other_constant/first
+moved_to_other_constant	asked	moved_to_other_constant/b.py:same	same	moved_to_other_constant/first moved_to_other_constant/second
+moved_to_other_constant	asked	moved_to_other_constant/util.py:helper	helper	moved_to_other_constant/first
+moved_to_other_constant	blame	moved_to_other_constant/a.py:keep	keep	Ann=2
+moved_to_other_constant	blame	moved_to_other_constant/b.py:same	same	Bob=3
+moved_to_other_constant	blame	moved_to_other_constant/util.py:helper	helper	Ann=2
+moved_to_other_constant	diff	moved_to_other_constant/first:moved_to_other_constant/a.py:keep	keep	added
+moved_to_other_constant	diff	moved_to_other_constant/first:moved_to_other_constant/a.py:same	same	added
+moved_to_other_constant	diff	moved_to_other_constant/first:moved_to_other_constant/util.py:helper	helper	added
+moved_to_other_constant	diff	moved_to_other_constant/second:moved_to_other_constant/a.py:keep	keep	nothing
+moved_to_other_constant	diff	moved_to_other_constant/second:moved_to_other_constant/b.py:same	same	moved
+moved_to_other_constant	file	moved_to_other_constant/a.py	-	moved_to_other_constant/first moved_to_other_constant/second
+moved_to_other_constant	file	moved_to_other_constant/b.py	-	moved_to_other_constant/first moved_to_other_constant/second
+moved_to_other_constant	file	moved_to_other_constant/util.py	-	moved_to_other_constant/first
+moved_to_other_constant	rebound	moved_to_other_constant/second:moved_to_other_constant/b.py:same	same	LIMIT
+moved_to_other_constant	touched	moved_to_other_constant/a.py:keep	keep	moved_to_other_constant/first
+moved_to_other_constant	touched	moved_to_other_constant/b.py:same	same	moved_to_other_constant/first moved_to_other_constant/second
+moved_to_other_constant	touched	moved_to_other_constant/util.py:helper	helper	moved_to_other_constant/first
+moved_to_other_import	asked	moved_to_other_import/a.py:keep	keep	moved_to_other_import/first
+moved_to_other_import	asked	moved_to_other_import/b.py:same	same	moved_to_other_import/first moved_to_other_import/second
+moved_to_other_import	asked	moved_to_other_import/util.py:helper	helper	moved_to_other_import/first
+moved_to_other_import	asked	moved_to_other_import/util2.py:helper	helper	moved_to_other_import/first
+moved_to_other_import	blame	moved_to_other_import/a.py:keep	keep	Ann=2
+moved_to_other_import	blame	moved_to_other_import/b.py:same	same	Bob=3
+moved_to_other_import	blame	moved_to_other_import/util.py:helper	helper	Ann=2
+moved_to_other_import	blame	moved_to_other_import/util2.py:helper	helper	Ann=2
+moved_to_other_import	diff	moved_to_other_import/first:moved_to_other_import/a.py:keep	keep	added
+moved_to_other_import	diff	moved_to_other_import/first:moved_to_other_import/a.py:same	same	added
+moved_to_other_import	diff	moved_to_other_import/first:moved_to_other_import/util.py:helper	helper	added
+moved_to_other_import	diff	moved_to_other_import/first:moved_to_other_import/util2.py:helper	helper	added
+moved_to_other_import	diff	moved_to_other_import/second:moved_to_other_import/a.py:keep	keep	nothing
+moved_to_other_import	diff	moved_to_other_import/second:moved_to_other_import/b.py:same	same	moved
+moved_to_other_import	file	moved_to_other_import/a.py	-	moved_to_other_import/first moved_to_other_import/second
+moved_to_other_import	file	moved_to_other_import/b.py	-	moved_to_other_import/first moved_to_other_import/second
+moved_to_other_import	file	moved_to_other_import/util.py	-	moved_to_other_import/first
+moved_to_other_import	file	moved_to_other_import/util2.py	-	moved_to_other_import/first
+moved_to_other_import	rebound	moved_to_other_import/second:moved_to_other_import/b.py:same	same	helper
+moved_to_other_import	touched	moved_to_other_import/a.py:keep	keep	moved_to_other_import/first
+moved_to_other_import	touched	moved_to_other_import/b.py:same	same	moved_to_other_import/first moved_to_other_import/second
+moved_to_other_import	touched	moved_to_other_import/util.py:helper	helper	moved_to_other_import/first
+moved_to_other_import	touched	moved_to_other_import/util2.py:helper	helper	moved_to_other_import/first
+moved_with_what_it_uses	asked	moved_with_what_it_uses/a.py:keep	keep	moved_with_what_it_uses/first
+moved_with_what_it_uses	asked	moved_with_what_it_uses/b.py:same	same	moved_with_what_it_uses/first moved_with_what_it_uses/second
+moved_with_what_it_uses	asked	moved_with_what_it_uses/tools.py:helper	helper	moved_with_what_it_uses/first moved_with_what_it_uses/second
+moved_with_what_it_uses	asked	moved_with_what_it_uses/util.py:keep	keep	moved_with_what_it_uses/first
+moved_with_what_it_uses	blame	moved_with_what_it_uses/a.py:keep	keep	Ann=2
+moved_with_what_it_uses	blame	moved_with_what_it_uses/b.py:same	same	Bob=3
+moved_with_what_it_uses	blame	moved_with_what_it_uses/tools.py:helper	helper	Bob=2
+moved_with_what_it_uses	blame	moved_with_what_it_uses/util.py:keep	keep	Ann=2
+moved_with_what_it_uses	diff	moved_with_what_it_uses/first:moved_with_what_it_uses/a.py:keep	keep	added
+moved_with_what_it_uses	diff	moved_with_what_it_uses/first:moved_with_what_it_uses/a.py:same	same	added
+moved_with_what_it_uses	diff	moved_with_what_it_uses/first:moved_with_what_it_uses/util.py:helper	helper	added
+moved_with_what_it_uses	diff	moved_with_what_it_uses/first:moved_with_what_it_uses/util.py:keep	keep	added
+moved_with_what_it_uses	diff	moved_with_what_it_uses/second:moved_with_what_it_uses/a.py:keep	keep	nothing
+moved_with_what_it_uses	diff	moved_with_what_it_uses/second:moved_with_what_it_uses/b.py:same	same	moved
+moved_with_what_it_uses	diff	moved_with_what_it_uses/second:moved_with_what_it_uses/tools.py:helper	helper	moved
+moved_with_what_it_uses	diff	moved_with_what_it_uses/second:moved_with_what_it_uses/util.py:keep	keep	nothing
+moved_with_what_it_uses	file	moved_with_what_it_uses/a.py	-	moved_with_what_it_uses/first moved_with_what_it_uses/second
+moved_with_what_it_uses	file	moved_with_what_it_uses/b.py	-	moved_with_what_it_uses/first moved_with_what_it_uses/second
+moved_with_what_it_uses	file	moved_with_what_it_uses/tools.py	-	moved_with_what_it_uses/second
+moved_with_what_it_uses	file	moved_with_what_it_uses/util.py	-	moved_with_what_it_uses/first moved_with_what_it_uses/second
+moved_with_what_it_uses	rebound	moved_with_what_it_uses/second:moved_with_what_it_uses/b.py:same	same	nothing
+moved_with_what_it_uses	rebound	moved_with_what_it_uses/second:moved_with_what_it_uses/tools.py:helper	helper	nothing
+moved_with_what_it_uses	touched	moved_with_what_it_uses/a.py:keep	keep	moved_with_what_it_uses/first
+moved_with_what_it_uses	touched	moved_with_what_it_uses/b.py:same	same	moved_with_what_it_uses/first moved_with_what_it_uses/second
+moved_with_what_it_uses	touched	moved_with_what_it_uses/tools.py:helper	helper	moved_with_what_it_uses/first moved_with_what_it_uses/second
+moved_with_what_it_uses	touched	moved_with_what_it_uses/util.py:keep	keep	moved_with_what_it_uses/first
 one_commit	asked	one_commit/a.ts:one	one	one_commit/first
 one_commit	blame	one_commit/a.ts:one	one	Ann=1
 one_commit	diff	one_commit/first:one_commit/a.ts:one	one	added
@@ -266,8 +502,69 @@ only_other_changed	diff	only_other_changed/first:only_other_changed/a.ts:two	two
 only_other_changed	diff	only_other_changed/second:only_other_changed/a.ts:one	one	nothing
 only_other_changed	diff	only_other_changed/second:only_other_changed/a.ts:two	two	modified
 only_other_changed	file	only_other_changed/a.ts	-	only_other_changed/first only_other_changed/second
+only_other_changed	imports	only_other_changed/second:only_other_changed/a.ts	only_other_changed/a.ts	nothing
 only_other_changed	touched	only_other_changed/a.ts:one	one	only_other_changed/first
 only_other_changed	touched	only_other_changed/a.ts:two	two	only_other_changed/first only_other_changed/second
+picture_imported_as_before	asked	picture_imported_as_before/use.ts:show	show	picture_imported_as_before/first picture_imported_as_before/second
+picture_imported_as_before	blame	picture_imported_as_before/use.ts:show	show	Bob=1
+picture_imported_as_before	diff	picture_imported_as_before/first:picture_imported_as_before/use.ts:show	show	added
+picture_imported_as_before	diff	picture_imported_as_before/second:picture_imported_as_before/use.ts:show	show	modified
+picture_imported_as_before	file	picture_imported_as_before/art/logo.png	-	picture_imported_as_before/first
+picture_imported_as_before	file	picture_imported_as_before/parts.ts	-	picture_imported_as_before/first
+picture_imported_as_before	file	picture_imported_as_before/use.ts	-	picture_imported_as_before/first picture_imported_as_before/second
+picture_imported_as_before	imports	picture_imported_as_before/second:picture_imported_as_before/use.ts	picture_imported_as_before/use.ts	new=picture_imported_as_before/parts.ts
+picture_imported_as_before	touched	picture_imported_as_before/use.ts:show	show	picture_imported_as_before/first picture_imported_as_before/second
+private_function_and_its_callers	asked	private_function_and_its_callers/a.go:area	area	private_function_and_its_callers/first private_function_and_its_callers/second
+private_function_and_its_callers	asked	private_function_and_its_callers/b.go:main	main	private_function_and_its_callers/first private_function_and_its_callers/second
+private_function_and_its_callers	behind	private_function_and_its_callers/second:private_function_and_its_callers/a.go:area	area	nothing
+private_function_and_its_callers	blame	private_function_and_its_callers/a.go:area	area	Ann=1 Bob=2
+private_function_and_its_callers	blame	private_function_and_its_callers/b.go:main	main	Ann=2 Bob=1
+private_function_and_its_callers	diff	private_function_and_its_callers/first:private_function_and_its_callers/a.go:area	area	added
+private_function_and_its_callers	diff	private_function_and_its_callers/first:private_function_and_its_callers/b.go:main	main	added
+private_function_and_its_callers	diff	private_function_and_its_callers/second:private_function_and_its_callers/a.go:area	area	signature
+private_function_and_its_callers	diff	private_function_and_its_callers/second:private_function_and_its_callers/b.go:main	main	modified
+private_function_and_its_callers	file	private_function_and_its_callers/a.go	-	private_function_and_its_callers/first private_function_and_its_callers/second
+private_function_and_its_callers	file	private_function_and_its_callers/b.go	-	private_function_and_its_callers/first private_function_and_its_callers/second
+private_function_and_its_callers	touched	private_function_and_its_callers/a.go:area	area	private_function_and_its_callers/first private_function_and_its_callers/second
+private_function_and_its_callers	touched	private_function_and_its_callers/b.go:main	main	private_function_and_its_callers/first private_function_and_its_callers/second
+private_function_removed	asked	private_function_removed/a.go:keep	keep	private_function_removed/first
+private_function_removed	asked	private_function_removed/b.go:main	main	private_function_removed/first
+private_function_removed	behind	private_function_removed/second:private_function_removed/a.go:area	area	private_function_removed/b.go:4
+private_function_removed	blame	private_function_removed/a.go:keep	keep	Ann=3
+private_function_removed	blame	private_function_removed/b.go:main	main	Ann=3
+private_function_removed	diff	private_function_removed/first:private_function_removed/a.go:area	area	added
+private_function_removed	diff	private_function_removed/first:private_function_removed/a.go:keep	keep	added
+private_function_removed	diff	private_function_removed/first:private_function_removed/b.go:main	main	added
+private_function_removed	diff	private_function_removed/second:private_function_removed/a.go:area	area	removed
+private_function_removed	diff	private_function_removed/second:private_function_removed/a.go:keep	keep	nothing
+private_function_removed	file	private_function_removed/a.go	-	private_function_removed/first private_function_removed/second
+private_function_removed	file	private_function_removed/b.go	-	private_function_removed/first
+private_function_removed	touched	private_function_removed/a.go:keep	keep	private_function_removed/first
+private_function_removed	touched	private_function_removed/b.go:main	main	private_function_removed/first
+private_function_with_callers	asked	private_function_with_callers/a.go:area	area	private_function_with_callers/first private_function_with_callers/second
+private_function_with_callers	asked	private_function_with_callers/b.go:main	main	private_function_with_callers/first
+private_function_with_callers	behind	private_function_with_callers/second:private_function_with_callers/a.go:area	area	private_function_with_callers/b.go:4
+private_function_with_callers	blame	private_function_with_callers/a.go:area	area	Ann=1 Bob=2
+private_function_with_callers	blame	private_function_with_callers/b.go:main	main	Ann=3
+private_function_with_callers	diff	private_function_with_callers/first:private_function_with_callers/a.go:area	area	added
+private_function_with_callers	diff	private_function_with_callers/first:private_function_with_callers/b.go:main	main	added
+private_function_with_callers	diff	private_function_with_callers/second:private_function_with_callers/a.go:area	area	signature
+private_function_with_callers	file	private_function_with_callers/a.go	-	private_function_with_callers/first private_function_with_callers/second
+private_function_with_callers	file	private_function_with_callers/b.go	-	private_function_with_callers/first
+private_function_with_callers	touched	private_function_with_callers/a.go:area	area	private_function_with_callers/first private_function_with_callers/second
+private_function_with_callers	touched	private_function_with_callers/b.go:main	main	private_function_with_callers/first
+private_method_with_callers	asked	private_method_with_callers/a.go:area	area	private_method_with_callers/first private_method_with_callers/second
+private_method_with_callers	asked	private_method_with_callers/b.go:main	main	private_method_with_callers/first
+private_method_with_callers	behind	private_method_with_callers/second:private_method_with_callers/a.go:area	area	private_method_with_callers/b.go:5
+private_method_with_callers	blame	private_method_with_callers/a.go:area	area	Ann=1 Bob=2
+private_method_with_callers	blame	private_method_with_callers/b.go:main	main	Ann=4
+private_method_with_callers	diff	private_method_with_callers/first:private_method_with_callers/a.go:area	area	added
+private_method_with_callers	diff	private_method_with_callers/first:private_method_with_callers/b.go:main	main	added
+private_method_with_callers	diff	private_method_with_callers/second:private_method_with_callers/a.go:area	area	signature
+private_method_with_callers	file	private_method_with_callers/a.go	-	private_method_with_callers/first private_method_with_callers/second
+private_method_with_callers	file	private_method_with_callers/b.go	-	private_method_with_callers/first
+private_method_with_callers	touched	private_method_with_callers/a.go:area	area	private_method_with_callers/first private_method_with_callers/second
+private_method_with_callers	touched	private_method_with_callers/b.go:main	main	private_method_with_callers/first
 rust_method_changed	asked	rust_method_changed/a.rs:open	open	rust_method_changed/first rust_method_changed/second
 rust_method_changed	blame	rust_method_changed/a.rs:open	open	Ann=2 Bob=1
 rust_method_changed	diff	rust_method_changed/first:rust_method_changed/a.rs:open	open	added
@@ -284,6 +581,8 @@ several_files_one_commit	diff	several_files_one_commit/first:several_files_one_c
 several_files_one_commit	diff	several_files_one_commit/first:several_files_one_commit/b.ts:two	two	added
 several_files_one_commit	file	several_files_one_commit/a.ts	-	several_files_one_commit/both several_files_one_commit/first
 several_files_one_commit	file	several_files_one_commit/b.ts	-	several_files_one_commit/both several_files_one_commit/first
+several_files_one_commit	imports	several_files_one_commit/both:several_files_one_commit/a.ts	several_files_one_commit/a.ts	nothing
+several_files_one_commit	imports	several_files_one_commit/both:several_files_one_commit/b.ts	several_files_one_commit/b.ts	nothing
 several_files_one_commit	touched	several_files_one_commit/a.ts:one	one	several_files_one_commit/both several_files_one_commit/first
 several_files_one_commit	touched	several_files_one_commit/b.ts:two	two	several_files_one_commit/both several_files_one_commit/first
 signature_changed	asked	signature_changed/a.ts:one	one	signature_changed/first signature_changed/second
@@ -291,10 +590,25 @@ signature_changed	blame	signature_changed/a.ts:one	one	Ann=2 Bob=1
 signature_changed	diff	signature_changed/first:signature_changed/a.ts:one	one	added
 signature_changed	diff	signature_changed/second:signature_changed/a.ts:one	one	signature
 signature_changed	file	signature_changed/a.ts	-	signature_changed/first signature_changed/second
+signature_changed	imports	signature_changed/second:signature_changed/a.ts	signature_changed/a.ts	nothing
 signature_changed	touched	signature_changed/a.ts:one	one	signature_changed/first signature_changed/second
 spacing_changed	asked	spacing_changed/a.ts:one	one	spacing_changed/first spacing_changed/second
 spacing_changed	blame	spacing_changed/a.ts:one	one	Ann=2 Bob=1
 spacing_changed	diff	spacing_changed/first:spacing_changed/a.ts:one	one	added
 spacing_changed	diff	spacing_changed/second:spacing_changed/a.ts:one	one	nothing
 spacing_changed	file	spacing_changed/a.ts	-	spacing_changed/first spacing_changed/second
+spacing_changed	imports	spacing_changed/second:spacing_changed/a.ts	spacing_changed/a.ts	nothing
 spacing_changed	touched	spacing_changed/a.ts:one	one	spacing_changed/first spacing_changed/second
+type_and_function_share_a_name	asked	type_and_function_share_a_name/src/size.rs:Size	Size	type_and_function_share_a_name/first type_and_function_share_a_name/second
+type_and_function_share_a_name	asked	type_and_function_share_a_name/src/user.rs:call	call	type_and_function_share_a_name/first
+type_and_function_share_a_name	blame	type_and_function_share_a_name/src/size.rs:Size	Size	Bob=1
+type_and_function_share_a_name	blame	type_and_function_share_a_name/src/user.rs:call	call	Ann=1
+type_and_function_share_a_name	declared	type_and_function_share_a_name/second:type_and_function_share_a_name/src/size.rs:Size	Size	fnSize(a:u8,b:u8)->u8
+type_and_function_share_a_name	diff	type_and_function_share_a_name/first:type_and_function_share_a_name/src/size.rs:Size	Size	added
+type_and_function_share_a_name	diff	type_and_function_share_a_name/first:type_and_function_share_a_name/src/user.rs:call	call	added
+type_and_function_share_a_name	diff	type_and_function_share_a_name/second:type_and_function_share_a_name/src/size.rs:Size	Size	signature
+type_and_function_share_a_name	file	type_and_function_share_a_name/src/lib.rs	-	type_and_function_share_a_name/first
+type_and_function_share_a_name	file	type_and_function_share_a_name/src/size.rs	-	type_and_function_share_a_name/first type_and_function_share_a_name/second
+type_and_function_share_a_name	file	type_and_function_share_a_name/src/user.rs	-	type_and_function_share_a_name/first
+type_and_function_share_a_name	touched	type_and_function_share_a_name/src/size.rs:Size	Size	type_and_function_share_a_name/first type_and_function_share_a_name/second
+type_and_function_share_a_name	touched	type_and_function_share_a_name/src/user.rs:call	call	type_and_function_share_a_name/first

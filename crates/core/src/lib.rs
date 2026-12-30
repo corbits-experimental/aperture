@@ -13,6 +13,7 @@ pub mod cuts;
 pub mod dependence;
 pub mod copies;
 pub mod drift;
+pub mod folded;
 pub mod foreign;
 pub mod layers;
 pub mod offers;
@@ -22,6 +23,7 @@ pub mod past;
 pub mod reach;
 pub mod surface;
 pub mod unlinked;
+pub mod unused;
 pub mod users;
 
 pub use users::{Uses, tenths, trust};
@@ -30,7 +32,7 @@ use aperture_module_api::*;
 use std::sync::Arc;
 
 /// What `[limits]` can set here.
-pub const LIMITS: &[&Limit] = &[&reach::DEPTH, &past::STAYS, &past::MOST, drift::LIMIT, copies::LIMIT];
+pub const LIMITS: &[&Limit] = &[&reach::DEPTH, &past::STAYS, &past::MOST, drift::LIMIT, &copies::PAIRS, &copies::PLACES];
 
 /// The abilities that are worked out once for each request.
 pub trait Abilities {

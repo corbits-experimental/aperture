@@ -6,8 +6,8 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::OnceLock;
 
-const PAIRS: Limit = Limit::new("clone_pairs", 200, "Functions that each one is compared with for each hash they share, the next smaller ones first.").within(1, 10_000_000);
-pub(crate) const LIMIT: &Limit = &PAIRS;
+pub(crate) const PLACES: Limit = Limit::new("passage_places", 200, "Places that each short run of tokens is compared at when looking for copied passages; one that stands in more is common and starts no passage.").within(2, 1_000_000);
+pub(crate) const PAIRS: Limit = Limit::new("clone_pairs", 200, "Functions that each one is compared with for each hash they share, the next smaller ones first.").within(1, 10_000_000);
 /// Similarity from which one counts as a copy, unless a tool lets its user say.
 pub const ALIKE: f64 = 0.85;
 /// Tokens below which a likeness says nothing.
@@ -104,4 +104,106 @@ pub fn groups(cx: &AnalysisContext, all: &[Form], least: f64) -> Vec<(usize, Vec
         out.push((i, group));
     }
     out
+}
+
+/// The tokens of files for [`passages`], and where each stands. Without `names`
+/// the shape alone counts.
+pub fn texts(cx: &AnalysisContext, files: &[Node<'_>], names: bool) -> (Vec<Vec<Span>>, Vec<Vec<u64>>) {
+    files.par_iter().map(|f| {
+        let src = cx.files.source(f.path()).unwrap_or_default();
+        // Files that need the same things import the same things. No passage
+        // goes past an import, so each is unlike all else.
+        let imports: Vec<Span> = cx.files.facts(f.path()).map(|x| x.imports.iter().map(|i| i.span).collect()).unwrap_or_default();
+        let lang = stable_hash(f.lang().as_bytes());
+        cx.files.tokens(f.path(), &src).into_iter().map(|(s, shape)| (s, match imports.iter().any(|i| i.contains(&s)) {
+            true => stable_hash(format!("{}:{}", f.path(), s.start).as_bytes()),
+            false if names => src.get(s.start as usize..s.end as usize).map_or(shape, |t| stable_hash(t.as_bytes())) ^ lang,
+            false => shape ^ lang,
+        })).unzip()
+    }).unzip()
+}
+/// Where a run of tokens stands: the text, its first token, and the one after
+/// its last.
+pub type Run = (u32, u32, u32);
+/// Runs of at least `least` tokens that stand in several places, each as long
+/// as it can be, the most copied text first. Runs of one group do not overlap.
+pub fn passages(cx: &AnalysisContext, texts: &[Vec<u64>], least: usize) -> Vec<Vec<Run>> { repeated(texts, least, cx.limit(&PLACES)) }
+fn repeated(texts: &[Vec<u64>], least: usize, places: usize) -> Vec<Vec<Run>> {
+    // Any run of `least` tokens has in it a short one that starts at a
+    // multiple of `step`, so only those are kept to be found again.
+    let step = (least / 2).max(1);
+    let short = least + 1 - step;
+    let hash = |w: &[u64]| { let mut h = StableHasher::default(); w.iter().for_each(|x| h.write_u64(*x)); h.finish() as u64 };
+    let mut known: Vec<(u64, u32, u32)> = texts.par_iter().enumerate().flat_map_iter(|(f, t)| (0..t.len()).step_by(step).filter_map(move |i| Some((hash(t.get(i..i + short)?), f as u32, i as u32)))).collect();
+    known.par_sort_unstable();
+    let mut pairs: Vec<(Run, Run)> = texts.par_iter().enumerate().flat_map_iter(|(f, t)| {
+        let mut out: Vec<(Run, Run)> = vec![];
+        // How far each other place was followed already, by its distance.
+        let mut done: FxHashMap<(u32, i64), u32> = FxHashMap::default();
+        for (i, w) in t.windows(short).enumerate() {
+            let k = hash(w);
+            let from = known.partition_point(|x| x.0 < k);
+            let same = known[from..].iter().take_while(|x| x.0 == k).take(places + 1).count();
+            if same > places { continue; }
+            for &(_, g, j) in &known[from..from + same] {
+                let (g_, j_) = (g as usize, j as usize);
+                if (g_, j_) <= (f, i) || done.get(&(g, j as i64 - i as i64)).is_some_and(|e| *e > i as u32) { continue; }
+                let u = &texts[g_];
+                let apart = if g_ == f { j_ - i } else { usize::MAX };
+                let back = (0..i.min(j_)).take_while(|b| t[i - 1 - b] == u[j_ - 1 - b]).count();
+                let on = t[i..].iter().zip(&u[j_..]).take_while(|(a, b)| a == b).count();
+                done.insert((g, j as i64 - i as i64), (i + on) as u32);
+                // `a, a, a, a` is like itself at every step.
+                let size = (back + on).min(apart);
+                if size < least { continue; }
+                let (a, b) = (i - back, j_ - back);
+                out.push(((f as u32, a as u32, (a + size) as u32), (g, b as u32, (b + size) as u32)));
+            }
+        }
+        out
+    }).collect();
+    pairs.par_sort_unstable();
+    // The same text belongs together, wherever it was found.
+    let mut by: FxHashMap<u64, Vec<Run>> = FxHashMap::default();
+    for (a, b) in pairs { by.entry(hash(&texts[a.0 as usize][a.1 as usize..a.2 as usize])).or_default().extend([a, b]); }
+    let mut all: Vec<Vec<Run>> = by.into_values().map(|mut v| {
+        v.sort_unstable();
+        v.dedup();
+        let mut last: Option<Run> = None;
+        v.retain(|r| { let free = last.is_none_or(|l| l.0 != r.0 || l.2 <= r.1); if free { last = Some(*r); } free });
+        v
+    }).filter(|v| v.len() > 1).collect();
+    let tokens = |r: &Run| (r.2 - r.1) as usize;
+    all.sort_by(|a, b| (tokens(&b[0]) * (b.len() - 1)).cmp(&(tokens(&a[0]) * (a.len() - 1))).then_with(|| tokens(&b[0]).cmp(&tokens(&a[0]))).then_with(|| a.cmp(b)));
+    // A group says something new if most of one of its runs is in none before.
+    let mut told: Vec<Vec<bool>> = texts.iter().map(|t| vec![false; t.len()]).collect();
+    all.retain(|v| {
+        let new = v.iter().any(|r| told[r.0 as usize][r.1 as usize..r.2 as usize].iter().filter(|x| !**x).count() * 2 > tokens(r));
+        if new { for r in v { told[r.0 as usize][r.1 as usize..r.2 as usize].fill(true); } }
+        new
+    });
+    all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repeated;
+    #[test]
+    fn a_passage_is_found_wherever_it_starts() {
+        for at in 0..40u64 {
+            let own = |s: u64, n: u64| (0..n).map(move |i| s * 10_000 + i);
+            let copy: Vec<u64> = (1..=30).collect();
+            let a: Vec<u64> = own(1, at).chain(copy.clone()).chain(own(2, 9)).collect();
+            let b: Vec<u64> = own(3, 13).chain(copy.clone()).collect();
+            let c: Vec<u64> = own(4, 5).chain(copy.clone()).chain(own(5, at)).chain(copy).collect();
+            let (at, all) = (at as u32, repeated(&[a, b, c], 20, 100));
+            assert_eq!(all, [vec![(0, at, at + 30), (1, 13, 43), (2, 5, 35), (2, 35 + at, 65 + at)]], "{at}");
+        }
+    }
+    #[test]
+    fn what_repeats_itself_does_not_overlap() {
+        let all = repeated(&[vec![7; 100]], 20, 1000);
+        assert!(all.iter().flatten().all(|r| r.2 - r.1 >= 20) && all.iter().all(|v| v.windows(2).all(|w| w[0].2 <= w[1].1)), "{all:?}");
+        assert!(repeated(&[(0..100).collect(), (100..200).collect()], 20, 100).is_empty());
+    }
 }

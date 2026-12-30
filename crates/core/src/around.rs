@@ -6,13 +6,16 @@ use rustc_hash::FxHashMap;
 pub fn callable(n: &Node<'_>) -> bool { n.kind == NodeKind::Symbol && SymbolKind::parse(&n.sub()).is_some_and(|k| k.is_callable()) }
 pub fn is_type(n: &Node<'_>) -> bool { n.kind == NodeKind::Symbol && SymbolKind::parse(&n.sub()).is_some_and(|k| k.is_type()) }
 
+/// What has code in it: functions and types, and the rules of a style sheet.
+fn encloses(n: &Node<'_>) -> bool { callable(n) || is_type(n) || n.kind == NodeKind::Symbol && matches!(SymbolKind::parse(n.sub()), Some(SymbolKind::Selector | SymbolKind::Keyframes)) }
+
 /// The functions and types of each file, and what encloses a place.
 pub struct Around { of: FxHashMap<String, (u32, Vec<(u32, u32, u32, bool)>)> }
 impl Around {
     pub fn new(g: &CodeGraph) -> Self {
         let mut of: FxHashMap<String, (u32, Vec<(u32, u32, u32, bool)>)> = FxHashMap::default();
         for (i, n) in g.files() { of.insert(n.path().to_string(), (i as u32, vec![])); }
-        for (i, n) in g.nodes() { if (callable(&n) || is_type(&n)) && let Some(f) = of.get_mut(n.path()) { f.1.push((n.start, n.end, i as u32, callable(&n))); } }
+        for (i, n) in g.nodes() { if encloses(&n) && let Some(f) = of.get_mut(n.path()) { f.1.push((n.start, n.end, i as u32, callable(&n))); } }
         Around { of }
     }
     pub fn file(&self, path: &str) -> Option<u32> { Some(self.of.get(path)?.0) }

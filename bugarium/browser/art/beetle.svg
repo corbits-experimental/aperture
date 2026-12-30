@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 120">
+ <defs>
+  <radialGradient id="back" cx=".36" cy=".28" r=".75"><stop stop-color="#273f61"/><stop offset=".7" stop-color="#203552"/><stop offset="1" stop-color="#1b2c46"/></radialGradient>
+  <linearGradient id="horn" x2=".5" y2="1"><stop stop-color="#353956"/><stop offset=".8" stop-color="#110f21"/><stop offset="1" stop-color="#462b39"/></linearGradient>
+  <linearGradient id="gleam" x2="1" y2=".4"><stop stop-color="#c0d9db" stop-opacity=".08"/><stop offset=".5" stop-color="#bfdadd" stop-opacity=".65"/><stop offset="1" stop-color="#87b4cc" stop-opacity="0"/></linearGradient>
+ </defs>
+ <path fill="#21172b" d="M68 74Q50 76 30 95Q26 97 23 109L17 115L26 112L34 99L72 85M91 84Q111 93 123 111L133 114L119 114Q105 99 86 95M116 86Q140 97 158 85L163 91Q149 102 116 94"/>
+ <path d="M19 74C29 14 95 11 114 71Q134 91 104 98Q39 95 19 74" fill="#171627"/>
+ <path d="M8 73C7 31 50 1 86 25Q106 37 107 67C96 65 93 82 81 87Q43 89 8 73Z" fill="url(#back)" stroke="#17152b" stroke-width="2.6"/>
+ <path d="M9 68Q39 91 82 80Q90 78 94 71Q85 88 76 86Q33 84 9 73" fill="#111627"/>
+ <path class="wash" d="M14 63Q23 18 65 24Q34 27 14 63" fill="#8098a6"/>
+ <path d="M11 110Q2 109 1 117Q5 112 10 114L7 120Q13 117 14 110M46 114Q37 111 35 119Q40 116 43 117L41 120L51 116M154 101Q161 95 168 99Q162 99 160 102Q167 103 168 109Q162 105 154 105" fill="#21172b"/>
+ <path d="M84 83C87 62 100 43 119 49Q129 52 136 75C157 76 159 58 154 40Q166 49 165 59Q173 57 177 45C181 64 168 84 147 88Q130 93 119 84Q99 92 84 83" fill="url(#horn)" stroke="#100e1b" stroke-width="2"/>
+ <path class="wash" d="M91 73Q103 43 123 57Q107 51 91 73M154 76Q165 68 161 54Q170 74 154 76" fill="#687281"/>
+ <path d="M122 80Q125 70 133 75Q131 82 122 80" fill="#c99750"/><circle cx="129" cy="76" r="2.3" fill="#fff4cf"/>
+ <path d="M46 84Q32 82 13 92Q10 93 10 103Q8 113 2 116L14 113Q15 108 17 99Q43 96 51 87M79 88Q70 87 58 96L47 115L39 117L51 117Q59 107 65 102Q80 98 79 88M102 89Q105 105 119 106Q143 101 160 105L164 98L161 101Q136 97 121 99Q115 88 102 89" fill="#1e1625"/>
+</svg>

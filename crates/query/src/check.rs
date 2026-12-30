@@ -316,7 +316,7 @@ impl Check<'_> {
             let Some(place) = n.place else { continue };
             merge(&mut types, n.gives);
             let there: Vec<_> = n.with.iter().cloned().chain([(place, Test::Is(Val::text(file)))]).collect();
-            for c in n.cols { let s = Set::from(n.rel, there.iter().cloned().chain([(*c, Test::Is(Val::text(name)))]).collect(), 0); set = Some(match set { Some(o) => o.or(s), None => s }); near.push((n.rel.to_string(), there.clone(), *c)); }
+            for c in n.there { let s = Set::from(n.rel, there.iter().cloned().chain([(*c, Test::Is(Val::text(name)))]).collect(), 0); set = Some(match set { Some(o) => o.or(s), None => s }); near.push((n.rel.to_string(), there.clone(), *c)); }
         }
         let set = set.ok_or_else(|| wrong(at, "nothing here goes by a name in quotes"))?;
         self.named.push(Name { at, files: false, of: None, text: name.into(), within: Some(file.into()), path: false, set: set.clone(), near });

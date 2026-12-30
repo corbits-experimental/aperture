@@ -85,7 +85,7 @@ impl Analysis for LostBehaviour {
             let there = r.helpers(&new);
             let found = matched(&old, &new, &there);
             if (found.iter().flatten().count() as f64) < old.len() as f64 * KEPT { return (vec![], Some(false)); }
-            (compare(r, &x.old, &x.new, &old, &found), Some(true))
+            (compare(r, &x.old, &x.new, (&old, &new), &there, &found), Some(true))
         }).collect();
         let count = |b: bool| judged.iter().filter(|x| x.1 == Some(b)).count();
         // Functions that called nothing have nothing to lose here.
@@ -96,7 +96,7 @@ impl Analysis for LostBehaviour {
     }
 }
 
-fn compare(r: &Run, was: &At, is: &At, old: &[Call], found: &[Option<Moved>]) -> Vec<Finding> {
+fn compare(r: &Run, was: &At, is: &At, (old, new): (&[Call], &[Call]), there: &[Moved], found: &[Option<Moved>]) -> Vec<Finding> {
     let (name, mut out) = (is.0.facts.qualified_name(is.1 as usize), vec![]);
     let find = |rule: &str, sev: Severity, m: &Moved, says: String| {
         let at = m.call.text.facts.line_of(m.call.fate.call.start);
@@ -104,13 +104,18 @@ fn compare(r: &Run, was: &At, is: &At, old: &[Call], found: &[Option<Moved>]) ->
     };
     // One lost `try` is one finding, however many calls it was around.
     let (mut uncaught, mut skipped): (Vec<&Moved>, Vec<&Moved>) = Default::default();
+    // A call that is the only one of its name before and after is the same one,
+    // whatever it is given now.
+    let once = |a: &Call, b: &Moved| old.iter().filter(|x| x.name == a.name).count() == 1 && new.iter().filter(|x| x.name == b.call.name).count() == 1;
     for (a, b) in old.iter().zip(found) {
-        let Some(b) = b else { continue };
+        let Some(b) = b else { out.extend(gone(was, is, a, new, there)); continue };
         let (f, g) = (a.fate, b.call.fate);
         if f.awaited && !b.awaited() && g.taken == Taken::Nobody && !r.prompt.contains(&*b.call.name) {
             out.push(find("await-dropped", Severity::Warning, b, format!("{name} no longer awaits {}, and nothing takes its result", b.call.shown())));
+        } else if f.awaited && !g.awaited && b.through.is_empty() && !r.prompt.contains(&*b.call.name) && (g.asked || g.returned && f.caught == Sure::Yes && g.caught == Sure::Yes) {
+            out.push(find("await-dropped", Severity::Warning, b, format!("{name} no longer awaits {}, {}", b.call.shown(), if g.asked { "and tests what is only a promise of a result" } else { "so its errors are no longer caught here" })));
         }
-        if b.lost(a, |x| x.caught) && a.same(&b.call) { uncaught.push(b); }
+        if b.lost(a, |x| x.caught) && (a.same(&b.call) || once(a, b)) { uncaught.push(b); }
         if b.lost(a, |x| x.always) { skipped.push(b); }
     }
     if let Some(b) = uncaught.first() && !caught_above(r, is) {
@@ -121,6 +126,24 @@ fn compare(r: &Run, was: &At, is: &At, old: &[Call], found: &[Option<Moved>]) ->
     }
     out.extend(reordered(r, was, is, old, found, &find));
     out
+}
+/// `defer f.Close()` is gone, and `f` is still made as it was.
+fn gone(was: &At, is: &At, a: &Call, new: &[Call], there: &[Moved]) -> Option<Finding> {
+    if a.fate.always != Sure::Yes { return None; }
+    let callee = calls::plain(a.text.text(a.fate.callee));
+    let what = callee.rsplit_once(['.', ':', '>']).map_or(callee.as_str(), |x| x.0).trim_end_matches([':', '-', '?']);
+    if what.is_empty() || what.contains('(') { return None; }
+    let part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.');
+    let speaks = |l: &str| l.match_indices(what).any(|(i, _)| !l[..i].ends_with(part) && !l[i + what.len()..].starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$')));
+    let (before, after) = (was.0.text(was.0.def(was.1).span), is.0.text(is.0.def(is.1).span));
+    let first = calls::plain(before.lines().find(|l| speaks(l))?);
+    // Not if that line is the clean-up itself, or if whoever calls gets it now.
+    if first.contains(&callee) || !after.lines().any(|l| calls::plain(l) == first) { return None; }
+    let handed = |s: &str| s.lines().any(|l| l.trim_start().strip_prefix("return").is_some_and(|r| r.split(',').any(|x| x.trim_matches(|c: char| c.is_whitespace() || c == ';') == what)));
+    if handed(after) && !handed(before) { return None; }
+    if new.iter().chain(there.iter().map(|m| &m.call)).any(|c| c.fate.always != Sure::No && speaks(c.text.text(c.fate.call))) { return None; }
+    let name = is.0.facts.qualified_name(is.1 as usize);
+    Some(Finding::new("cleanup-dropped", Severity::Note, Location::of(&is.0.path, is.0.facts.line_of(is.0.def(is.1).span.start)), format!("{name} ran {} on every way out and no longer does at all", a.shown()), format!("cleanup-dropped:{}:{name}:{}:gone", is.0.path, a.shown())))
 }
 /// `a(…), b(…) and 3 more`
 fn several(v: &[&Moved]) -> String {

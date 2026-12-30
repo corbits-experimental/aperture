@@ -46,6 +46,7 @@ aperture-lang-typescript = { path = "crates/lang/typescript", version = "0.2.0" 
 aperture-lang-typescript-compiler = { path = "crates/lang/typescript-compiler", version = "0.2.0" }
 aperture-lang-rust = { path = "crates/lang/rust", version = "0.2.0" }
 aperture-lang-python = { path = "crates/lang/python", version = "0.2.0" }
+aperture-lang-css = { path = "crates/lang/css", version = "0.2.0" }
 aperture-lang-go = { path = "crates/lang/go", version = "0.2.0" }
 aperture-analysis-complexity = { path = "crates/analysis/complexity", version = "0.2.0" }
 aperture-analysis-allocation = { path = "crates/analysis/allocation", version = "0.2.0" }

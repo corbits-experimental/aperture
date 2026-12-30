@@ -48,6 +48,7 @@ aperture-lang-typescript.workspace = true
 aperture-lang-typescript-compiler.workspace = true
 aperture-lang-rust.workspace = true
 aperture-lang-python.workspace = true
+aperture-lang-css.workspace = true
 aperture-lang-go.workspace = true
 aperture-analysis-complexity.workspace = true
 aperture-analysis-allocation.workspace = true

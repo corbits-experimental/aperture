@@ -64,6 +64,9 @@ pub trait ImportResolver: Send + Sync {
     /// Whether all other files see what this one defines without importing it.
     /// Asked only of files that import and export nothing.
     fn for_all(&self, _path: &str) -> bool { false }
+    /// Files, nearest first, that define what a test runner passes to the tests
+    /// of `path`, besides that file itself: `conftest.py`.
+    fn fixtures(&self, _path: &str) -> Vec<String> { vec![] }
     /// Files that share a namespace with `path` without importing each other.
     fn same_scope(&self, _path: &str, _project: &dyn ProjectView) -> Vec<String> {
         vec![]
@@ -399,8 +402,9 @@ pub struct AnalysisContext<'a> {
     pub changes: &'a (dyn Fn(&str, Option<&str>) -> Result<Changes> + Sync),
     /// Opens other files as a project of their own, set up like this one: an
     /// older version, or the examples of a rule. Files that are the same here
-    /// are not read again.
-    pub open: &'a (dyn Fn(OtherFiles) -> Result<Arc<dyn Opened>> + Sync),
+    /// are not read again. With the commit that they are from, the project
+    /// knows its history up to that one; without, none.
+    pub open: &'a (dyn Fn(OtherFiles, Option<&str>) -> Result<Arc<dyn Opened>> + Sync),
 }
 /// Paths in the project, and what is in them.
 pub type OtherFiles = Vec<(String, Vec<u8>)>;
@@ -410,7 +414,10 @@ pub type Work = Box<dyn FnOnce(&AnalysisContext) -> Result<()> + Send>;
 pub trait Opened: Send + Sync { fn ask(&self, work: Work) -> Result<()>; }
 /// Opens these files with this configuration in memory, with what is known
 /// already about the text of files. Whoever puts the modules together knows how.
-pub type Opener = fn(OtherFiles, &toml_value::Config, Arc<dyn aperture_store_api::FactStore>) -> Result<Arc<dyn Opened>>;
+pub type Opener = fn(OtherFiles, &toml_value::Config, Arc<dyn aperture_store_api::FactStore>, Option<(Arc<dyn Vcs>, &str)>) -> Result<Arc<dyn Opened>>;
+/// Runs the analysis of this context in the version that it is about, if that is
+/// not the present one.
+pub type InItsVersion = fn(&AnalysisContext) -> Result<Option<Report>>;
 #[derive(Clone, Debug, Default)]
 pub struct Changes { pub files: Vec<aperture_store_api::FileChange>, pub symbols: Vec<SymbolChange>, /// What is as it was, in a file that moved.
     pub along: Vec<SymbolChange> }
@@ -439,6 +446,10 @@ pub struct SymbolChange {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<u32>,
     pub was_exported: bool,
+    /// Names in it that come from elsewhere since it moved: `helper: util, now
+    /// util2`. The same text may do something else.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rebound: Vec<String>,
     /// Cyclomatic complexity before and after; zero where it does not exist.
     pub complexity: (u32, u32),
     /// What was measured of it before, such as `cognitive`.

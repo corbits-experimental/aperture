@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+export RUSTUP_TOOLCHAIN=1.100.1
+export BUGARIUM_DB="${BUGARIUM_DB:-$root/../bugarium.sqlite}"
+export RUNE_DEV_JOBS="${RUNE_DEV_JOBS:-6}"
+export RUNE_DX="${RUNE_DX:-$root/.deps/dx}"
+if [[ ! -x "$RUNE_DX" ]]; then
+    if [[ "$(uname -sm)" != "Darwin arm64" || "$RUNE_DX" != "$root/.deps/dx" ]]; then
+        echo 'Set RUNE_DX to the path of Dioxus CLI 0.7.10' >&2
+        exit 2
+    fi
+    mkdir -p .deps
+    curl -fsSL --retry 2 https://github.com/DioxusLabs/dioxus/releases/download/v0.7.10/dx-aarch64-apple-darwin.tar.gz -o .deps/dx.tgz
+    echo '342c92bc33dca60dadd725ed5e249923f049ae2e1e50b7477f4968d56695b425  .deps/dx.tgz' | shasum -a 256 -c -
+    tar xzf .deps/dx.tgz -C .deps dx
+fi
+cargo fetch --locked --target "$(rustc -vV | awk '/^host:/ {print $2}')"
+home="${CARGO_HOME:-$HOME/.cargo}"
+revision="60692252b953373ac66b1322550544fcb3999d4f"
+checkout=""
+for candidate in "$home"/git/checkouts/rune-*/6069225; do
+    [[ -f "$candidate/scripts/rune-hot" ]] || continue
+    if [[ "$(git -C "$candidate" rev-parse HEAD 2>/dev/null || true)" == "$revision" ]]; then
+        checkout="$candidate"
+        break
+    fi
+done
+if [[ -z "$checkout" ]]; then
+    echo "Pinned Rune checkout $revision was not found." >&2
+    exit 2
+fi
+exec "$checkout/scripts/rune-hot" --manifest "$root/Cargo.toml" --patch 'src/**/*.rs' \
+    --port "${BUGARIUM_PORT:-18745}" -- --hot "$@"

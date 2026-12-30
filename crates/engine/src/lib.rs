@@ -43,6 +43,8 @@ pub struct Modules {
     pub limits: Vec<&'static Limit>,
     /// See [`AnalysisContext::open`](aperture_module_api::AnalysisContext::open).
     pub open: Option<Opener>,
+    /// Asked before an analysis runs that nobody else asked for.
+    pub in_its_version: Option<InItsVersion>,
     /// What else search finds.
     pub texts: Vec<Arc<dyn TextSource>>,
     /// See [`AnalysisContext::changes`](aperture_module_api::AnalysisContext::changes).

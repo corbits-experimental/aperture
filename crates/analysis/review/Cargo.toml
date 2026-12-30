@@ -13,4 +13,5 @@ aperture-module-api.workspace = true
 aperture-core.workspace = true
 aperture-store-api.workspace = true
 rayon.workspace = true
+rustc-hash.workspace = true
 serde_json.workspace = true

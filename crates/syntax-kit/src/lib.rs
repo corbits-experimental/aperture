@@ -87,6 +87,9 @@ pub trait Rules {
         kind.contains("string") || kind.contains("number") || kind.contains("integer") || kind.contains("float")
             || kind.contains("char") || kind.contains("literal") || matches!(kind, "true" | "false" | "null" | "nil" | "none")
     }
+    /// Are two pieces that differ only in their values two different things, as
+    /// in a style sheet?
+    fn values_matter(&self) -> bool { false }
     /// Names a part by the very name of what it holds: `{ db }`.
     fn is_use<'t>(&self, _at: Path<'_, 't>, _n: Node<'t>) -> bool { false }
     /// Attributes that may stand between a doc comment and its definition.
@@ -97,6 +100,9 @@ pub trait Rules {
     fn docstring<'t>(&self, _def_body: Node<'t>) -> Option<Node<'t>> { None }
     /// Where the grammar says what a name holds.
     fn types(&self) -> Types { Types::default() }
+    /// A function whose result a test runner passes to parameters of a name:
+    /// that name, and the one of the function.
+    fn fixture<'t>(&self, _n: Node<'t>, _src: &str) -> Option<(String, String)> { None }
     /// Do not descend, and do not read identifiers, below this node.
     fn skip(&self, _n: Node) -> bool { false }
 }
@@ -243,6 +249,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
             rules.imports(n, src, &mut f.imports);
             rules.locals(at, n, src, &mut ls);
             reader.visit(at, n, src, made, within, &f.defs, &ls, &locals);
+            if let Some((name, by)) = rules.fixture(n, src) { reader.keep(None, format!("{GIVEN}{name}"), Some(by), true); }
             for l in ls.drain(..) { if lifted.is_empty() || !lifted.contains(&(l.name.clone(), l.scope)) { locals.entry(l.name).or_default().push(l.scope); } }
             rules.lifts(at, n, src, &mut ls);
             lifted.extend(ls.drain(..).map(|l| (l.name, l.scope)));
@@ -251,7 +258,7 @@ pub fn extract(rules: &dyn Rules, path: &str, src: &str, tree: &Tree, limits: &L
             if n.child_count() == 0 || literal || identifier {
                 let t = stable_hash(text(n, src).as_bytes());
                 let is_name = def_names.contains(&n.start_byte());
-                let norm = if identifier { 1 } else if literal { 2 } else { t };
+                let norm = if rules.values_matter() && !is_name { t } else if identifier || is_name && rules.values_matter() { 1 } else if literal { 2 } else { t };
                 if n.end_byte() > n.start_byte() {
                     toks.push(Tok { start: n.start_byte() as u32, text: t, norm, comment: false, name: is_name });
                 }
@@ -365,7 +372,7 @@ pub fn tokens(rules: &dyn Rules, src: &str, tree: &Tree) -> Vec<(Span, u64)> {
         let (id, lit) = (rules.is_identifier(k), rules.is_literal(k));
         let skip = rules.is_comment(k);
         if !skip && (n.child_count() == 0 || id || lit) && n.end_byte() > n.start_byte() {
-            out.push((span(n), if id { 1 } else if lit { 2 } else { stable_hash(text(n, src).as_bytes()) }));
+            out.push((span(n), if id && !rules.values_matter() { 1 } else if lit && !rules.values_matter() { 2 } else { stable_hash(text(n, src).as_bytes()) }));
         }
         if !skip && !lit && c.goto_first_child() { continue; }
         loop {

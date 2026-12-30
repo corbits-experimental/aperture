@@ -103,6 +103,19 @@ class Base:
 from CASE import a
 class Cup(a.Base): pass
 Cup().open()
+@ generic_base members.inherited
+=== a.py
+from typing import Generic, TypeVar
+T = TypeVar("T")
+class Base(Generic[T]):
+    def open(self): pass
+=== main.py
+from CASE.a import Base
+from CASE import a
+class Cup(Base[int]): pass
+class Mug(a.Base[int]): pass
+Cup().open()
+Mug().open()
 @ super_method members.inherited
 === main.py
 class Base:

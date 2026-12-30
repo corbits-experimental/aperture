@@ -3,7 +3,7 @@
 use crate::common;
 use aperture_core::connection::connection;
 use aperture_core::cuts;
-use aperture_core::dependence::{Links, Which, arrows, chosen, group, links, shortest};
+use aperture_core::dependence::{Links, Which, arrows, chosen, links, shortest};
 use aperture_core::layers::Layers;
 use aperture_model::*;
 use aperture_module_api::*;
@@ -12,7 +12,8 @@ use std::collections::BTreeSet;
 
 const STARTS: Limit = Limit::new("cycle_starts", 50, "Members of a dependency cycle from which its shortest loop is looked for.").within(1, 1_000_000);
 const EXACT: Limit = Limit::new("exact_cut", 20, "Members up to which the smallest set of dependencies that ends a cycle is proven; each one more doubles time and memory.").within(2, 24);
-pub const LIMITS: &[&Limit] = &[&STARTS, &EXACT];
+const CUTS: Limit = Limit::new("cycle_cuts", 40, "Dependencies of the smallest set that ends a cycle that are listed.").within(1, 1_000_000);
+pub const LIMITS: &[&Limit] = &[&STARTS, &EXACT, &CUTS];
 
 pub struct Cycles;
 impl Analysis for Cycles {
@@ -30,15 +31,16 @@ impl Analysis for Cycles {
         let depth = cx.params.usize("depth");
         let (without, moved) = (arrows(cx.params.str("without"))?, arrows(cx.params.str("move"))?);
         if depth == 0 && !moved.is_empty() { return Err(Error::invalid("`move` puts a file into another group, so it needs `depth`, such as depth=2")); }
-        let l = links(cx, Which { without: &without, moved: &moved, ..chosen(&cx.params, "", depth) })?;
+        let which = Which { without: &without, moved: &moved, ..chosen(&cx.params, "", depth) };
+        let l = links(cx, which)?;
         let (ok, g) = (cx.scope()?, cx.graph()?);
-        let mine: BTreeSet<String> = g.files().filter(|(_, n)| ok(n)).map(|(_, n)| group(n.path(), depth)).collect();
+        let mine: BTreeSet<String> = g.files().filter(|(_, n)| ok(n)).map(|(_, n)| which.group(n.path())).collect();
         let mine = |i: &u32| mine.contains(&l.nodes[*i as usize]);
         let adj = l.adjacency();
         let circles: Vec<Vec<u32>> = strongly_connected(&adj).into_iter().filter(|c| c.len() > 1 && c.iter().any(mine)).collect();
         let mut r = match cx.params.str("view") {
             "findings" => findings(cx, &l, &adj, &circles, &mine),
-            "cuts" => what_to_cut(cx, &l, &adj, circles)?,
+            "cuts" => what_to_cut(cx, &which, &l, &adj, circles)?,
             v => return Err(Error::invalid(format!("view `{v}`; use findings or cuts"))),
         };
         if !without.is_empty() || !moved.is_empty() { r.notes.push("As it would be after `without` and `move`; nothing was changed.".into()); }
@@ -71,12 +73,12 @@ fn findings(cx: &AnalysisContext, l: &Links, adj: &Adjacency, circles: &[Vec<u32
 
 /// For each circle the dependencies that hold it together, and the least that
 /// would have to go.
-fn what_to_cut(cx: &AnalysisContext, l: &Links, adj: &Adjacency, mut circles: Vec<Vec<u32>>) -> Result<Report> {
+fn what_to_cut(cx: &AnalysisContext, which: &Which, l: &Links, adj: &Adjacency, mut circles: Vec<Vec<u32>>) -> Result<Report> {
     circles.sort_by_key(|c| (std::cmp::Reverse(c.len()), c.iter().min().copied()));
     let (most, exact) = (cx.params.usize("limit"), cx.limit(&EXACT));
     let more = circles.len().saturating_sub(most);
     let layers = Layers::of(cx.config)?;
-    let depth = cx.params.usize("depth");
+    let depth = which.depth;
     let sections = circles.iter().take(most).map(|c| {
         let mut c = c.clone();
         c.sort_unstable();
@@ -93,7 +95,7 @@ fn what_to_cut(cx: &AnalysisContext, l: &Links, adj: &Adjacency, mut circles: Ve
         // What breaks a rule should go anyway.
         for (a, v) in here.iter().enumerate() { for b in v { let e = (a as u32, *b); if forbidden(e.0, e.1) && !shown.iter().any(|x| x.0 == e) { shown.push((e, c.len())); } } }
         shown.sort_by_key(|((a, b), left)| (!forbidden(*a, *b), !least.contains(&(*a, *b)), *left, *a, *b));
-        let kept = shown.len().min(12.max(least.len().min(40)));
+        let kept = shown.len().min(12.max(least.len().min(cx.limit(&CUTS))));
         let hidden = shown.len() - kept;
         let rows = shown.into_iter().take(kept).map(|((a, b), left)| {
             let at = &l.at[&link(a, b)];
@@ -101,7 +103,7 @@ fn what_to_cut(cx: &AnalysisContext, l: &Links, adj: &Adjacency, mut circles: Ve
             if forbidden(a, b) { why.push("breaks a [[layer]]"); }
             if least.contains(&(a, b)) { why.push("in the smallest set"); }
             if l.weight[&link(a, b)].1.iter().all(|w| &**w == "type-only") { why.push("types alone"); }
-            Ok(vec![json!(name(a)), json!(name(b)), json!(at.line), json!(if left == 0 { "none".into() } else if left == c.len() { "the same".into() } else { format!("{left}") }), json!(carried(cx, name(a), name(b), depth)?), json!(why.join(", "))])
+            Ok(vec![json!(name(a)), json!(name(b)), json!(at.line), json!(if left == 0 { "none".into() } else if left == c.len() { "the same".into() } else { format!("{left}") }), json!(carried(cx, name(a), name(b), which)?), json!(why.join(", "))])
         }).collect::<Result<Vec<Vec<Value>>>>()?;
         let mut r = Report::new(format!("Cycle of {}", c.len()), Shape::Table { columns: ["from", "to", "line", "cycle left", "names it carries", "note"].map(String::from).to_vec(), rows })
             .note(format!("{} of its {edges} dependencies end this cycle: {}.", least.len(), if proven { "proven to be the fewest" } else { "a small set, not proven smallest" }));
@@ -113,8 +115,8 @@ fn what_to_cut(cx: &AnalysisContext, l: &Links, adj: &Adjacency, mut circles: Ve
     Ok(if circles.is_empty() { r.note("There are no cycles.") } else { r })
 }
 /// The names that one file or directory uses of another, the most used first.
-fn carried(cx: &AnalysisContext, a: &str, b: &str, depth: usize) -> Result<String> {
-    let of = |x: &str| { let x = x.to_string(); move |p: &str| group(p, depth) == x };
+fn carried(cx: &AnalysisContext, a: &str, b: &str, which: &Which) -> Result<String> {
+    let of = |x: &str| { let x = x.to_string(); move |p: &str| which.group(p) == x };
     let (g, c) = (cx.graph()?, connection(cx, &of(a), &of(b), cx.params.bool("tests"))?);
     let mut names = std::collections::BTreeMap::<&str, u32>::new();
     for u in c.uses.iter().filter(|u| u.sure) { *names.entry(g.at(u.name as usize).name()).or_default() += u.times; }

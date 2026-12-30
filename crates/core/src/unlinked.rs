@@ -11,13 +11,14 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// A use from a thing of a name, which may be that of a member or of anything
 /// else; `kind` is none if it was only imported by that name.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct Use { from: u32, name: u32, member: bool, other: bool, kind: Option<u8> }
+struct Use { from: u32, name: u32, member: bool, other: bool, kind: Option<u8>, /// Where the name begins.
+    at: u32 }
 pub struct Unlinked { uses: Vec<Use>, /// Names, and the symbols that have them.
     named: Vec<(u32, u32)>, names: u32,
     /// What each file only names to export it again.
     offers: FxHashMap<u32, Vec<Span>>,
     /// Types and implementation blocks with a supertype from outside.
-    foreign: Vec<u32> }
+    pub foreign: Vec<u32> }
 
 fn member(g: &CodeGraph, i: u32) -> bool { SymbolKind::parse(g.at(i as usize).sub()).is_some_and(|k| k.is_member()) }
 
@@ -89,7 +90,7 @@ impl File<'_> {
         let mut uses = vec![];
         let mut may = |name: &str, at: Span, fits: &dyn Fn() -> Fits, kind| if !self.done.contains(&at.start) && let Some(name) = self.of.names.get(&(self.lang, name)) {
             let (member, other) = fits();
-            if member || other { uses.push(Use { from: self.of.around.of(self.path, at).unwrap_or(self.i), name: *name, member, other, kind }); }
+            if member || other { uses.push(Use { from: self.of.around.of(self.path, at).unwrap_or(self.i), name: *name, member, other, kind, at: at.start }); }
         };
         for r in &f.refs {
             // `render()`, which was imported from a package.
@@ -154,6 +155,13 @@ impl Unlinked {
         let into = self.uses.iter().filter(|u| kinds.is_empty() || u.kind.is_none_or(|k| kinds.iter().any(|x| *x as u8 == k)))
             .flat_map(|u| [u.other.then_some((u.from, u.name * 2)), u.member.then_some((u.from, u.name * 2 + 1))]).flatten().collect();
         ByName { names: self.names * 2, into, out }
+    }
+    /// The same for each place where one of these uses is written: by the thing
+    /// it is in and where it begins.
+    pub fn places(&self, g: &CodeGraph, pick: fn(&Node<'_>) -> bool, kinds: &[RefKind]) -> (Vec<(u32, u32, u32)>, Vec<(u32, u32)>) {
+        let into = self.uses.iter().filter(|u| u.kind.is_some_and(|k| kinds.iter().any(|x| *x as u8 == k)))
+            .flat_map(|u| [u.other.then_some((u.from, u.at, u.name * 2)), u.member.then_some((u.from, u.at, u.name * 2 + 1))]).flatten().collect();
+        (into, self.links(g, pick, kinds).out)
     }
     /// Symbols that some use may mean which was not linked to anything.
     pub fn doubted(&self, g: &CodeGraph) -> FxHashSet<u32> {

@@ -28,6 +28,10 @@ pub struct Fate {
     pub arguments: Option<Span>,
     pub awaited: bool,
     pub taken: Taken,
+    /// A test asks whether there is a result, as `if (!f())` does.
+    pub asked: bool,
+    /// `return f()`
+    pub returned: bool,
     /// Is its error caught here, and does it end there?
     pub caught: Sure,
     /// Does it run however the function around it goes on?
@@ -110,9 +114,19 @@ impl<'a, 't> Walk<'a, 't> {
         let (mut value, mut promise, mut with) = (true, true, false);
         let mut child = n;
         let mut handed = None;
+        let (mut bare, mut asked, mut returned) = (true, false, false);
         let up: Vec<Node<'t>> = self.above.iter().rev().copied().collect();
         for (i, p) in up.iter().copied().enumerate() {
             let form = self.w.form(p);
+            if bare {
+                match form {
+                    Form::Pass | Form::Await | Form::Group => {}
+                    Form::Operate if self.text(p).starts_with('!') || self.text(p).starts_with("not ") => {}
+                    Form::If { test, .. } | Form::ElseIf { test, .. } | Form::Loop { test, .. } => (asked, bare) = (self.is(p, test, child), false),
+                    Form::Return => (returned, bare) = (child.id() == n.id(), false),
+                    _ => bare = false,
+                }
+            }
             if value {
                 match form {
                     Form::Pass => {}
@@ -180,6 +194,6 @@ impl<'a, 't> Walk<'a, 't> {
             child = p;
         }
         let caught = caught.unwrap_or(if with { Sure::Unseen } else { Sure::No });
-        Fate { call: span(n), callee: span(callee), name: span(name), arguments: arguments.map(span), awaited, taken: taken.unwrap_or(Taken::Nobody), caught, always: always.unwrap_or(Sure::No), handed }
+        Fate { call: span(n), callee: span(callee), name: span(name), arguments: arguments.map(span), awaited, taken: taken.unwrap_or(Taken::Nobody), asked, returned, caught, always: always.unwrap_or(Sure::No), handed }
     }
 }

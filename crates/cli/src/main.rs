@@ -228,7 +228,9 @@ fn run(mut cli: Cli) -> Result<u8, Error> {
     let (op, mut args) = asked(&cli, &root)?;
     if !matches!(op, "analyze" | "read") && let Some(l) = cli.limit { args.insert("limit".into(), l.into()); }
     if let Some(c) = &cli.cursor { args.insert("cursor".into(), c.clone().into()); }
-    let c = if cli.ephemeral { Client::ephemeral(&root, cli.trust)? } else { Client::new(&root, false, cli.trust)?.auto_index(cli.auto_index) };
+    if cli.ephemeral && matches!(cli.cmd, Cmd::Backfill { .. }) { return Err(Error::invalid("`backfill` keeps metrics of old versions for `trend`, and --ephemeral keeps nothing; run it without that").into()); }
+    // To say what there is needs no index, so it makes none.
+    let c = if cli.ephemeral || matches!(op, "catalogue" | "analyses") { Client::ephemeral(&root, cli.trust)? } else { Client::new(&root, false, cli.trust)?.auto_index(cli.auto_index) };
     let r: Reply = waiting(|w| c.call_with(&Request::new(op, args), w))?;
     if matches!(cli.cmd, Cmd::Index { .. }) && !cli.ephemeral {
         eprintln!("The code is indexed and can be asked about. Now its history; to stop this loses nothing, and `aperture index` goes on from there.");

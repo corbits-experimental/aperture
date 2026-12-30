@@ -31,6 +31,9 @@ pub struct Semantics {
     // Modules.
     /// Files of one directory see each other's names without an import.
     pub shared: bool,
+    /// Other languages whose names for all files, such as the custom properties
+    /// of a style sheet, this one can use.
+    pub sees: &'static [&'static str],
     /// May a type and a function, or a macro, have one name and nothing to do
     /// with each other?
     pub separate_names: bool,
@@ -50,18 +53,33 @@ pub struct Semantics {
     pub declarations_merge: bool,
     /// Is the name of a type without fields also its only value?
     pub unit_types: bool,
+    /// Two spellings of one type: `interface{}` and `any`. What comes first is
+    /// written as what comes second where declarations are compared.
+    pub spellings: &'static [(&'static str, &'static str)],
     pub subtyping: Subtyping,
     /// Which of several ancestors a member is taken from.
     pub ancestors: Ancestors,
     /// Whether a call of `x.name()` is one of the part `name`, whatever that
     /// holds. Where parts are not declared, only the function in it counts.
     pub parts_are_called: bool,
+    /// In `T{key: x}` the key is a value, unless `T` has a part of that name.
+    pub keys_are_values: bool,
+    /// How the names of functions begin that a test run calls by name.
+    pub test_names: &'static [&'static str],
+    /// What a comment says before the name of a function that something else
+    /// calls, such as assembly.
+    pub called_from_outside: &'static [&'static str],
+    /// Directories that are never built, but read by tests.
+    pub data_dirs: &'static [&'static str],
+    /// The function of a module or a type that is asked for names which are not
+    /// there.
+    pub any_name: Option<&'static str>,
 }
 impl Semantics {
     pub const DEFAULT: Semantics = Semantics {
         instance: &[], class: &[], parent: &[], roots: &[], separator: ".", constructor: None, index_files: &[], settings: &[], hidden: None, visibility: &[],
-        shared: false, separate_names: false, sees_through: false, modules_are_values: true,
-        types_vanish: false, declarations_merge: false, unit_types: false, subtyping: Subtyping::Nominal, ancestors: Ancestors::Deep, parts_are_called: true,
+        shared: false, sees: &[], separate_names: false, sees_through: false, modules_are_values: true,
+        types_vanish: false, declarations_merge: false, unit_types: false, spellings: &[], any_name: None, called_from_outside: &[], data_dirs: &[], subtyping: Subtyping::Nominal, ancestors: Ancestors::Deep, parts_are_called: true, keys_are_values: false, test_names: &[],
     };
     /// Is this a word for the object or the type that a method belongs to?
     pub fn is_receiver(&self, word: &str) -> bool { self.instance.contains(&word) || self.class.contains(&word) }

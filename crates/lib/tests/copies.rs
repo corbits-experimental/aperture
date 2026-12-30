@@ -43,3 +43,29 @@ fn new_names_do_not_hide_a_copy() {
     let other = ["total worth", "orders parcels", "order parcel", "rate share", "sum mass", "paid sent", "lines parts", "price weight", "count size", "late lost"].iter().fold(code.to_string(), |s, w| { let (a, b) = w.split_once(' ').unwrap(); s.replace(a, b) });
     assert_eq!(copied(&[("a.js", code), ("b.js", &other)]), ["total = worth"]);
 }
+
+/// Two handlers given to calls, as in claude-code-action's file server: each
+/// does something of its own, and between that the same.
+#[test]
+fn a_passage_is_found_inside_functions_that_differ() {
+    let same = |tree: &str| format!("    const ref = await fetch(`${{api}}/refs/${{branch}}`, {{ headers: {{ Accept: 'json', Authorization: token }} }})
+    if (!ref.ok) throw new Error(`no reference: ${{ref.status}}`)
+    const {tree} = await ref.json()
+    const commit = await fetch(`${{api}}/commits/${{{tree}.sha}}`, {{ headers: {{ Accept: 'json', Authorization: token }} }})
+    if (!commit.ok) throw new Error(`no commit: ${{commit.status}}`)
+    const parent = await commit.json()
+");
+    let file = |tree: &str| format!("import {{ tool }} from './tool'\ntool('commit', async ({{ files, branch, token, api }}) => {{\n    const all = files.map(f => f.trim())\n{}    return all.concat(parent)\n}})\ntool('delete', async ({{ paths, branch, token, api }}) => {{\n    if (paths.length === 0) return 0\n{}    return paths.length - parent.size\n}})\n", same("tree"), same(tree));
+    let ask = |text: &str, args: serde_json::Value| -> Vec<(u64, u64, u64)> {
+        let d = tempfile::tempdir().unwrap();
+        write(d.path(), &[("server.ts", text), ("tool.ts", "export function tool(name: string, run: unknown) { return [name, run] }\n")]);
+        let a = open(d.path());
+        a.refresh().unwrap();
+        let r = serde_json::to_value(a.analyze("copied-passages", args.as_object().unwrap()).unwrap()).unwrap();
+        r["items"].as_array().unwrap().iter().map(|i| (i["at"]["line"].as_u64().unwrap(), i["extra"]["end_line"].as_u64().unwrap(), i["extra"]["copies"][0]["line"].as_u64().unwrap())).collect()
+    };
+    assert_eq!(ask(&file("tree"), serde_json::json!({})), [(4, 10, 14)], "up to `return`");
+    // Another name: not the same text any more, but still the same shape.
+    assert_eq!(ask(&file("root"), serde_json::json!({})), []);
+    assert_eq!(ask(&file("root"), serde_json::json!({ "names": false })).len(), 1);
+}
